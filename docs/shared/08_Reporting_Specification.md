@@ -130,7 +130,11 @@ You spent ₹52,400 this month
 
 ## 8. Cross-report behaviour
 
+> Amended 2026-11-15 per D-15, D-16, D-16a, P-01.
+
 **Period selector.** Shared across all reports, respecting `month_start_day`. Changing period in one report does not silently change it in another; each report remembers its own selection within a session.
+**Month labels (D-15).** When `month_start_day` is not 1, a monthly period is labelled with its date range, for example "25 Jul - 24 Aug".
+**Year views (D-16, D-16a).** Year views honour the year-start setting: January (default) or April. The year chips are This year, Last year and 1 Year (the rolling last 12 months). With an April start, year labels read "FY 2026-27". Monthly views inside a year view still honour `month_start_day`.
 **Context preservation.** Drilling from any report into transactions and returning restores scroll position and filter state.
 **Export.** Any report's L3 transaction list can be exported to CSV using the same writer as doc 16.
 **Consistency rule.** Two reports showing the same metric for the same period must show identical values. This is guaranteed by all reports calling the same engine (doc 06), never their own arithmetic.

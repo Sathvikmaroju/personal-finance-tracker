@@ -169,7 +169,9 @@ Normalization is local case/whitespace/punctuation folding only.
 
 **BalanceCheck** — `id · account_id · checked_at · user_reported · app_balance · difference · outcome {corrected, ignored} · resulting_transaction_id?`
 
-**Preferences** — `decimals · month_start_day · theme · passcode? · buffer_amount · notification_settings`
+**Preferences** — `decimals · month_start_day · theme · ~~passcode?~~ · buffer_amount · notification_settings`
+
+> Amended 2026-11-15 per D-30a, D-16a, D-05a. No app passcode is stored: app lock uses the phone's biometrics with its PIN or pattern as the fallback. Preferences also hold the year start (January or April) and the "Hide all" switch. The schema is in engineering doc 03 §10.
 
 # 10. Transaction flows
 

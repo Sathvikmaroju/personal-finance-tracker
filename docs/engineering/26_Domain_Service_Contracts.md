@@ -48,7 +48,7 @@ listWithBalances(includeArchived: Bool): List<AccountWithBalance>
 balance(id): Money
 ```
 
-**`create`** requires a starting balance; for owed accounts the value is the amount currently owed and is stored so the resulting balance is negative. Writes the account and its `start` transaction in one transaction.
+**`create`** requires a starting balance, and a due day (1–31) when the account is a credit card (FX-17, amended 2026-11-15); for owed accounts the value is the amount currently owed and is stored so the resulting balance is negative. Writes the account and its `start` transaction in one transaction.
 **`archive`** returns `ArchiveOutcome.RequiresBalanceMove(remaining: Money)` when the balance is non-zero (EX-01); the UI then routes to a move and retries. Never silently archives money.
 **`delete`** returns `ReferenceInUse` unless the account has no transactions other than `start`.
 **Invariant.** `listWithBalances` results satisfy INV-01 individually and sum to M-02 exactly for available assets.
@@ -156,7 +156,8 @@ importCsv(file, confirmed: Bool): Result<ImportSummary>
 get(): Preferences
 update(patch): Result<Unit>
 ```
-Changing `month_start_day` triggers full recomputation and returns a flag so the UI can warn that report periods shift. Changing `decimals` affects display only and triggers **no** recomputation — stored values are never altered.
+Changing `month_start_day` triggers full recomputation and returns a flag so the UI can warn that report periods shift.
+> OPEN: G-41 undecided (the period-shift warning and the start-day choices). Changing `decimals` affects display only and triggers **no** recomputation — stored values are never altered.
 
 ## 12. Events
 

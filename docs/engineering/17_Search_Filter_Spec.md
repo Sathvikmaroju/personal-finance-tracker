@@ -6,19 +6,25 @@ Scope is deliberately narrow: only what doc 09 (S-10) and the drill-down paths r
 
 ## 1. Search
 
+> Amended 2026-11-15 per D-05.
+
 **Fields searched.** `payee.name` and `transaction.note`. Nothing else — searching category or account names would duplicate the filters and produce confusing overlaps.
 
 **Behaviour.** Case- and accent-insensitive substring match on the normalised form. Debounced 250 ms. Minimum 2 characters. Results are ranked: payee-name matches before note matches, then most recent first. The result count is always displayed.
 
 **Amount search.** Typing a bare number searches the amount as an exact match in rupees **and** offers a "range around this" chip, rather than guessing. This is the only overload of the search field, and it is explicit.
 
+**Masked amounts (D-05).** Search never matches a masked amount. Which amounts are masked is defined once, in doc 04 §11.1: the balance and every `in` amount into a private account, or into any account while `preferences.hide_all` is on. Spending, money back and moves stay searchable. A search never returns a row through its masked amount.
+
 **Not supported.** Fuzzy matching, wildcards, boolean operators, saved searches. Each would add UI weight for a use case this product does not have.
 
 ## 2. Filters
 
+> Amended 2026-11-15 per D-16, D-16a.
+
 | Filter | Values | Default | Used by |
 |---|---|---|---|
-| Period | This month · Last month · Choose month · Custom range | This month | S-07, all reports |
+| Period | This month · Last month · Choose month · Custom range. Year views: This year · Last year · 1 Year | This month | S-07, all reports |
 | Account | Multi-select of non-archived accounts; "All" | All | S-07, S-12, R-01 |
 | Category | Multi-select; "All" | All | S-07, drill-downs |
 | Kind | Spent · Received · Moved · Money back · Corrections | All | S-07 |
@@ -27,7 +33,9 @@ Scope is deliberately narrow: only what doc 09 (S-10) and the drill-down paths r
 
 **Combination.** Filters combine with AND; multi-select values within one filter combine with OR. Search text combines with AND over the filtered set.
 
-**Period resolution.** All periods respect `preferences.month_start_day`. The resolved date range is always displayed as text beneath the selector, so "this month" is never ambiguous.
+**Period resolution.** Monthly periods respect `preferences.month_start_day`. Year periods respect `preferences.year_start_month` (January by default, or April). The resolved date range is always displayed as text beneath the selector, so "this month" is never ambiguous.
+
+**Year chips (D-16, D-16a).** This year and Last year follow the year start: with January, calendar years; with April, financial years labelled "FY 2026-27" and "FY 2025-26". 1 Year is the rolling last 12 months and does not change with the year start.
 
 **Archived accounts.** Excluded by default; a "Include archived" toggle appears only when the user has at least one archived account, so it never clutters an account that has none.
 

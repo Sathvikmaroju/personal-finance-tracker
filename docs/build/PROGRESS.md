@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 0 (spec amendments and workflow set-up)
-- **Task:** P0-T08, group B amendments (metrics + D-18a)
-- **Status:** [~] step 5: staged; waiting for owner (seasonal-base question + commit approval)
+- **Task:** P0-T09, group C amendments (data model, preferences)
+- **Status:** [~] step 5: T09 staged; waiting for owner commit approval
 - **Updated:** 2026-11-15
 
 ## Next action
 
-When the fix worker reports, check each fix in the diff, ask the owner the Q-3 seasonal-base question, stage T08 files, request commit.
+On approval, commit + push T09, then start T10 (group D: docs 09-13, 17-20, onboarding; plus doc 11 rows 29/33/35 and the group D items listed in tasks/P0-T09.md Decisions).
 
 ## Phases
 
@@ -38,8 +38,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T05 Amendment inventory: docs/build/tasks/P0-T05-inventory.md (94 rows, 31/31 doc-30 rows); follow-ups D-18a, D-19a, P-01, L-08, L-09 logged in design doc 32 (design doc 30 §9 + doc 32 → spec sections, groups A-D)
 - [x] T06 Lending Q&A: L-01..L-07 logged in design doc 32 (uncommitted)
 - [x] T07 (committed 8c8dec4) Group A: owner deferred ALL loans to post-polish (D-03c, EX-07). Draft + 12 open questions parked in design doc 34; docs 02/04/05 restored to 10178d7
-- [~] T08 Amendments group B: metrics (docs 06/07)
-- [ ] T09 Amendments group C: data model and preferences (doc 03)
+- [x] T08 Group B metrics + D-18a + reviewer fixes; Q-3a logged (committed 4feeec4)
+- [~] T09 Amendments group C: data model and preferences (doc 03)
 - [ ] T10 Amendments group D: UX, IA, design (docs 09-13, 17-20, onboarding)
 - [ ] T11 Update `.claude/CLAUDE.md` source precedence
 - [ ] T12 Phase 0 review, owner sign-off, write `plans/phase-1.md`
@@ -53,8 +53,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Awaiting owner
 
-- Commit T08. Proposed message: "Amend metric, analytics and balance-check specs (Phase 0 T08)".
+- Commit T09. Proposed message: "Amend data model, preferences and masking specs (Phase 0 T09)".
 
 ## Deferred
 
-- (none)
+- Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.

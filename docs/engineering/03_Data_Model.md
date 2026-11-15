@@ -6,6 +6,8 @@ Production local schema. Target: SQLite (via a typed ORM). Money is **always** `
 
 ## 1. `accounts`
 
+> Amended 2026-11-15 per D-05, D-05b, FX-17.
+
 | Field | Type | Null | Default | Validation |
 |---|---|---|---|---|
 | `id` | TEXT PK | No | uuid | UUIDv4 |
@@ -14,12 +16,17 @@ Production local schema. Target: SQLite (via a typed ORM). Money is **always** `
 | `class` | TEXT | No | — | `asset` \| `owed` |
 | `subtype` | TEXT | No | — | asset: `cash,bank,upi_wallet,savings` · owed: `card,loan` |
 | `counts_as_available` | INTEGER(bool) | No | 1 | Must be 0 when `class='owed'` |
-| `due_day` | INTEGER | Yes | NULL | 1–31; only when `class='owed'` |
+| `due_day` | INTEGER | Yes | NULL | 1–31; only when `class='owed'`; required for a **new** card by the validator, editable later; may be NULL on an existing, imported or restored card until the user is prompted (FX-17) |
 | `is_system` | INTEGER(bool) | No | 0 | 1 only for `StartingBalance`, `Outside` |
 | `is_archived` | INTEGER(bool) | No | 0 | Cannot be 1 when `is_system=1` |
+| `is_private` | INTEGER(bool) | No | 0 | `CHECK (is_private IN (0, 1))`. 1 hides this account's balance and every `in` amount into it, on screen only (D-05, D-05b, D-05c; doc 04 §11.1). Never changes a total or a stored value. Default 0: prototype line 1430 reads an unset flag as not private |
 | `sort_order` | INTEGER | No | next | — |
 | `created_at` | TEXT | No | now | — |
 | `updated_at` | TEXT | No | now | — |
+
+**Checks:** `ck_accounts_due_day_range`: `due_day IS NULL OR due_day BETWEEN 1 AND 31` · `ck_accounts_due_day_owed`: `due_day IS NULL OR class = 'owed'`. A card without a due day is valid in the database; `TransactionValidator`/`AccountService` require it when a card is created (FX-17).
+**Credit-card due day (FX-17).** The add-account flow asks for the due day when `subtype='card'` and offers no "not set" choice. The user can change it later in Edit account. Any day 1–31 is accepted, not only preset days (D-10).
+**Card without a due day.** An existing, imported or restored card may have `due_day = NULL`. The app prompts once for it (FX-17). Until then, the card contributes no card due to Promised (doc 06 M-12, "due_day where set").
 
 **Indexes:** `idx_accounts_active (is_archived, sort_order)`.
 **Unique:** `uq_accounts_name_active` on `LOWER(name)` where `is_archived=0`.
@@ -164,7 +171,30 @@ Additional CHECKs: `amount_paise > 0` · `essential IS NULL` unless `kind='out'`
 
 ## 10. `preferences`
 
-Single row, `id = 1`. `decimals` (0–2, default 2) · `month_start_day` (1–28, default 1) · `theme` (`system,light,dark`) · `passcode_hash` (nullable, P1) · `biometric_enabled` (P1) · `buffer_paise` (default 0) · `notification_settings` (JSON) · `schema_version` · `last_backup_at`.
+> Amended 2026-11-15 per D-05a, D-15, D-16, D-16a, D-28, D-30a, D-30b, P0-17a.
+
+Single row, `id = 1`. `decimals` (0–2, default 2) · `month_start_day` (1–28, default 1) · `theme` (`system,light,dark`) (`system` is part of undecided gap G-60) · `app_lock_enabled` (renamed from `biometric_enabled`; assistant's call, matches D-10a "app lock") · `buffer_paise` (default 0) · `notification_settings` (JSON) · `schema_version` (mirror of `app_meta.schema_version`; `app_meta` is authoritative) · `last_backup_at`. The fields below are new or changed.
+
+| Field | Type | Null | Default | Validation |
+|---|---|---|---|---|
+| `year_start_month` | INTEGER | No | 1 | `CHECK (year_start_month IN (1, 4))`: 1 = January, 4 = April (D-16, D-16a) |
+| `app_lock_enabled` | INTEGER(bool) | No | 0 | `CHECK (app_lock_enabled IN (0, 1))`. App lock is off until the user turns it on (prototype line 1025, `lockOn`) |
+| `show_notes` | INTEGER(bool) | No | 1 | `CHECK (show_notes IN (0, 1))`. Shows the note in transaction rows (doc 11 S-30; prototype lines 1025, 3881) |
+| `hide_all` | INTEGER(bool) | No | 0 | `CHECK (hide_all IN (0, 1))`. Global "Hide all" switch (D-05a). 1 masks every account as if each were private. Display only. Totals stay visible (D-05e) |
+| `lock_delay_seconds` | INTEGER | No | 60 | `CHECK (lock_delay_seconds IN (0, 60, 300, 900))`: Immediately, 1, 5, 15 minutes; default 1 minute (P0-17a; prototype lines 1025, 1253) |
+| `notification_settings` | TEXT (JSON) | No | `'{"notifyBills":false,"notifyCheck":false,"notifyReview":false}'` | One boolean per reminder; key names from prototype lines 3888-3890. Every reminder is off until the user turns it on (D-28) |
+
+**App lock (D-30a, D-30b).** The app stores no PIN, passcode or hash, so `passcode_hash` is removed. Unlock uses the phone's biometric, with the phone's own PIN or pattern as the fallback. There is no encrypt-at-rest preference in v1. `app_lock_enabled` holds the app-lock switch; `lock_delay_seconds` holds the background delay.
+
+**Hide all (D-05a).** A value is revealed only by turning `hide_all` or the account's `is_private` off. No tap-to-reveal and no biometric prompt. No decision names a default for `hide_all`; 0 matches the unset per-account flag (prototype line 1430).
+
+**Reminders (D-28).** The notification permission is asked when the user turns the first reminder on, never at install and never when the Reminders screen opens. If the user denies it, the switch stays off. The phone owns the permission state; the app does not store it. The cap is 4 reminders a month.
+**Cap counting (assistant's call).** The cap counts reminders whose fire date falls in the current calendar month, from the reminders already scheduled; no counter is stored (INV-14).
+
+**Period labels (D-15, P1-53).** When `month_start_day` is not 1, a period is labelled by its date range, for example "25 Jul - 24 Aug". When it is 1, the label is the month, for example "Aug 2026". This is display behaviour only. The label is computed from `month_start_day` and the period start; no label is stored (INV-14).
+> OPEN: G-41 undecided (month start day choices and the period-shift warning). The range 1–28 above is the existing spec value, not a decision.
+
+**Year start (D-16a).** `year_start_month` affects year views only: This year and Last year (doc 17 §2). The rolling 1 Year chip does not change with it. Monthly views keep using `month_start_day`. No stored value is derived from it.
 
 ## 11. `app_meta`
 
@@ -187,4 +217,4 @@ Single row, `id = 1`. `decimals` (0–2, default 2) · `month_start_day` (1–28
 
 ## 13. Migration considerations
 
-Schema version is stored in `app_meta` and mirrored in every backup and CSV export. Migrations are forward-only, additive-first, and validated post-run (doc 27). New columns must be nullable or carry defaults so that older backups restore cleanly. No migration may alter historical `amount_paise` or `date` values.
+Schema version is stored in `app_meta` and mirrored in every backup and CSV export. Migrations are forward-only, additive-first, and validated post-run (doc 27). Schema v1 is the first released schema (doc 27 §1) and includes `accounts.is_private` and the `preferences` fields in §10, so none of them needs a migration. New columns must be nullable or carry defaults so that older backups restore cleanly. No migration may alter historical `amount_paise` or `date` values.

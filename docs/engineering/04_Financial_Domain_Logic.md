@@ -155,7 +155,30 @@ Both collapse to: *more money gone than recorded → missed spending; more money
 
 ## 11. Account lifecycle rules
 
+> Amended 2026-11-15 per D-05, D-05a, D-05b.
+
 Create with mandatory starting balance → active → archive **only at zero balance** (EX-01); if non-zero, the flow requires moving the remainder first → unarchive at any time → delete only when no transactions other than `start` exist.
+
+### 11.1 Private accounts: masking rules
+
+**Switches.** Each account has a private flag (`accounts.is_private`). One global "Hide all" switch (`preferences.hide_all`) masks every account. The user can turn either on or off at any time (D-05, D-05a).
+
+**What is masked (D-05b, D-05c).** The account's balance, and the amount of every `in` (Received) into the account, one-off or recurring. Spending (`out`), money back (`back`) and moves stay visible. The account name, payee, category and date stay visible.
+
+**Not masked (D-05c, prototype `isHiddenAmount`).** The `start` amount and balance-check corrections on a private account stay visible, as in the prototype.
+
+**Where.** Amounts show as dots on Home, lists, detail and reports. A screen reader reads "Amount hidden".
+
+**Totals stay exact (D-05).** A private account counts in every total, including Money available, Left to spend, Spent, Received and Kept. Nothing is left out of a total because it is private.
+
+**Hide all and totals (D-05e).** With Hide all on, per-account balances and Received amounts show as dots. Totals such as Money available and Left to spend stay visible.
+
+**Reveal (D-05a).** A masked value is revealed only by turning the account's private flag off, or Hide all off. There is no tap-to-reveal and no biometric prompt.
+
+**Search.** Search never matches a masked amount (doc 17 §1).
+
+**Presentation only.** Masking changes no calculation, no stored amount, no invariant and no recomputation (doc 15). It applies at render time, after every figure is computed.
+**Files (D-05d).** Backups and CSV export hold exact values and are never masked. PDF export follows the same rule (to be confirmed when PDF export is built). Masking is on screen only, so restore stays lossless (T-75) and CSV round-trip stays identical (T-73).
 
 ---
 

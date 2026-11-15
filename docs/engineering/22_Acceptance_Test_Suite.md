@@ -26,7 +26,7 @@ Production QA specification. **142 tests.** Tests T-01…T-80 carry forward from
 | T-12 | Card | Spent ₹500 on Card, `Interest & charges` | 1 `out` | Owed +500; Spent +500 | — |
 | T-13 | Card | Spent ₹340 on Card, `Interest & charges` | 1 `out` | Owed +340; Spent +340 | — |
 | T-14 | Card | Moved ₹5,000 Card→Cash | 1 `move` | Owed +5,000; Cash +5,000; **Spent 0** | — |
-| T-15 | — | Create card, owed ₹18,400 | 1 `start` | Owed 18,400; Income 0; Spent 0 | "You owe ₹18,400" |
+| T-15 | — | Create card, owed ₹18,400, due day 20 (FX-17) | 1 `start` | Owed 18,400; Income 0; Spent 0 | "You owe ₹18,400" |
 | T-16 | — | Create card, leave balance blank | Save blocked | — | Statement hint; zero requires explicit confirm |
 | T-17 | Cards A 5,000, B 0 | Moved ₹5,000 A→B | 1 `move` | Total owed unchanged | — |
 | T-18 | Card owed 0 | Moved ₹2,400 Bank→Card | 1 `move` | Card +2,400 (in credit) | "₹2,400 in credit"; P1 signal fires |

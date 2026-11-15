@@ -109,7 +109,8 @@ Deterministic synthetic datasets. Every dataset is generated from a fixed seed a
 3. **Expected values published.** Each dataset ships a manifest of its own expected metrics (Spent, Received, Kept, Kept %, typical, top-3 share, per-account balances) computed independently of the application's engine, so tests compare against an external truth rather than against the code under test.
 4. **Realistic distributions.** Amounts follow plausible right-skewed distributions; payees repeat with realistic frequency; commitments land within their ±7-day and ±20% matching windows in most months and outside them occasionally, so the overdue path is exercised naturally.
 5. **Composable.** Datasets are assembled from the same primitives, so a new scenario is a configuration rather than new generator code.
-6. **Documented anomalies.** Where a dataset deliberately contains a defect (D-11, D-16), the manifest names it, so a test failure is never mistaken for bad test data.
+6. **Card due days (FX-17, amended 2026-11-15).** Every generated credit card has a due day. Datasets with one card use day 20; with several cards, days 5, 12 and 20 in order. This is a test-data choice (the assistant's call), not a product rule.
+7. **Documented anomalies.** Where a dataset deliberately contains a defect (D-11, D-16), the manifest names it, so a test failure is never mistaken for bad test data.
 
 ## Coverage matrix
 
