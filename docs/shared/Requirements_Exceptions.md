@@ -80,6 +80,20 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ---
 
+## EX-07 — All loans deferred out of the P0 release · **SCOPE**
+
+**Requirements involved:** engineering doc 28 Phase 3 ("owed accounts (cards, loans)", "the loan interest split", and "Nothing in Phases 1, 3, 7, or 8 may be cut"); design doc 32 D-03 (lending in v1); acceptance tests T-23 to T-26, T-30, T-82; dataset D-07.
+
+**Problem.** The owner decided on 2026-11-10 (design doc 32 D-03c) to build no loans in P0: no money lent, no borrowing tracked as a loan, no bank loans or EMIs. Doc 28 forbids cutting Phase 3.
+
+**Impact.** P0 has no `loan` account subtype in use, no interest split, and no loan balance check. EMIs cannot be tracked as loans, so Promised and Left to spend leave them out unless the user records them as bills. The loan tests and dataset D-07 move out of the P0 gate.
+
+**Resolution adopted.** Phase 3 keeps every non-loan item (cards, forced move classification, refunds, Outside, balance check, corrections, archive at zero). Loans return after the polish phase, starting from design doc 34. The schema may keep the `loan` subtype value so that no migration is needed; this is settled in the Phase 1 plan.
+
+**Traceability:** design doc 32 D-03c · design doc 34 · engineering doc 28 Phase 3.
+
+---
+
 ## Summary
 
 | ID | Severity | Status |
@@ -90,5 +104,6 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-04 | CLARIFICATION | Resolved — precedence order fixed |
 | EX-05 | CLARIFICATION | Resolved — atomic update rule |
 | EX-06 | CLARIFICATION | Resolved — per-label net, no negative display |
+| EX-07 | SCOPE | Accepted by owner 2026-11-10 — loans deferred to post-polish |
 
 No exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.

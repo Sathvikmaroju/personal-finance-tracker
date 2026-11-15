@@ -9,7 +9,7 @@ Offline, manual-entry personal finance app for Android, India / INR. React Nativ
 ```
 docs/shared/        product, domain, UX and design-system specs (14)
 docs/engineering/   data model, invariants, architecture, tests, plan (19)
-docs/design/        design docs 29-33 + prototype/ (final phase 2A export)
+docs/design/        design docs 29-34 + prototype/ (34 = deferred loans) (final phase 2A export)
 docs/build/         build tracker: PROGRESS.md, phase plans, per-task logs
 code/               the Expo app; layers under code/src/ per engineering doc 25 §11
 ```
