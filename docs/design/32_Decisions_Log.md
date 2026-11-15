@@ -132,6 +132,30 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | D-05e | Totals when "Hide all" is on | **Follow the prototype.** Confirmed by the owner on 2026-11-15 ("use the prototype base"). | [Certain] The prototype has no Hide-all switch; its nearest behaviour shows totals (Money available) in full even with private accounts. So with Hide all on, per-account balances and Received amounts are dotted, and totals stay visible. Start amounts and corrections stay visible (owner, 2026-11-15). |
 | P-01 | Amendments with no existing spec section; wrong references in design doc 30 §9 | **Add new marked sections in the right spec doc, and add a short "corrected references" note to design doc 30 §9.** | [Certain] Locations are in `docs/build/tasks/P0-T05-inventory.md`. |
 
+## Build Phase 0 follow-ups (2026-11-15, T10 screen and design amendments)
+
+| ID | Decision | Answer | Consequence |
+|---|---|---|---|
+| BD-01 | Due day 29-31 in a shorter month | **The last day of that month** (31 → 30 June, 28/29 Feb). | [Certain] Bills and card dues keep the intended day; bill matching centres on that date. |
+| BD-02 | Second "Record this payment now" in a month (FX-18) | **Warn "already paid this month"; the user can still save; the second row is not linked.** | [Certain] Promised cannot double count. |
+| BD-03 | Refund on the purchase day | **Allowed: purchase date up to today.** | [Certain] Reads D-23 "after" as "on or after". |
+| BD-04 | Amount search and paise (D-25) | **Match whole rupees and the full text:** "340", "34050" and "340.50" all find ₹340.50. Commas are ignored. | [Certain] Replaces the prototype rounding (340.50 → 341). |
+| BD-05 | Erase everything confirmation | **The user types "erase everything".** | [Certain] Backup prompt and disabled button as P1-54. |
+| BD-06 | PDF export | **After the P0 release.** No PDF rows or buttons in the first build. | [Certain] D-29 kept the sheets; they return later. Phase 7 stays backup and CSV. |
+| BD-07 | Settings contents | **D-14 for Accounts (balances live under Home; Settings keeps account set-up), the prototype for bills and limits** (Settings also lists Regular bills and Spending limits). | [Certain] Owner chose after a conflict with D-14 was flagged. |
+| BD-08 | "Where it goes" link (P1-08a) | **As in the prototype: on Overview** (each month row opens Where it goes, prototype line 3324). | [Certain] — |
+| BD-09 | Card-paid bills line (FX-07) | **In the Left to spend explanation, as in the prototype** (line 2481). | [Certain] — |
+| BD-10 | Category merge targets (FX-49) | **All other categories of the same kind.** | [Certain] Replaces the prototype limit of 5. |
+| BD-11 | Sign on an owed balance row (D-13) | **The word "owed", no sign**, as in the prototype (line 3928). | [Certain] Exception to D-13: a balance row is not a transaction. |
+| BD-12 | Moved row with no account in view | **No sign; an arrow icon and the word "Moved".** | [Certain] Exception to D-13. |
+| BD-13 | Dark page colour (D-31) | **Each palette keeps its own dark tint.** D-31 means "no true black". | [Certain] — |
+| BD-14 | Palette names | **Colour names only:** Sage, Warm, Plum, Emerald, Gold on dark, Berry, Ink, Slate. | [Certain] — |
+| BD-15 | Category name length | **At most 40 characters.** | [Certain] Rows may wrap; amounts never truncate (doc 19). |
+| BD-16 | Where the "Hide all" switch lives | **Both: Settings > Preferences (S-30) and the Accounts screen header.** One switch, two places. | [Certain] — |
+| BD-17 | "Turn on app lock" screen 2 copy | **Approved draft:** "Your phone's unlock protects this app" / "The app uses your fingerprint, face, PIN or pattern — the same as your phone." / "It keeps no PIN of its own." / "If you can't unlock your phone, nobody can get you back into the app." / "Backups you save are not locked." | [Certain] — |
+| BD-18 | Revised past month copy | **Approved draft:** chip "Revised"; note "This month changed after it ended: money came back or an entry was added later." | [Certain] — |
+| BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
+
 ## Status after the walk-through
 
 - All decisions D-02 to D-31 and questions Q-1 to Q-14 are answered or settled by D-29.

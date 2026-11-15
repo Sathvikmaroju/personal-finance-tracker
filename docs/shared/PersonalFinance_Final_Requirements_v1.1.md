@@ -322,6 +322,8 @@ Six views in one Reports area. Every view follows **Answer → Explanation → D
 
 **Chart discipline.** Bars for comparison, lines for direction, waterfall for explanation, progress for limits. No pie charts as a primary view, no heatmaps, no decorative visuals.
 
+> Amended 2026-11-15 per Q-1. The daily spending calendar and the month strips in R-01 ship. They are a carve-out from the ban on heatmaps.
+
 # 20. Analytics and insight specification
 
 **Insight gates (all four must pass).** Materiality — relative and absolute thresholds both met · Confidence — baseline requirements met · Novelty — outside the cooldown for that subject · Budget — at most one card on Home, three active in Reports, four notifications per month.
@@ -403,10 +405,10 @@ Three-chip add flow with calculator, smart defaults, and payee autocomplete · a
 Recurrence detection · **What changed** (including Monthly Review mode) · **Over time** · **Regular bills** · unusual spending and the full insight set · commitment price-change alerts · card-in-credit signal · `exclude_from_typical` UI action · widget quick-add · passcode and biometric lock · duplicate prompt · catch-up entry mode.
 
 ### P2 — future
-Post-hoc split transactions · category drift analysis · flexible-vs-income growth at 12 months · seasonality and year-over-year at 24 months · PDF export · database encryption at rest.
+Post-hoc split transactions · category drift analysis · flexible-vs-income growth at 12 months · seasonality and year-over-year at 24 months · PDF export · database encryption at rest (not in v1, and no toggle; D-30b).
 
 ### Removed
-Net worth · financial-health score · tags · subcategories · funds and goals as a separate concept · weekly and custom budget periods · budget carry-over · calendar heatmaps · dormant-subscription detection · shared expenses · multi-currency · investment valuation · gamification · peer comparison · receipt OCR · SMS parsing · AI advice.
+Net worth · financial-health score · tags · subcategories · funds and goals as a separate concept · weekly and custom budget periods · budget carry-over · calendar heatmaps (except the daily spending calendar and month strips, which ship; Q-1) · dormant-subscription detection · shared expenses · multi-currency · investment valuation · gamification · peer comparison · receipt OCR · SMS parsing · AI advice.
 
 # 26. Acceptance-test suite
 
@@ -464,7 +466,20 @@ T-70 (P0) every screen has a non-blank first-use state · T-71 (P0) a common exp
 
 # 27. Known limitations
 
-Stated in-app, not buried: single currency · money sent to untracked destinations is recorded at what was put in and never valued · loan interest is approximate until a balance check · comparisons require three qualifying months · seasonality is unavailable before two years of history · completeness depends on the user, which is what the balance check exists for.
+> Amended 2026-11-15 per D-29, D-30a, D-30b, D-05, D-05a, D-05d. The app states eight limitations, as built in the prototype (lines 4269-4285, screen "What this cannot do"). The wording follows the decisions and is the same as doc 11 S-19.
+
+1. One currency. Rupees only.
+2. Money sent somewhere untracked is never valued. It is recorded at what you put in, not what it is worth now.
+3. Loan interest is approximate. Until you check the balance against a statement.
+4. Comparisons need three good months. Before that you get facts, not comparisons.
+5. No seasons or year-on-year yet. This row shows only until the record holds 24 complete months. It says how many months are left. Until then, trends across months are shown instead.
+6. App lock is not encryption. It keeps people out of the app, not out of the file. The app cannot recover access.
+7. A private balance is hidden on screen only. It still counts in every total. Turn the account's private switch, or Hide all, off to see the value again. Backups and CSV files hold the exact values.
+8. Completeness depends on you. Which is exactly what the balance check is for.
+
+Rows 6 and 7 follow D-30a, D-30b (no encrypt-at-rest toggle in v1), D-05, D-05a and D-05d.
+
+> Row 3 (loan interest) is deferred with loans (D-03c): it is not shown in P0 and returns when loans ship (design doc 34).
 
 # 28. Remaining behavioural risks
 

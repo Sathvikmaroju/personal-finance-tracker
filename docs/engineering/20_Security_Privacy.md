@@ -10,7 +10,7 @@ The threat model is narrow because the architecture is narrow: there is no serve
 | Threat | Exposure | Control |
 |---|---|---|
 | Casual access to an unlocked device | Someone opens the app and reads finances | App lock (P1) |
-| Device theft or loss | Full data at rest | OS storage encryption; DB encryption (P2); no recovery without the user's own backup |
+| Device theft or loss | Full data at rest | OS storage encryption; DB encryption (P2, not in v1: D-30b); no recovery without the user's own backup |
 | Backup or export file read by another app or person | Files leave the app sandbox by user choice | User-chosen location; clear warning that exports are unencrypted |
 | Malicious or malformed import file | Bad data, crash | Strict validation, staged restore (doc 16) |
 | Screenshot in the app switcher | Balances visible in recents | Obscure content when backgrounded, if app lock is on |
@@ -21,9 +21,11 @@ Network interception · server breach · credential theft · session hijacking �
 
 ## 2. Local data protection
 
+> Amended 2026-11-15 per D-30b (the "Database encryption at rest" paragraph only; also the device-theft row in section 1).
+
 All application data lives in the app's private storage directory, inaccessible to other apps under normal OS conditions. The app relies on platform full-disk encryption as its baseline (active by default on supported Android and iOS versions).
 
-**Database encryption at rest (P2).** SQLCipher-style page encryption with a key held in the platform keystore, unlocked by device credentials. Deferred to P2 deliberately: on a device with OS encryption and a screen lock, it adds meaningful protection only against physical extraction, while adding key-management failure modes that could lose a user's data outright. It ships only once backup and restore are proven robust.
+**Database encryption at rest (P2).** SQLCipher-style page encryption with a key held in the platform keystore, unlocked by device credentials. Deferred to P2 deliberately: on a device with OS encryption and a screen lock, it adds meaningful protection only against physical extraction, while adding key-management failure modes that could lose a user's data outright. It ships only once backup and restore are proven robust. **There is no encrypt-at-rest toggle in v1** (D-30b): the app shows no such setting. The prototype's App lock screen says plainly that app lock is not encryption (lines 4010, 4278).
 
 **No shadow copies.** No monetary value is written outside SQLite (doc 14 §1). Logs, caches, and preference stores never contain amounts, payee names, or notes.
 
@@ -40,13 +42,20 @@ All application data lives in the app's private storage directory, inaccessible 
 
 ## 4. App lock (P1)
 
-Passcode (6 digits minimum) with optional biometric unlock via the platform API. Triggered on cold launch and after backgrounding beyond a user-set threshold (immediately / 1 min / 5 min).
+> Amended 2026-11-15 per D-30a, D-10a, P0-17a, FX-36. The 6-digit app passcode, its hash and the recovery-by-backup sentence are removed.
 
-The passcode is stored as a salted hash using a memory-hard KDF; the plain value is never persisted. Biometric unlock uses the platform prompt and never handles the passcode itself.
+App lock is biometric unlock through the platform API, with the phone's own PIN, pattern or password as the fallback. **The app stores no PIN and no passcode hash** (D-30a). Triggered on cold launch and after backgrounding beyond a user-set delay. The choices are immediately, 1, 5 and 15 minutes. The default is 1 minute (P0-17a).
 
-**No recovery path.** Stated plainly at setup: there is no server to authenticate against, so a forgotten passcode cannot be reset. The only route back is restoring a backup into a fresh install. Making this explicit at setup is a security requirement — a hidden dead end would be worse than the lock's absence.
+The platform prompt does all the authentication. The app never sees what the user enters at the phone's screen lock.
 
-App lock protects the UI, not the file. It is not a substitute for device encryption, and the setup copy says so.
+**Turn on app lock (D-10a).** There are no PIN screens. When the user switches app lock on, the app checks that the phone has a screen lock or a biometric set, and asks the user to confirm once (F-26 in doc 10).
+**Phone has no lock set (P1-47).** The app-lock switch stays off and cannot turn on. One sentence says the phone needs a screen lock first. A button opens the phone's security settings. No PIN entry or PIN creation screen exists in the app.
+
+While the lock screen shows, the app content behind it is hidden from touch, keyboard and screen readers (FX-36). The app switcher shows a blank screen, not the user's figures (prototype line 4007).
+
+**No recovery path.** Stated plainly at setup: the app has no PIN and no reset, so only the biometric or the phone's own screen lock opens it (prototype line 4011). Making this explicit at setup is a security requirement — a hidden dead end would be worse than the lock's absence.
+
+App lock protects the UI, not the file. It is not a substitute for device encryption, and the setup copy says so. Backups are not locked.
 
 ## 5. Backup security
 

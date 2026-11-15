@@ -83,6 +83,8 @@ Six views in one Reports area (doc 08): This month (P0) · Where it goes (P0) ·
 
 **Charts.** Only four types, each justified by a decision: horizontal bars (comparison), lines with a band (direction), waterfall (explanation), progress (limits). No pie chart as a primary view, no heatmaps, no donuts. Every chart needs a caption and a readable-in-greyscale treatment.
 
+> Amended 2026-11-15 per Q-1. The daily spending calendar and the month strips ship. They are a carve-out from the ban on heatmaps. Future-day cells must keep readable contrast (P1-23).
+
 ## 12. Empty and insufficient states
 
 These are the most important states in the product, and the easiest to get wrong.

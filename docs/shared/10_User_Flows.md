@@ -6,34 +6,49 @@ Financial effects reference doc 04; screens reference doc 09.
 ---
 
 ## F-01 · Onboarding · P0
+> Amended 2026-11-15 per D-06, D-06a. Steps follow the prototype (`scr_onboarding`, lines 3920-3948), with Skip on every step.
+
 **Trigger** First launch. **Preconditions** Empty database.
-**Steps** (3 screens, skippable after step 2)
-1. Currency and format confirm — ₹, Indian grouping, decimals. One tap to accept.
-2. First account: name, type, current balance. Required — the app cannot be correct without it.
-3. Categories: the 12+2 defaults are pre-selected; the user may deselect or add.
-**System** Seeds default categories and system accounts; writes a `start` transaction for the account; sets `schema_version`.
-**Success** Lands on Home with exact balances and an empty-state prompt to add the first expense.
+**Steps** (3 steps; **Skip** on every step)
+1. Accounts: add the accounts the user has right now (F-02), or Skip. Nothing is guessed for the user.
+2. Bills: add what repeats every month (F-11), or Skip. The app never pays or assumes these; it only reminds.
+3. Record one expense: type the amount, tap a category, Save (F-03), or Skip.
+
+There is no currency step and no categories step. The app is INR only, and the default categories are seeded without a step.
+**System** Seeds default categories and system accounts; writes a `start` transaction for each account added; sets `schema_version`.
+**Success** Lands on Home with exact balances. Until the first expense exists, Home shows an empty-state prompt to add it.
 **Error** Invalid balance → inline validation, never a blocking dialog.
-**Edge cases** Skipping step 3 seeds all defaults. An owed account at step 2 asks for the amount currently owed with a statement hint; zero must be confirmed explicitly.
+**Edge cases** Skip on every step is allowed, so the app must work with no accounts, bills or entries (D-06a). Every empty state needs a real design (doc 18). The prototype has no Skip on step 1 (lines 3929-3931) or step 3 (lines 3944-3947): build Skip there too. An owed account at step 1 asks for the amount currently owed with a statement hint; zero must be confirmed explicitly.
 **Exit** Home (S-01).
 
 ## F-02 · Add account · P0
-**Trigger** Settings → Accounts → +, or onboarding.
-**Steps** Name → class (money I have / money I owe) → subtype → icon → starting balance → save.
-**System** Creates account and a `start` transaction (INV-10).
-**Error** Duplicate active name → inline. Missing balance → blocks save.
+> Amended 2026-11-15 per FX-17, D-10, D-20, D-21, D-03c, D-14, BD-01, BD-07. The "Missing balance" step was checked against the prototype (lines 4036-4052): the rule stands, and zero needs explicit confirmation.
+
+**Trigger** Settings → Account set-up → +, Accounts (under Home) → +, or onboarding. Accounts with balances lives only under Home (D-14, BD-07). Settings keeps account set-up only.
+**Steps** Name → class (money I have / money I owe) → subtype → **payment due day (credit cards only)** → icon → starting balance → save.
+**System** Creates account and a `start` transaction dated today (INV-10, D-21).
+**Error** Duplicate active name → inline. Missing balance → blocks save; a zero balance must be confirmed explicitly ("Zero is never assumed for you", prototype line 4052). A credit card with no payment due day → blocks save.
 **Edge cases** Owed accounts: prompt reads "How much do you owe right now?"; `counts_as_available` is forced to false.
+**Card due day (FX-17).** The due day is required when a card is added, including a card made from "Add an account first". The picker accepts any day from 1 to 31, not only presets (D-10). The picker has no "Not set" option (the prototype has one at line 2675: remove it). The user can change the day later in Edit account (prototype line 4088). An existing card with no due day is prompted once to set one. The day sets when the card's dues count in Left to spend (D-20, FX-07).
+> A due day of 29, 30 or 31 counts on the last day of a shorter month (31 becomes 30 June; 28 or 29 Feb). The matching window for a bill centres on that date (BD-01).
+
+Loans: deferred (D-03c).
 **Exit** Accounts list with the new account visible.
 
 ## F-03 · Record an expense · P0 — **the critical flow**
+> Amended 2026-11-15 per D-21, D-09, FX-30. G-43 and G-33 are undecided.
+
 **Trigger** FAB, widget, or `/add`.
 **Preconditions** ≥1 account.
 **Steps** Sheet opens with **Spent** preselected and the amount keypad focused → type amount (calculator accepted) → tap category → **Save**. Three taps.
 **System** Creates `out` from the default account (last used), dated today, with `essential`/`repeating` inherited from the category. Balance, Spent, Kept recompute.
-**Optional, never blocking** payee (autocomplete after 3 chars, sets category on second use), note, date, account override, essential override.
+**Optional, never blocking** payee (autocomplete after 3 chars, sets category on second use), note, date and time (both under **More**, D-09), account override, essential override.
 **Success** Sheet dismisses, a toast confirms with an Undo action, and the origin screen updates.
-**Error** Amount zero or empty → Save disabled. Future date beyond tomorrow → inline message.
+**Error** Amount zero or empty → Save disabled. Future dates are not allowed at all (D-21): the date picker disables every day after today, and a tap on one shows "Choose today or an earlier date" (prototype lines 2252-2259). A time later than now on today is not allowed either (FX-30).
 **Edge cases** Duplicate within 5 minutes on the same amount + payee + account → soft prompt, never blocking (P1). No accounts → the sheet routes to F-02 first.
+> OPEN: G-33 undecided (payee chips; whether the category is set on first use or second use). The wording "sets category on second use" above is the earlier spec text, not a decision.
+> OPEN: G-43 undecided. Whether the add sheet asks before it closes with an amount typed.
+
 **Exit** Origin screen.
 
 ## F-04 · Record income · P0
@@ -53,11 +68,15 @@ Financial effects reference doc 04; screens reference doc 09.
 **Exit** Origin.
 
 ## F-06 · Record a refund · P0
+> Amended 2026-11-15 per D-23, D-21, BD-03. The prototype (`recordBack`, lines 4565-4568) always credits the original account and dates the refund today. Build D-23 instead.
+
 **Trigger** Transaction detail → "Money came back".
 **Preconditions** Parent is an `out`.
-**Steps** Amount (defaults to the parent's full amount) → account credited (defaults to the parent's account) → date → save.
+**Steps** Amount (defaults to the parent's full amount) → account credited (defaults to the parent's original account; the user can change it) → date (the purchase date or any later date, up to today; D-21, D-23, BD-03) → save.
 **System** Creates `back` linked to the parent; spending reduces in the parent's category in the **receipt** period.
 **Error** Amount exceeding the remaining refundable balance → blocked, showing what remains.
+> A refund can carry the purchase date itself. D-23 "after" reads as "on or after" (BD-03).
+
 **Edge cases** Refund months later → the parent's period is marked **revised** and the monthly review notes it. Reimbursement from a person uses the identical flow.
 **Exit** Parent transaction detail, now showing "partially refunded".
 
@@ -88,16 +107,22 @@ Withdrawal → F-05 Bank → Cash. Spending cash → F-03 from Cash. Depositing 
 **System** Computes the difference by class rule (INV-16). *Fix it* writes a `correction` in `Not recorded`, except loan accounts which write an `out` in `Interest & charges`. Records a `BalanceCheck` row.
 
 > Amended 2026-11-15 per D-18, D-18a. When an owed account (a card) shows that the user owes **less** than recorded, *Fix it* writes a `correction` in `Not recorded` that counts in no total: not Spent, Received, Kept or baselines. Undo works as for other balance checks. Loan accounts are deferred out of P0 (D-03c).
-**Success** Balance now matches; reliability improves; an undo affordance persists until the next check on that account.
+
+> Amended 2026-11-15 per D-02 (only the Success line below). Undo for a balance check follows the same no-timer rule as every other Undo.
+
+**Success** Balance now matches; reliability improves. The Undo in the confirmation toast has no timer and stays until the next action (D-02).
 **Error** Non-numeric input → inline. No difference → "That matches — nothing to fix."
 **Edge cases** Wrong figure entered → Undo restores the prior state and sets `outcome = ignored`. Skipping alters no data. Rate-limited to one prompt per account per day.
 **Exit** Origin.
 
 ## F-11 · Create a commitment · P0
-**Trigger** Plan → Commitments → +, or confirming a detected suggestion (P1).
+> Amended 2026-11-15 per Q-9, Q-4, FX-21, FX-51. The prototype already opens the editor from a detected bill (lines 3601-3652).
+
+**Trigger** Plan → Commitments → +, or opening a detected suggestion (P1, "Looks like a regular bill", prototype line 3604).
 **Steps** Name → category → expected amount → cadence → next due date → optional payee and account → save.
 **System** Generates occurrences up to a 12-month horizon; *Promised* and *Left to spend* update.
 **Edge cases** Annual cadence displays set-aside guidance. Detected suggestions arrive pre-filled and require confirmation — never auto-created.
+**Accepting a detected bill (Q-9).** Accepting opens a pre-filled bill editor for the user to review, with a **Dismiss** action (prototype line 3652: "Not a bill — dismiss"). Nothing is added and no history changes until the user taps Save. On Save, past payments to the same payee are linked and counted by the bill-match rule of F-12: within 7 days of the due date and within 20% of the amount (Q-4, FX-51). Going Back from the editor clears the draft, so the next "Add a regular bill" opens an empty editor (FX-21).
 **Exit** Commitments list.
 
 ## F-12 · Match, overdue, and price change · P0/P1
@@ -141,11 +166,17 @@ Withdrawal → F-05 Bank → Cash. Spending cash → F-03 from Cash. Depositing 
 **Edge cases** Deleting a correction reverts its balance check to `ignored`.
 
 ## F-19 · Manage categories · P0
+> Amended 2026-11-15 per Q-14, BD-10. The prototype already does this (`mergeCategory`, lines 4132-4149; confirm sheet, line 2458).
+
 Create, rename, re-icon, reorder, set essential/repeating defaults, **merge** (reassigns all references atomically), delete (only when unused).
+**Merge (Q-14).** The user picks a target category. The list shows all other categories of the same kind (BD-10). The app first shows a confirmation that names how many transactions and regular bills move, and what happens to the limit. The target keeps its limit. If the target has no limit, it takes the source's limit. The source category is then removed. A toast offers **Undo**. Undo restores the source category, its limit, and every reassigned transaction and bill. Undo follows the no-timer rule (D-02).
+> The prototype lists only 5 merge targets (line 4122, `slice(0,5)`). That limit is replaced: all other categories of the same kind are targets (BD-10, FX-49).
 **Edge cases** System categories cannot be renamed or deleted. Changing `essential_default` does not retroactively alter existing transactions; the user is told so and offered a bulk update for the current period only.
 
 ## F-20 · Manage payees · P1
-List by frequency; rename; merge (reassigns transactions); set usual category. Deleting a payee sets `payee_id = NULL` on its transactions.
+> Amended 2026-11-15 per BD-19.
+
+List by frequency; rename; merge (reassigns transactions); set usual category. A payee merge is undoable like a category merge: the app confirms first, and Undo restores both payees and their transactions. Undo follows the no-timer rule (D-02, BD-19). Deleting a payee sets `payee_id = NULL` on its transactions.
 
 ## F-21 · Backup · P0
 **Trigger** Settings → Backup, or scheduled reminder.
@@ -172,7 +203,15 @@ List by frequency; rename; merge (reassigns transactions); set usual category. D
 Decimals, month-start day, theme, buffer amount, notification settings. Changing month-start day recomputes all period boundaries and warns that report periods will shift.
 
 ## F-26 · App lock · P1
-Set a passcode, optionally enable biometrics. Lock on launch and after backgrounding beyond a threshold. Forgotten passcode has no recovery path — stated plainly at setup, because there is no server to authenticate against.
+> Amended 2026-11-15 per D-30a, D-10a, P0-17a, FX-36. Prototype: `scr_lock` (lines 3994-4018) and the lock screen (lines 2215-2236).
+
+**Trigger** Settings → App lock.
+**Turn on app lock (D-10a).** The user switches App lock on. The app checks that the phone has a screen lock or a biometric set. The app asks the user to confirm once. There are no PIN screens: the app stores no PIN (D-30a).
+**Phone has no lock set (P1-47).** The app-lock switch stays off and cannot turn on. One sentence says the phone needs a screen lock first. A button opens the phone's security settings. No PIN entry or PIN creation screen exists in the app.
+
+**Unlock.** The app opens with the phone's biometric. The fallback is the phone's own PIN, pattern or password. The app never sees what the user enters on the phone's screen lock. A cancelled or failed unlock leaves the app locked, with a message and a way to try again (prototype lines 2219-2236).
+**When it locks.** On every cold start, and when the user returns after the chosen delay: Immediately, 1 minute, 5 minutes or 15 minutes. The default is 1 minute (P0-17a; prototype lines 1025, 3996). A **Lock now** action locks the app at once (prototype line 4004). While locked, the app content behind the lock screen is hidden from touch, keyboard and screen readers (FX-36).
+**No recovery.** There is no app PIN and no reset (prototype line 4011). The setup copy says so plainly, because there is no server to authenticate against. Only the biometric or the phone's own screen lock opens the app.
 
 ## F-27 · Catch-up entry · P1
 **Trigger** Returning after ≥7 days without entries, or Settings.

@@ -24,7 +24,9 @@ You spent ₹52,400 this month
       → 14 transactions
 ```
 
-**Chart discipline.** Bars for comparison · lines for direction · waterfall for explanation · progress for limits. No pie chart as a primary view, no heatmaps, no decorative visuals. Every chart must name the decision it supports.
+**Chart discipline.** Bars for comparison · lines for direction · waterfall for explanation · progress for limits. No pie chart as a primary view, no heatmaps, no decorative visuals. One carve-out: the daily spending calendar and month strips in R-01 (Q-1).
+
+> Amended 2026-11-15 per Q-1. The daily spending calendar and the month strips ship. They are a carve-out from the ban on heatmaps. Every chart must name the decision it supports.
 
 ---
 
@@ -35,6 +37,8 @@ You spent ₹52,400 this month
 **L2.** Categories ordered by size, each with amount, M-10 share, and its own change vs typical (P1). `Not recorded` shown as its own final row, excluded from shares (INV-09).
 **L3.** Transactions per category, then per payee.
 **Visualisations.** Horizontal bars for category sizes; a single comparison bar for this month vs typical.
+
+> Amended 2026-11-15 per Q-1. R-01 also shows "Daily spending". For one month it is a calendar grid of days, Monday first, with four intensity steps; future days are disabled and their cells keep 3:1 contrast or better in light and dark (P1-23; the near-invisible future cells of 1.15-1.22:1 are fixed). Text on every other cell keeps 4.5:1 at every intensity step (P1-23). Tapping a day shows what was spent that day. For a longer period it is a strip of small month calendars; tapping a month opens that month day by day (prototype lines 3240-3277, 3372-3373).
 **Metrics.** M-04, M-06, M-07, M-10, M-19, M-16.
 **Filters.** Period selector (this month, last month, any month, custom range). Account filter.
 **Time range.** Defaults to the current period.

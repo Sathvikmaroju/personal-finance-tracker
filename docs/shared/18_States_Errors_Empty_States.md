@@ -28,6 +28,8 @@ Two rules govern everything here. First, **no screen ever renders blank** — an
 
 ## 2. First use and empty
 
+> Amended 2026-11-15 per D-06a, FX-28 (Accounts row only).
+
 | Surface | Copy | Action |
 |---|---|---|
 | Home | "Add your first expense to see where your money goes." Balances already correct. | Add |
@@ -37,7 +39,7 @@ Two rules govern everything here. First, **no screen ever renders blank** — an
 | Where it goes | "Once you've recorded a few expenses, I'll show what takes the biggest share." | Add |
 | Limits | "Set a limit on a category you'd like to watch." | Create limit |
 | Commitments | "Add your regular bills so I can tell you what's coming." | Add commitment |
-| Accounts | Impossible after onboarding (one account is mandatory) | — |
+| Accounts | Possible: every onboarding step can be skipped (D-06a). Home shows "Add an account" in place of Left to spend (FX-28). | Add an account |
 | Search | "Nothing found for '<term>'." | Clear |
 | Filtered list | "No transactions match. Clear filters?" | One-tap reset |
 | Empty period with data elsewhere | "Nothing recorded in this period." | Jump to the latest period with data |
@@ -67,12 +69,14 @@ Two rules govern everything here. First, **no screen ever renders blank** — an
 
 ## 5. Errors
 
+> Amended 2026-11-15 per D-21 (future-date row only).
+
 Every error message states what happened, in plain language, and offers a next step. No error codes appear in user copy; codes live in Diagnostics (S-45).
 
 | Condition | UI | Recovery |
 |---|---|---|
 | Invalid amount | Inline, Save disabled | Correct the field |
-| Future date beyond tomorrow | Inline on the date field | Choose another date |
+| Future date (not allowed at all) | The date picker disables days after today; a tap on one shows "Choose today or an earlier date" (prototype lines 2252-2259) | Choose today or an earlier date |
 | Same account both sides of a move | Inline on the destination | Choose a different account |
 | Refund exceeds parent | Inline, showing what remains refundable | Reduce the amount |
 | Duplicate account name | Inline | Rename |
@@ -91,21 +95,30 @@ Every error message states what happened, in plain language, and offers a next s
 
 ## 6. Data-quality states
 
+> Amended 2026-11-15 per D-02 ("Reconciled" paragraph only).
+
 **Unreliable ("Some gaps").** One sentence on Home and at the top of reports: "A few things may be missing — check your balance?" Non-blocking; facts remain exact. Estimates and comparisons weaken but are not hidden, except unusual spending which requires qualifying months anyway.
 
 **Unreconciled.** An account never balance-checked shows "Not checked yet" on its detail screen with a Check now action. This is a prompt, never a warning — the user has done nothing wrong.
 
-**Reconciled.** Shows "Checked on 12 Mar — matched" or "Checked on 12 Mar — ₹700 added". An undo affordance persists until the next check on that account.
+**Reconciled.** Shows "Checked on 12 Mar — matched" or "Checked on 12 Mar — ₹700 added". The Undo for a balance check is the toast Undo: no timer, and it stays until the next action (D-02; see section 7).
 
 **Revised period.** A closed period whose figures changed after a backdated edit shows "Past figures updated" once, in reports and the Monthly Review, with a link to what changed.
 
 ## 7. Entity states
 
+> Amended 2026-11-15 per D-02, VB-6, Q-14, BD-19 (Undo rule, Deleted transaction, Merged category, Merged payee).
+
 **Archived account.** Read-only banner, history intact, excluded from Money available and from new-entry pickers, Unarchive available. Historical reports continue to include its transactions, because the past did happen.
 
-**Deleted transaction.** Toast with Undo for 5 seconds. Cascade deletions name every affected record in the confirmation beforehand.
+**Undo rule (D-02, VB-6).** An Undo toast has no timer. It stays until the user's next action, or until a newer Undo replaces it. Opening any sheet or dialog clears it, because that counts as the next action. Undo is not offered after that. This stops the toast from covering sheet buttons (FX-03). The prototype shows the sticky toast (lines 1240-1245, 1985-1989) but does not clear it on sheet open yet.
 
-**Merged category or payee.** Toast confirming the count of reassigned transactions; not undoable, and the confirmation dialog says so before proceeding.
+**Deleted transaction.** Toast with Undo, under the Undo rule above. Cascade deletions name every affected record in the confirmation beforehand.
+
+**Merged category.** The confirmation comes first and names what moves and what happens to the limit (Q-14, F-19). A toast then offers Undo, which restores the category, its limit and the reassigned transactions.
+
+**Merged payee.** The confirmation comes first. A toast then confirms the count of reassigned transactions and offers Undo. Undo restores both payees and their transactions, as for a merged category. Undo follows the Undo rule above: no timer, and it stays until the next action (BD-19, D-02).
+> Payee merge is a P1 feature (S-40, doc 11) and the prototype has no payee merge. The owner decided that it is undoable (BD-19).
 
 **Inactive commitment.** Kept in history, excluded from Promised and from future occurrences; a Reactivate action is available.
 

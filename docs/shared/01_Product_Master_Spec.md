@@ -116,9 +116,11 @@ All data remains on device. Payee and note text never leave the device. Backup a
 | F-40 | Flexible-vs-income growth (12 months) | P2 | F-27, 12 months |
 | F-41 | Seasonality / year-over-year (24 months); amended 2026-11-15 per Q-3: seasonal categories and year-to-date compare ship with the prototype rules (at least ₹500, 25%, at least 2 samples), hidden until 24 months | P2 | F-27, 24 months |
 | F-42 | PDF export | P2 | F-15, F-16 |
-| F-43 | Database encryption at rest | P2 | F-20 |
+| F-43 | Database encryption at rest; amended 2026-11-15 per D-30b: not in v1, and there is no encrypt-at-rest toggle in v1 | P2 | F-20 |
 
-**Removed (never to be added):** net worth · health score · tags · subcategories · funds and goals · weekly or custom budget periods · budget carry-over · calendar heatmaps · dormant-subscription detection · shared expenses · multi-currency · investment valuation · gamification · peer comparison · receipt OCR · SMS parsing · AI advice.
+**Removed (never to be added):** net worth · health score · tags · subcategories · funds and goals · weekly or custom budget periods · budget carry-over · calendar heatmaps (except the daily spending calendar and month strips, which ship) · dormant-subscription detection · shared expenses · multi-currency · investment valuation · gamification · peer comparison · receipt OCR · SMS parsing · AI advice.
+
+> Amended 2026-11-15 per Q-1. The daily spending calendar and the month strips are a carve-out from the ban on calendar heatmaps. They ship (Q-1).
 
 ## 12. Feature dependency graph
 

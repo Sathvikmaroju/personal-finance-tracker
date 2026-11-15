@@ -6,13 +6,16 @@ Scope is deliberately narrow: only what doc 09 (S-10) and the drill-down paths r
 
 ## 1. Search
 
-> Amended 2026-11-15 per D-05.
+> Amended 2026-11-15 per D-05, D-05c, Q-6, D-25, D-29, BD-04.
 
-**Fields searched.** `payee.name` and `transaction.note`. Nothing else — searching category or account names would duplicate the filters and produce confusing overlaps.
+**Fields searched.** `payee.name`, `transaction.note` and the category name (Q-6). Account names are not searched.
 
-**Behaviour.** Case- and accent-insensitive substring match on the normalised form. Debounced 250 ms. Minimum 2 characters. Results are ranked: payee-name matches before note matches, then most recent first. The result count is always displayed.
+**Behaviour.** Case- and accent-insensitive substring match on the normalised form. Debounced 250 ms. Minimum 2 characters. Results are sorted most recent first. There is no ranking by field: payee, note and category-name matches sit together (prototype line 4352; D-29). The result count is always displayed.
 
-**Amount search.** Typing a bare number searches the amount as an exact match in rupees **and** offers a "range around this" chip, rather than guessing. This is the only overload of the search field, and it is explicit.
+**Amount search.** Typing digits searches the amount by digit match, as built (D-25). Searching 340 finds 340, 3,400 and 340.50. There is no exact-match mode and no "range around this" chip.
+
+> Digit match runs on the whole rupees of the amount and on its full text with paise. Commas are ignored. "340", "34050" and "340.50" all find ₹340.50 (BD-04). This replaces the prototype's rounding of 340.50 to 341 (prototype line 4350).
+> Category-name matches do not rank. The prototype matches one combined text of payee, note and category name, and sorts by date only (prototype lines 4350 and 4352; D-29).
 
 **Masked amounts (D-05).** Search never matches a masked amount. Which amounts are masked is defined once, in doc 04 §11.1: the balance and every `in` amount into a private account, or into any account while `preferences.hide_all` is on. Spending, money back and moves stay searchable. A search never returns a row through its masked amount.
 
@@ -30,6 +33,8 @@ Scope is deliberately narrow: only what doc 09 (S-10) and the drill-down paths r
 | Kind | Spent · Received · Moved · Money back · Corrections | All | S-07 |
 | Payee | Single, set by drill-down | None | S-33 |
 | Amount range | Min and/or max | None | S-07 |
+
+> OPEN: G-65 undecided (Transactions filter set; amount-range filter).
 
 **Combination.** Filters combine with AND; multi-select values within one filter combine with OR. Search text combines with AND over the filtered set.
 

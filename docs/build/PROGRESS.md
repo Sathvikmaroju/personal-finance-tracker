@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 0 (spec amendments and workflow set-up)
-- **Task:** P0-T09, group C amendments (data model, preferences)
-- **Status:** [~] step 5: T09 staged; waiting for owner commit approval
+- **Task:** P0-T11, update `.claude/CLAUDE.md` source precedence
+- **Status:** [~] starting
 - **Updated:** 2026-11-15
 
 ## Next action
 
-On approval, commit + push T09, then start T10 (group D: docs 09-13, 17-20, onboarding; plus doc 11 rows 29/33/35 and the group D items listed in tasks/P0-T09.md Decisions).
+T11: rewrite the "Which source wins" section of `.claude/CLAUDE.md`: specs are now amended (markers "Amended 2026-11-1x"); design doc 32 stays highest; list remaining open items (14 G-xx gaps, "settle when built" items, loans deferred D-03c); remove the stale D-03 vocabulary line.
 
 ## Phases
 
@@ -39,9 +39,9 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T06 Lending Q&A: L-01..L-07 logged in design doc 32 (uncommitted)
 - [x] T07 (committed 8c8dec4) Group A: owner deferred ALL loans to post-polish (D-03c, EX-07). Draft + 12 open questions parked in design doc 34; docs 02/04/05 restored to 10178d7
 - [x] T08 Group B metrics + D-18a + reviewer fixes; Q-3a logged (committed 4feeec4)
-- [~] T09 Amendments group C: data model and preferences (doc 03)
-- [ ] T10 Amendments group D: UX, IA, design (docs 09-13, 17-20, onboarding)
-- [ ] T11 Update `.claude/CLAUDE.md` source precedence
+- [x] T09 Group C data model, preferences, masking (committed ab91d5a)
+- [x] T10 Group D screens/IA/components/design/flows/a11y/security; BD-01..BD-19 logged (committed, see git log)
+- [~] T11 Update `.claude/CLAUDE.md` source precedence
 - [ ] T12 Phase 0 review, owner sign-off, write `plans/phase-1.md`
 
 ## Last verified state
@@ -53,7 +53,7 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Awaiting owner
 
-- Commit T09. Proposed message: "Amend data model, preferences and masking specs (Phase 0 T09)".
+- (none)
 
 ## Deferred
 
