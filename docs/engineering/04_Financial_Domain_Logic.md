@@ -48,10 +48,13 @@ Notation: `Δfrom` / `Δto` are balance changes; **Spending**, **Income**, **Kep
 
 ## 5. `correction` — from a balance check
 
+> Amended 2026-11-15 per D-18, D-18a.
+
 **Required.** amount, date, exactly one of `from_account_id` / `to_account_id`, `category_id = Not recorded`.
 **Validation.** Produced only by the balance-check flow, never from the add sheet · exactly one account side set.
-**Effects.** From side set → `Δfrom = −amount`, Spending `+amount`, Kept `−amount`. To side set → `Δto = +amount`, Income `+amount`, Kept `+amount`.
-**Reporting.** In Spent, Received, Kept and Reliability. **Out of** category shares, limits, baselines and unusual-spending detection (INV-09). Always its own line item.
+**Effects.** From side set → `Δfrom = −amount`, Spending `+amount`, Kept `−amount`. To side set → `Δto = +amount`, Income `+amount`, Kept `+amount`. **Exception:** if the `to` account is a credit card (user owes less than recorded), `Δto = +amount` (the amount owed falls) and Spending, Income and Kept **all unchanged**.
+**Reporting.** In Spent, Received, Kept and Reliability, except the owed-less case, which is in no total except Reliability. **Out of** category shares, limits, baselines and unusual-spending detection (INV-09). Always its own line item.
+> The owed-less correction counts in Reliability like any other correction (prototype `reliability()` sums every correction).
 **Edit.** Amount only; updates the linked `BalanceCheck.difference_paise` atomically (EX-05).
 **Delete.** Permitted; the linked balance check reverts to `outcome = ignored`.
 
@@ -134,13 +137,17 @@ Reported per label as `Σ in − Σ out` shown as "₹X put in"; when ≤ 0, "fu
 
 ## 10. Balance check and correction
 
+> Amended 2026-11-15 per D-18, D-18a.
+
 **Sign rule (INV-16), derived from account class, never raw subtraction:**
 - asset: `difference = user_reported − app_balance`
 - owed: `difference = app_balance − user_reported_owed`
 
-Both collapse to: *more money gone than recorded → missed spending; more money present than recorded → missed income.*
+Both collapse to: *more money gone than recorded → missed spending; more money present than recorded → missed income.* The owed-less case below is the one exception: it is neither.
 
 **Resulting record.** Loan accounts → `out` in `Interest & charges` from the loan. All other accounts → `correction` in `Not recorded`.
+**Owed less than recorded (credit card).** The user owes less than the app records. The record is a `correction` in `Not recorded` with the `to` side set to the card. It reduces the amount owed. It is not Spent, not Received, not Kept and not in baselines. It is not missed income.
+> Deferred: the owed-less case for a loan account is undefined. Loans are out of P0 (D-03c); the question is listed in design doc 34.
 **Undo.** Available until the next check on that account; restores the prior balance and sets `outcome = ignored`.
 **Skipping.** Changes nothing; reliability degrades over time.
 

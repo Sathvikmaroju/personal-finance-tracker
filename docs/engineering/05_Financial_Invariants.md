@@ -55,9 +55,13 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 **Tests.** T-87, T-88.
 
 ### INV-09 — Corrections are counted but quarantined
-**Rule.** `Not recorded` corrections count in Spent, Received, Kept and Reliability; never in category shares, limits, baselines or unusual-spending detection.
+
+> Amended 2026-11-15 per D-18, D-18a.
+
+**Rule.** `Not recorded` corrections count in Spent, Received, Kept and Reliability; never in category shares, limits, baselines or unusual-spending detection. Exception: a correction on an owed account where the user owes less than recorded counts in no total (not Spent, Received, Kept or baselines). It still counts in Reliability.
+> The owed-less correction counts in Reliability like any other correction (prototype `reliability()` sums every correction).
 **Rationale.** Unexplained money must remain visible and countable without contaminating category analysis with unknowable composition.
-**Expression.** `category = Not recorded ⟹ ∈ {Spent, Received, Kept, Reliability} ∧ ∉ {shares, limits, baselines, anomaly}`.
+**Expression.** `category = Not recorded ⟹ ∈ {Spent, Received, Kept, Reliability} ∧ ∉ {shares, limits, baselines, anomaly}`. Owed-less exception (D-18a): `category = Not recorded ∧ account class = owed ∧ owed amount falls ⟹ ∈ {Reliability} ∧ ∉ {Spent, Received, Kept, shares, limits, baselines, anomaly}`.
 **Tests.** T-35, T-64, T-65.
 
 ### INV-10 — Starting balances are inert
@@ -94,7 +98,10 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 **Tests.** T-94 (sum 10,000 random amounts, compare to exact integer total).
 
 ### INV-16 — Balance-check sign comes from account class
-**Rule.** Sign is derived from account class, never raw subtraction.
+
+> Amended 2026-11-15 per D-18, D-18a.
+
+**Rule.** Sign is derived from account class, never raw subtraction. On an owed account, a check where the user owes less than recorded makes a `Not recorded` correction that counts in no total. It is never income.
 **Rationale.** Applying asset logic to an owed account records phantom *income* wherever spending is missing — a silent, systematic corruption.
 **Expression.** asset: `diff = reported − app`; owed: `diff = app − reported_owed`.
 **Tests.** T-60, T-61, T-62, T-63.

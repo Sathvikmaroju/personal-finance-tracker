@@ -73,7 +73,7 @@ T-50 day 1: exact balances and spending, no comparison · T-51 five days: distri
 
 ## D. Balance check — T-60…T-69 (all P0)
 
-T-60 asset, actual < app → missed-spending correction · T-61 asset, actual > app → missed-income correction · T-62 owed, user owes **more** than app → missed spending · T-63 owed, user owes less → missed income · T-64 correction included in Spent and Kept · T-65 correction excluded from shares, limits, baselines · T-66 undo restores prior state, `outcome = ignored` · T-67 skipping alters no data · T-68 rate-limited to one prompt per account per day · T-69 correction opens an explanation panel, not a transaction list.
+T-60 asset, actual < app → missed-spending correction · T-61 asset, actual > app → missed-income correction · T-62 owed, user owes **more** than app → missed spending · T-63 owed (card), user owes less → `correction` in `Not recorded` that counts in no total: Spent, Received and Kept unchanged (amended 2026-11-15 per D-18a) · T-64 correction included in Spent and Kept (except the owed-less case of T-63) · T-65 correction excluded from shares, limits, baselines · T-66 undo restores prior state, `outcome = ignored` · T-67 skipping alters no data · T-68 rate-limited to one prompt per account per day · T-69 correction opens an explanation panel, not a transaction list.
 
 ## E. UX & state — T-70…T-80
 

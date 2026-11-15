@@ -96,12 +96,14 @@ You spent ₹52,400 this month
 
 ## 6. R-05 · Over time · **P1**
 
+> Amended 2026-11-15 per D-26, D-29.
+
 **User question (J-05, J-12).** How is my behaviour changing?
 **L1.** Direction across 3 / 6 / 12 months — "Spending has been steady" / "rising".
 **L2.** Per-category trend lines with the typical band shaded; sparkline per category row.
 **L3.** Month → transactions.
 **Visualisations.** Multi-month line with a shaded 25th–75th percentile band; per-row sparklines.
-**Metrics.** M-04, M-17, M-23 (P2 drift).
+**Metrics.** M-04, M-17, M-23 (P2 drift). Drift is the median spend in the newer half minus the median in the older half of the last 6 complete months (at least 4 needed; zero months count; system categories excluded; shown only when |drift| ≥ ₹200; sorted by |drift|). It is not the percentage-point share change. See M-23 in doc 06.
 **Filters.** Window (3/6/12/24 months); category selection; must-pay vs flexible.
 **Drill-down.** Point on the line → that month → transactions.
 **States.** *Insufficient (<3 points):* plots what exists with no direction claim. *Full:* direction stated only when three consecutive deltas share a sign.

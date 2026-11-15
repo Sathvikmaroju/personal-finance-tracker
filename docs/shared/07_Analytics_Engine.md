@@ -14,6 +14,8 @@ Applied uniformly: at 3 days the engine reports a distribution, at 2 months a mo
 
 ## 2. Qualifying month (foundation for all baselines)
 
+> Amended 2026-11-15 per D-19a.
+
 A month enters any baseline only if **all** hold:
 1. Fully elapsed — never the current month.
 2. ≥10 recorded transactions.
@@ -22,16 +24,20 @@ A month enters any baseline only if **all** hold:
 
 **Excluded from every baseline:** transactions flagged `exclude_from_typical`; non-monthly commitments (quarterly, annual, custom); `Not recorded` corrections.
 
+**Corrections on the actual side.** Every comparison also leaves corrections out of the actual (`M-04 − corrections`), so both sides match (D-19a). This covers "vs typical" (M-19), baselines, anomalies, and shares. The qualifying-month test (unresolved balance-check drift of 15% or less) still measures corrections. M-04 itself keeps corrections as a separate line.
+
 **Rationale for (2):** a month with three transactions is not a picture of behaviour; including it would drag medians toward noise.
 
 ---
 
 ## 3. Typical month
 
+> Amended 2026-11-15 per D-19a, P0-15b.
+
 | | |
 |---|---|
 | **Input** | Qualifying months, last 6 |
-| **Calculation** | `M-17 = median(monthly spend)`; per category `median` over qualifying months with non-zero spend in that category |
+| **Calculation** | `M-17 = median(monthly spend excluding corrections)`; per category `median` over qualifying months with non-zero spend in that category (zero-spend months excluded, P0-15b) |
 | **Threshold** | ≥3 qualifying months overall; ≥3 non-zero months per category |
 | **Output** | "A typical month for you is about ₹47,000" |
 | **Confidence** | 3–5 months → "about"; 6+ → plain figure |
@@ -42,10 +48,12 @@ A month enters any baseline only if **all** hold:
 
 ## 4. Day-aligned comparison
 
+> Amended 2026-11-15 per D-19a.
+
 | | |
 |---|---|
 | **Input** | Current month-to-date spend; qualifying months |
-| **Calculation** | `M-18(d) = median{ Σ spend(day 1..d) }` across qualifying months |
+| **Calculation** | `M-18(d) = median{ Σ spend(day 1..d) }` across qualifying months; spend and the month-to-date actual both exclude corrections |
 | **Threshold** | ≥3 qualifying months |
 | **Output** | "₹18,400 by the 12th — a typical month is around ₹16,900 by this point" |
 | **Fallback** | Level only |
@@ -72,6 +80,8 @@ Completed months compare full to full. The UI always states which basis is in us
 
 ## 7. Recurrence detection (P1)
 
+> Amended 2026-11-15 per D-20, FX-06, P1-12a.
+
 | | |
 |---|---|
 | **Input** | Transactions grouped by payee (or by category where payee is absent) |
@@ -84,7 +94,13 @@ Completed months compare full to full. The UI always states which basis is in us
 
 **Commitment matching.** An occurrence is satisfied by a transaction with the same payee (or category, if no payee) within ±7 days of the due date and within ±20% of the expected amount. Outside that window the occurrence becomes **overdue** and prompts the user to link manually — it is never silently double-counted in *Promised* (INV-08).
 
+**Card-paid bills.** A bill paid by card counts once in *Promised*, at the card's due date, and never again as the bill itself (D-20, M-12). After the charge posts to the card, the occurrence is matched by the rule above, and its amount sits in the card's due.
+
+**Card due matching.** A card due is satisfied by a payment to the card within ±20% of the amount due. The payment must fall from 5 days before to 7 days after the due day (P1-12a). A satisfied card due leaves *Promised*. The window and tolerance mirror the bill rule above (7 days, 20%), with 5 days allowed before the due day. The window is searched across the period border (FX-06). A payment outside the 20% band does not mark the due paid (see M-12 in doc 06).
+
 ## 8. Unusual spending (P1)
+
+> Amended 2026-11-15 per P0-15c, D-19a.
 
 | | |
 |---|---|
@@ -96,6 +112,10 @@ Completed months compare full to full. The UI always states which basis is in us
 | **Confidence** | 6–11 months → "about"; 12+ → plain |
 | **Fallback** | None — this is the one hard suppression |
 | **Suppression** | Silent below eligibility. Cooldown 30 days per category. "Not useful" permanently suppresses the type |
+
+**Baseline.** `median` and `MAD` in this check use the months-with-spending median of §3, the same as every other baseline. The set is the qualifying months in which the category had spending. Zero-spend months are excluded (P0-15b). The check never uses all months, so Home and the category screen agree (P0-15c). Corrections never enter, because they sit in `Not recorded`.
+
+> OPEN: G-38 undecided. Eligibility, the 30-day cooldown and the "about" wording stay as written until the owner decides.
 
 **Why the MAD floor exists.** Rent at exactly ₹18,000 for six months gives MAD = 0, making ₹18,500 infinitely many MADs away — a guaranteed false alarm on the most stable categories in the app. Flooring MAD at `0.1 × median` removes that failure. The ≥4-non-zero rule removes the mirror failure for sparse categories where median = 0.
 
@@ -144,6 +164,8 @@ Every insight must pass all four:
 
 ## 14. Progressive intelligence ladder
 
+> Amended 2026-11-15 per Q-3, D-29.
+
 | Stage | Statement the engine produces |
 |---|---|
 | Day 1 | "You have ₹51,200. You've spent ₹1,240 today." |
@@ -155,5 +177,9 @@ Every insight must pass all four:
 | 6 qualifying months | Trends with direction · unusual spending begins |
 | 12 months | "Your regular bills grew from ₹18,000 to ₹22,400 this year." (P2) |
 | 24 months | "October is usually your heaviest month — last year ₹64,000." (P2) |
+
+**Seasons and year-to-date (P2).** The 24-month rows ship with the prototype rules (Q-3). A category counts as seasonal only with a difference of at least ₹500, a difference of at least 25%, and at least 2 samples of the same calendar month. System categories and categories linked to any regular bill (commitment) are excluded from seasonal categories. Year-to-date compare has no thresholds (prototype `ytd()`). Both stay hidden until 24 months of history exist. Both exclude corrections (D-19a). See M-25.
+
+**Seasonal base (Q-3a).** The median over all complete months, zero months included (see doc 06 M-25). This is an exception to P0-15c.
 
 The claim strengthens with evidence and never disappears.

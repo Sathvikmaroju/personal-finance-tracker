@@ -30,6 +30,7 @@ Design doc 32: D-03, D-03a, D-03b, Q-12a, Q-12b, and L-01 to L-09. Two items wer
 10. Interest rounding across several repayments: round once on the total to date, or at each repayment?
 11. Editing or deleting a lend record or a repayment, given that it changes the interest split of later repayments.
 12. L-03 says the interest is "stored" rounded, but INV-14 says no derived value is stored. The draft kept accrual computed on read and recorded only the repaid interest part.
+13. Balance check on a loan account when the user owes less than recorded: which record? (Card case is settled by D-18a.)
 
 ## Spec text that conflicts with the deferred design
 

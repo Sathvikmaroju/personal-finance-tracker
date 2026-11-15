@@ -88,6 +88,8 @@ The user learns exactly five: **money out · money in · moving my own money · 
 
 # 7. Canonical transaction model
 
+> Amended 2026-11-15 per D-18a. A `correction` that reduces the amount owed on a credit card changes no Spent, Received or Kept figure (loans are deferred, D-03c).
+
 Six kinds. Amounts are always positive integers in paise; direction is carried by the kind and the account fields, never by the sign.
 
 | Kind | Required | Optional | Account rule | Balance effect | Spending | Income |
@@ -96,7 +98,7 @@ Six kinds. Amounts are always positive integers in paise; direction is carried b
 | `in` | amount, date, `to_account_id`, `category_id` | payee, note, time | to = any user account | to +amount | — | +amount |
 | `move` | amount, date, `from_account_id`, `to_account_id` | note, time, `outside_label`, `interest_amount` | both required, must differ | from −, to + | — (except declared interest, §12) | — |
 | `back` | amount, date, `to_account_id`, `back_of_id` | note, time | to = any user account; `from_account_id` **must be null** | to +amount | −amount, in the parent's category | — |
-| `correction` | amount, date, exactly one of `from_account_id` / `to_account_id`, category = `Not recorded` | note | any user account | from −amount, or to +amount | ±amount | ±amount |
+| `correction` | amount, date, exactly one of `from_account_id` / `to_account_id`, category = `Not recorded` | note | any user account | from −amount, or to +amount | ±amount (none when it reduces the amount owed on a credit card, D-18a) | ±amount (none in the same case) |
 | `start` | amount, date, `to_account_id` | — | from = `StartingBalance` | to +amount | — | — |
 
 **Field semantics.** `from_account_id` is always the account money leaves; `to_account_id` is always the account money enters. `back` therefore uses only `to_account_id`.
@@ -124,6 +126,8 @@ Deleting an `out` that has linked `back` records **cascades on explicit confirma
 
 # 8. Invariants
 
+> Amended 2026-11-15 per D-18a (invariant 9).
+
 Seventeen rules, enforced as runtime assertions and covered by the acceptance suite.
 
 1. For every account: `starting + Σ in − Σ out = balance`, exactly, always. Applies to system accounts too.
@@ -134,7 +138,7 @@ Seventeen rules, enforced as runtime assertions and covered by the acceptance su
 6. `back` reduces the parent's category spending, never increases income; cumulative `back` ≤ parent.
 7. A loan payout is a `move` from an owed account, never income. Principal repayment is a `move`; only declared interest is spending.
 8. A commitment occurrence is matched, overdue, or upcoming — never two of these.
-9. `Not recorded` corrections count in totals, kept and reliability; never in category shares, limits, or baselines.
+9. `Not recorded` corrections count in totals, kept and reliability; never in category shares, limits, or baselines. Exception: an owed-less correction (a `Not recorded` correction that reduces the amount owed on a credit card; loans deferred, D-03c) counts in no total. It still counts in reliability.
 10. `start` records are never income and appear in no report.
 11. No record may reference a deleted record. A `move` is one row; deleting it restores both balances atomically.
 12. `essential` and `repeating` exist only on `out`.
@@ -221,6 +225,8 @@ A `move` is one row with two accounts. It changes balances only — never spendi
 
 # 15. Balance-check and reconciliation model
 
+> Amended 2026-11-15 per D-18a. An owed-less check is not missed income. It is a `Not recorded` correction counted in no total (credit cards; loans deferred, D-03c).
+
 **Trigger.** Monthly per liquid account, after fourteen days with no entries, or on demand. Rate-limited to one prompt per account per day. Never blocking; skipping is silent and changes no data.
 
 **Flow.** The app states its figure → the user enters theirs → the app states the difference in plain words → one tap to fix. For owed accounts the prompt asks for the amount currently owed.
@@ -229,13 +235,13 @@ A `move` is one row with two accounts. It changes balances only — never spendi
 - asset: `difference = user_reported − app_balance`
 - owed: `difference = app_balance − user_reported_owed`
 
-Both collapse to: **more money gone than recorded → missed spending; more money present than recorded → missed income.**
+Both collapse to: **more money gone than recorded → missed spending; more money present than recorded → missed income.** The one exception is an owed account where the user owes less than recorded. That case is not missed income (see the analytics treatment below).
 
 **Resulting record.**
 - Loan accounts → `out` in `Interest & charges` (§12).
 - All other accounts → `correction` in `Not recorded`.
 
-**Analytics treatment of `correction`.** Included in spent, received, kept and reliability. Excluded from category shares, limits, baselines, and unusual-spending detection. Displayed as its own line item, never folded into a category.
+**Analytics treatment of `correction`.** Included in spent, received, kept and reliability. Excluded from category shares, limits, baselines, and unusual-spending detection. Displayed as its own line item, never folded into a category. Exception (D-18a): a `Not recorded` correction that reduces the amount owed on a credit card counts in no total. It still counts in reliability.
 
 **Behaviour.** Skipping: nothing changes, reliability degrades over time. Wrong balance entered: undo restores the prior state until the next check on that account. Frequent checks: permitted, rate-limited. Never checking: all facts remain exact; reliability shows "some gaps may exist" and comparisons weaken.
 
@@ -253,6 +259,8 @@ Both collapse to: **more money gone than recorded → missed spending; more mone
 
 # 17. Metrics dictionary
 
+> Amended 2026-11-15 per D-18a, D-20. A card-paid bill counts once, at the card's due date (doc 06 M-12).
+
 Basis: **S** = spending view, **M** = money view. All periods use the configured month-start day. Every metric drills to the transactions that sum to it, except where noted in §20.
 
 | Metric | Tier | Basis | Formula | Min data | Fallback / edge cases |
@@ -268,7 +276,7 @@ Basis: **S** = spending view, **M** = money view. All periods use the configured
 | Flexible | P0 | S | `Σ out where NOT essential` | day 1 | — |
 | Category share | P0 | S | `category spend ÷ Spent` | day 1 | Excludes `Not recorded` |
 | Top-3 share | P0 | S | share of the three largest categories | 1 month | Descriptive only; never judged |
-| Promised | P0 | M | `Σ unmatched occurrences due ≤ horizon + Σ owed due ≤ horizon` | commitments entered | None entered → stated plainly, never assumed zero |
+| Promised | P0 | M | `Σ unmatched occurrences due ≤ horizon + Σ owed due ≤ horizon`. A card-paid bill counts once, at the card's due date (D-20; see doc 06 M-12). | commitments entered | None entered → stated plainly, never assumed zero |
 | Left to spend | P0 | M | `Available − Promised − buffer`, **signed** | day 1 | Shortfall displayed, never floored at zero |
 | Limit progress | P0 | S | `spent ÷ limit` | on creation | Flexible categories only |
 | Limit pace | P0 | S | `(spent ÷ limit) ÷ (days elapsed ÷ days in month)` | day 5 | Before day 5, progress only |
@@ -286,6 +294,8 @@ Basis: **S** = spending view, **M** = money view. All periods use the configured
 **Baselines.** Overall typical = median of the last 6 qualifying months, minimum 3. Category typical = median over qualifying months with non-zero spend in that category, minimum 3 such months.
 
 **Excluded from all baselines.** Transactions flagged `exclude_from_typical` · non-monthly commitments · `correction` records.
+
+> Amended 2026-11-15 per D-19, D-19a. Corrections are also left out of the actual side of every comparison ("vs typical", unusual spending, shares). The Spent total still includes them as a separate line.
 
 **Current-month comparison (INV-17).** Always month-to-date against the same day-of-month across baseline months: `typical_MTD(d) = median over qualifying months of spend from day 1 to day d`. Completed months compare full to full. The UI states which is in use.
 
@@ -443,7 +453,9 @@ T-33 (P0) spending drills category → payee → transaction with sums matching 
 T-50 day 1 shows exact balances and spending, no comparison · T-51 five days shows distribution, no projection · T-52 two weeks shows month-to-date only · T-53 one month shows level, no typical · T-54 two months shows vs-last-month · T-55 three qualifying months unlocks typical · T-56 a month with 8 transactions is excluded from baselines · T-57 14 days without entries triggers the reliability prompt · T-58 a month with no income falls back to spending-only reporting · T-59 30 backdated entries recompute affected periods and mark them revised.
 
 ### D. Balance check (T-60 … T-69) — all P0
-T-60 asset, actual < app → missed-spending correction · T-61 asset, actual > app → missed-income correction · T-62 owed, user owes more than app → missed spending · T-63 owed, user owes less → missed income · T-64 correction included in spent and kept · T-65 correction excluded from category shares, limits and baselines · T-66 wrong balance entered → undo restores the prior state · T-67 skipping never blocks and never alters data · T-68 repeated checks are rate-limited to one prompt per account per day · T-69 correction explains itself without drilling to transactions.
+
+> Amended 2026-11-15 per D-18a (T-63).
+T-60 asset, actual < app → missed-spending correction · T-61 asset, actual > app → missed-income correction · T-62 owed, user owes more than app → missed spending · T-63 owed (credit card), user owes less → a `Not recorded` correction counted in no total, not missed income (loans deferred, D-03c) · T-64 correction included in spent and kept · T-65 correction excluded from category shares, limits and baselines · T-66 wrong balance entered → undo restores the prior state · T-67 skipping never blocks and never alters data · T-68 repeated checks are rate-limited to one prompt per account per day · T-69 correction explains itself without drilling to transactions.
 
 ### E. UX and state (T-70 … T-80)
 T-70 (P0) every screen has a non-blank first-use state · T-71 (P0) a common expense completes in three taps · T-72 (P0) back from a drill-down returns to origin, not tab root · T-73 (P0) CSV export → import → export round-trips identically · T-74 (P0) re-import skips existing IDs without duplicating · T-75 (P0) backup restore is lossless · T-76 (P1) duplicate prompt appears only within five minutes on matching amount, payee and account · T-77 (P0) changing kind from `out` to `move` nulls category and flags · T-78 (P0) self-transfer blocked · T-79 (P0) archived account is unselectable for new entries but retains history · T-80 (P0) no user-visible string contains banned accounting or statistical terms.

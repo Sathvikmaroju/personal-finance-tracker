@@ -104,21 +104,29 @@ An owed account of subtype `loan`. Disbursement is a `move` from the loan to an 
 
 ## 7. Balance check
 
+> Amended 2026-11-15 per D-18, D-18a.
+
 **Meaning.** The user telling the app what an account's real balance is.
 **Purpose.** The only error-detection mechanism in a 100% manual system. Answers J-13.
 **Relationships.** Many → 1 Account; 0..1 resulting Transaction.
 **Lifecycle.** Prompted or user-initiated → user reports a balance → difference computed by class rule (INV-16) → resolved as *corrected* or *ignored* → undoable until the next check on that account.
 **Invariants.** Sign is derived from account class, never raw subtraction. Editing the resulting transaction's amount updates the stored difference (EX-05).
+**Owed less than recorded (credit card).** When the user owes less than the app records, the fix is a `correction` in `Not recorded`. It reduces the amount owed. It counts in no total (see §8). Undo works as for any other balance check.
+> Deferred: the owed-less case for a loan account is undefined. Loans are out of P0 (D-03c); the question is listed in design doc 34.
 **Forbidden states.** A check whose resulting transaction has been deleted while `outcome = corrected` · more than one prompt per account per day.
 
 ---
 
 ## 8. Correction
 
+> Amended 2026-11-15 per D-18, D-18a.
+
 **Meaning.** The transaction that a balance check produces when money is unaccounted for.
 **Purpose.** Makes an invisible data gap into a visible, quantified number.
 **Category.** Always `Not recorded`, with one exception: loan accounts, where the drift is recorded instead as spending in `Interest & charges` (doc 04 §7).
 **Analytics treatment.** Included in Spent, Received, Kept and Reliability. Excluded from category shares, limits, baselines and unusual-spending detection (INV-09). Always displayed as its own line item, never folded into a category.
+**Exception: owed less than recorded.** A correction that reduces the amount owed on a credit card counts in no total. It is not Spent, not Received, not Kept and not in baselines. It stays out of category shares, limits and unusual-spending detection.
+> The owed-less correction counts in Reliability like any other correction (prototype `reliability()` sums every correction).
 **Forbidden states.** A correction with a category other than `Not recorded` · both account fields set, or neither.
 
 ---

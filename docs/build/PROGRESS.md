@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 0 (spec amendments and workflow set-up)
-- **Task:** P0-T07 closed (loans deferred, D-03c); next P0-T08
-- **Status:** [ ] waiting for owner commit approval of the T07 deferral files
+- **Task:** P0-T08, group B amendments (metrics + D-18a)
+- **Status:** [~] step 5: staged; waiting for owner (seasonal-base question + commit approval)
 - **Updated:** 2026-11-15
 
 ## Next action
 
-Ask the owner to approve the commit of the staged T07 deferral files. Then start T08 (group B metrics), and include D-18a (balance check, owe less = correction in no total: docs 02 §7, 04 §10, 05 INV-09/INV-16, T-63). Skip group A inventory rows (loans deferred).
+When the fix worker reports, check each fix in the diff, ask the owner the Q-3 seasonal-base question, stage T08 files, request commit.
 
 ## Phases
 
@@ -37,8 +37,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T04 Owner approved; committed d617438 and pushed to origin/feat/app-build
 - [x] T05 Amendment inventory: docs/build/tasks/P0-T05-inventory.md (94 rows, 31/31 doc-30 rows); follow-ups D-18a, D-19a, P-01, L-08, L-09 logged in design doc 32 (design doc 30 §9 + doc 32 → spec sections, groups A-D)
 - [x] T06 Lending Q&A: L-01..L-07 logged in design doc 32 (uncommitted)
-- [x] T07 Group A: owner deferred ALL loans to post-polish (D-03c, EX-07). Draft + 12 open questions parked in design doc 34; docs 02/04/05 restored to 10178d7
-- [ ] T08 Amendments group B: metrics (docs 06/07)
+- [x] T07 (committed 8c8dec4) Group A: owner deferred ALL loans to post-polish (D-03c, EX-07). Draft + 12 open questions parked in design doc 34; docs 02/04/05 restored to 10178d7
+- [~] T08 Amendments group B: metrics (docs 06/07)
 - [ ] T09 Amendments group C: data model and preferences (doc 03)
 - [ ] T10 Amendments group D: UX, IA, design (docs 09-13, 17-20, onboarding)
 - [ ] T11 Update `.claude/CLAUDE.md` source precedence
@@ -53,7 +53,7 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Awaiting owner
 
-- Commit T07 deferral. Proposed message: "Defer all loans to post-polish; park lending draft (Phase 0 T07)".
+- Commit T08. Proposed message: "Amend metric, analytics and balance-check specs (Phase 0 T08)".
 
 ## Deferred
 

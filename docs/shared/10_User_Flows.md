@@ -86,6 +86,8 @@ Withdrawal → F-05 Bank → Cash. Spending cash → F-03 from Cash. Depositing 
 **Preconditions** Account exists.
 **Steps** App states its figure → user types the real balance ("How much do you owe right now?" for owed accounts) → app states the difference in plain words → **Fix it** or **Skip**.
 **System** Computes the difference by class rule (INV-16). *Fix it* writes a `correction` in `Not recorded`, except loan accounts which write an `out` in `Interest & charges`. Records a `BalanceCheck` row.
+
+> Amended 2026-11-15 per D-18, D-18a. When an owed account (a card) shows that the user owes **less** than recorded, *Fix it* writes a `correction` in `Not recorded` that counts in no total: not Spent, Received, Kept or baselines. Undo works as for other balance checks. Loan accounts are deferred out of P0 (D-03c).
 **Success** Balance now matches; reliability improves; an undo affordance persists until the next check on that account.
 **Error** Non-numeric input → inline. No difference → "That matches — nothing to fix."
 **Edge cases** Wrong figure entered → Undo restores the prior state and sets `outcome = ignored`. Skipping alters no data. Rate-limited to one prompt per account per day.
