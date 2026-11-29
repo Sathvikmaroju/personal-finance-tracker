@@ -36,7 +36,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   invariant_failure: 'Something did not add up, so nothing was saved',
   write_failed: 'This could not be saved. Nothing was changed',
   startup_check_failed: 'Your data needs a check before the app can open',
-  newer_schema: 'This data comes from a newer version of the app',
+  newer_schema: 'This data was created by a newer version of the app',
 };
 
 function messageFor(rule: string): string {
