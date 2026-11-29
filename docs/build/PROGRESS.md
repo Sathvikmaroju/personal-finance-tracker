@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T05, TransactionValidator, account rules, EX-08 start
-- **Status:** [~] step 1: worker implementing (see tasks/P1-T05.md)
+- **Task:** P1-T06, BalanceCalculator + InvariantAsserter
+- **Status:** [~] starting
 - **Updated:** 2026-11-29
 
 ## Next action
 
-When the T05 worker reports: re-run `npx jest src/domain/validation` and `npm run check`, dispatch reviewer, fix, commit + push.
+Task 6 per plan (dispatch worker, sonnet): BalanceCalculator (INV-01) + InvariantAsserter; then re-run, review, commit + push.
 
 ## Phases
 
@@ -34,8 +34,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T02 `npm run check` scans (15 tests; 9fe367e)
 - [x] T03 Money + T-94 (12 tests; 7e54d24)
 - [x] T04 Entities, Result, DomainError, time ports, default categories (5715750)
-- [~] T05 TransactionValidator, account rules, EX-08 start
-- [ ] T06 BalanceCalculator + InvariantAsserter
+- [x] T05 TransactionValidator, account rules, EX-08 start (f07b3c5)
+- [~] T06 BalanceCalculator + InvariantAsserter
 - [ ] T07 SqlDatabase port, node adapter, bootstrap
 - [ ] T08 Repositories + canonical dump
 - [ ] T09 Single writer, atomic write, post-write INV-01
@@ -49,6 +49,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-11-29: `npm run check` → exit 0, 295 passed (after T05).
 - 2026-11-29: `npm run check` → exit 0, 162 passed (after T04).
 - 2026-11-29: `npm run check` → exit 0, 113 tests passed.
 - 2026-11-29: `npm run check` → exit 0, 101 tests passed; planted violations → exit 1.
