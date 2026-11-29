@@ -1,0 +1,479 @@
+/** @jest-environment node */
+/// <reference types="node" />
+import type { Account, Category, Transaction } from '../../../domain/entities';
+import { MoneyIntegrityError, paise } from '../../../domain/money';
+import type { Clock, IdGenerator } from '../../../domain/time';
+import { initializeDatabase } from '../../bootstrap';
+import { openNodeSqliteDatabase } from '../../sqlite/nodeSqliteDatabase';
+import type { SqlDatabase } from '../../sqlite/sqlDatabase';
+import { accountRepository, mapAccountRow } from '../accountRepository';
+import { categoryRepository } from '../categoryRepository';
+import { diagnosticsRepository } from '../diagnosticsRepository';
+import { metaRepository } from '../metaRepository';
+import { mapTransactionRow, transactionRepository } from '../transactionRepository';
+
+const AT = '2026-08-16T12:00:00+05:30';
+const clock: Clock = { today: () => '2026-08-16', nowTime: () => '12:00', nowTimestamp: () => AT };
+const idFor = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+function counterIds(): IdGenerator {
+  let n = 0;
+  return () => idFor(++n);
+}
+
+const account = (over: Partial<Account> & Pick<Account, 'id' | 'name'>): Account => ({
+  icon: 'wallet',
+  class: 'asset',
+  subtype: 'bank',
+  countsAsAvailable: true,
+  dueDay: null,
+  isSystem: false,
+  isArchived: false,
+  isPrivate: false,
+  sortOrder: 1,
+  createdAt: AT,
+  updatedAt: AT,
+  ...over,
+});
+
+const BANK = idFor(101);
+const CASH = idFor(102);
+const CARD = idFor(103);
+const OLD = idFor(104);
+const bank = account({ id: BANK, name: 'Bank', sortOrder: 2 });
+const cash = account({ id: CASH, name: 'Cash', subtype: 'cash', sortOrder: 1, isPrivate: true });
+const card = account({
+  id: CARD,
+  name: 'Card',
+  class: 'owed',
+  subtype: 'card',
+  countsAsAvailable: false,
+  dueDay: 20,
+  sortOrder: 3,
+});
+const archived = account({ id: OLD, name: 'Old', isArchived: true, sortOrder: 4 });
+
+const tx = (over: Partial<Transaction> & Pick<Transaction, 'id' | 'kind' | 'amount'>): Transaction => ({
+  date: '2026-08-16',
+  time: null,
+  fromAccountId: null,
+  toAccountId: null,
+  categoryId: null,
+  payeeId: null,
+  note: null,
+  essential: null,
+  repeating: null,
+  backOfId: null,
+  commitmentId: null,
+  groupId: null,
+  outsideLabel: null,
+  excludeFromTypical: false,
+  createdAt: AT,
+  updatedAt: AT,
+  ...over,
+});
+
+const txRow = (over: Record<string, unknown> = {}) => ({
+  id: 't',
+  kind: 'out',
+  amount_paise: 300000,
+  date: '2026-08-16',
+  time: null,
+  from_account_id: BANK,
+  to_account_id: null,
+  category_id: 'c',
+  payee_id: null,
+  note: null,
+  essential: 1,
+  repeating: 0,
+  back_of_id: null,
+  commitment_id: null,
+  group_id: null,
+  outside_label: null,
+  exclude_from_typical: 0,
+  created_at: AT,
+  updated_at: AT,
+  ...over,
+});
+
+let db: SqlDatabase;
+let food: Category;
+let salary: Category;
+let spend3000: Transaction;
+
+async function freshDb(): Promise<SqlDatabase> {
+  const d = openNodeSqliteDatabase(':memory:');
+  const r = await initializeDatabase(d, { clock, newId: counterIds() });
+  expect(r.ok).toBe(true);
+  return d;
+}
+
+beforeEach(async () => {
+  db = await freshDb();
+  const cats = await categoryRepository(db).list();
+  food = cats.find((c) => c.name === 'Food & Groceries')!;
+  salary = cats.find((c) => c.kind === 'in')!;
+  spend3000 = tx({
+    id: idFor(201),
+    kind: 'out',
+    amount: paise(300000),
+    time: '13:45',
+    fromAccountId: BANK,
+    categoryId: food.id,
+    note: 'weekly shop',
+    essential: true,
+    repeating: false,
+  });
+  for (const a of [bank, cash, card, archived]) await accountRepository(db).insert(a);
+});
+
+afterEach(async () => {
+  await db.close();
+});
+
+describe('accountRepository', () => {
+  test('round-trips every field, including booleans and nulls', async () => {
+    const repo = accountRepository(db);
+    expect(await repo.getById(BANK)).toEqual(bank);
+    expect(await repo.getById(CASH)).toEqual(cash); // isPrivate true
+    expect(await repo.getById(CARD)).toEqual(card); // dueDay 20, owed, countsAsAvailable false
+    expect(await repo.getById(OLD)).toEqual(archived); // isArchived true
+    expect(await repo.getById(idFor(999))).toBeNull();
+  });
+
+  test('stores booleans as 0 and 1', async () => {
+    expect(
+      await db.get('SELECT is_private, is_archived, counts_as_available, due_day FROM accounts WHERE id = ?', [CASH]),
+    ).toEqual({ is_private: 1, is_archived: 0, counts_as_available: 1, due_day: null });
+  });
+
+  test('listAll returns system rows too, ordered by id', async () => {
+    const ids = (await accountRepository(db).listAll()).map((a) => a.id);
+    expect(ids).toEqual([...ids].sort());
+    expect(ids).toEqual(expect.arrayContaining(['starting_balance', 'outside', BANK, CASH, CARD, OLD]));
+    expect(ids).toHaveLength(6);
+  });
+
+  test('listActiveUser hides system and archived accounts and orders by sort_order', async () => {
+    expect((await accountRepository(db).listActiveUser()).map((a) => a.id)).toEqual([CASH, BANK, CARD]);
+  });
+
+  test('activeNames lists non-archived names, as the unique index sees them', async () => {
+    const names = await accountRepository(db).activeNames();
+    expect([...names].sort()).toEqual(['Bank', 'Card', 'Cash', 'Somewhere else (not tracked)', 'StartingBalance']);
+    expect(names).not.toContain('Old');
+  });
+
+  test('nextSortOrder is one past the highest user sort_order, and 1 when there are none', async () => {
+    expect(await accountRepository(db).nextSortOrder()).toBe(5);
+    const empty = await freshDb();
+    expect(await accountRepository(empty).nextSortOrder()).toBe(1);
+    await empty.close();
+  });
+
+  test('a stored value that is not a boolean 0/1 fails loudly in the mapper', () => {
+    const row = {
+      id: 'x',
+      name: 'X',
+      icon: 'wallet',
+      class: 'asset',
+      subtype: 'bank',
+      counts_as_available: 2,
+      due_day: null,
+      is_system: 0,
+      is_archived: 0,
+      is_private: 0,
+      sort_order: 1,
+      created_at: AT,
+      updated_at: AT,
+    };
+    expect(() => mapAccountRow(row as never)).toThrow();
+  });
+});
+
+describe('categoryRepository', () => {
+  const custom: Category = {
+    id: idFor(301),
+    name: 'Pets',
+    icon: 'paw',
+    kind: 'out',
+    essentialDefault: true,
+    repeatingDefault: true,
+    isSystem: false,
+    sortOrder: 40,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+
+  test('round-trips a category exactly', async () => {
+    await categoryRepository(db).insert(custom);
+    expect(await categoryRepository(db).getById(custom.id)).toEqual(custom);
+    expect(await categoryRepository(db).getById('nope')).toBeNull();
+  });
+
+  test('maps a system category', async () => {
+    expect(await categoryRepository(db).getById('interest')).toEqual({
+      id: 'interest',
+      name: 'Interest & charges',
+      icon: 'tag',
+      kind: 'out',
+      essentialDefault: true,
+      repeatingDefault: true,
+      isSystem: true,
+      sortOrder: 0,
+      createdAt: AT,
+      updatedAt: AT,
+    });
+  });
+
+  test('list filters by kind and by includeSystem; the default hides system rows', async () => {
+    const repo = categoryRepository(db);
+    const all = await repo.list();
+    expect(all.some((c) => c.isSystem)).toBe(false);
+    expect(all).toHaveLength(14);
+    const withSystem = await repo.list({ includeSystem: true });
+    expect(withSystem.map((c) => c.id)).toEqual(expect.arrayContaining(['interest', 'not_recorded']));
+    expect(withSystem).toHaveLength(16);
+    const incomeOnly = await repo.list({ kind: 'in' });
+    expect(incomeOnly.length).toBeGreaterThan(0);
+    expect(incomeOnly.every((c) => c.kind === 'in')).toBe(true);
+    const outSystem = await repo.list({ kind: 'out', includeSystem: true });
+    expect(outSystem.every((c) => c.kind === 'out')).toBe(true);
+    expect(outSystem.map((c) => c.id)).toContain('interest');
+  });
+
+  test('list is ordered by sort_order, then id', async () => {
+    const list = await categoryRepository(db).list({ includeSystem: true });
+    const keys = list.map((c) => [c.sortOrder, c.id] as const);
+    const sorted = [...keys].sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
+    expect(keys).toEqual(sorted);
+  });
+});
+
+describe('transactionRepository', () => {
+  test('round-trips an out transaction exactly (T-02 values)', async () => {
+    await transactionRepository(db).insert(spend3000);
+    expect(await transactionRepository(db).getById(spend3000.id)).toEqual(spend3000);
+    expect(await transactionRepository(db).getById('nope')).toBeNull();
+  });
+
+  test('stores essential/repeating as 0/1 and the amount as an INTEGER', async () => {
+    await transactionRepository(db).insert(spend3000);
+    expect(
+      await db.get(
+        'SELECT essential, repeating, typeof(amount_paise) AS t, from_account_id, to_account_id FROM transactions',
+      ),
+    ).toEqual({ essential: 1, repeating: 0, t: 'integer', from_account_id: BANK, to_account_id: null });
+  });
+
+  test('round-trips in, move, back, start and flagged rows with their nulls', async () => {
+    const repo = transactionRepository(db);
+    const salaryTx = tx({ id: idFor(202), kind: 'in', amount: paise(5000000), toAccountId: BANK, categoryId: salary.id });
+    const move = tx({
+      id: idFor(203),
+      kind: 'move',
+      amount: paise(500000),
+      fromAccountId: BANK,
+      toAccountId: CASH,
+      groupId: 'g1',
+      excludeFromTypical: true,
+    });
+    const start = tx({
+      id: idFor(204),
+      kind: 'start',
+      amount: paise(10000000),
+      fromAccountId: 'starting_balance',
+      toAccountId: BANK,
+    });
+    await repo.insert(spend3000);
+    const back = tx({ id: idFor(205), kind: 'back', amount: paise(50000), toAccountId: BANK, backOfId: spend3000.id });
+    const flagged = tx({
+      id: idFor(206),
+      kind: 'out',
+      amount: paise(1),
+      fromAccountId: CASH,
+      categoryId: food.id,
+      essential: false,
+      repeating: true,
+    });
+    const rows = [salaryTx, move, start, back, flagged];
+    for (const t of rows) await repo.insert(t);
+    for (const t of rows) expect(await repo.getById(t.id)).toEqual(t);
+  });
+
+  test('round-trips an outside label', async () => {
+    const t = tx({
+      id: idFor(207),
+      kind: 'move',
+      amount: paise(777),
+      fromAccountId: BANK,
+      toAccountId: 'outside',
+      outsideLabel: 'Rent',
+    });
+    await transactionRepository(db).insert(t);
+    expect(await transactionRepository(db).getById(t.id)).toEqual(t);
+  });
+
+  describe('queries', () => {
+    const move = tx({ id: idFor(203), kind: 'move', amount: paise(500000), fromAccountId: BANK, toAccountId: CASH });
+    const cashSpend = tx({
+      id: idFor(206),
+      kind: 'out',
+      amount: paise(2000),
+      fromAccountId: CASH,
+      categoryId: '',
+      essential: false,
+      repeating: false,
+    });
+    const cardStart = tx({
+      id: idFor(204),
+      kind: 'start',
+      amount: paise(1840000),
+      fromAccountId: CARD,
+      toAccountId: 'starting_balance',
+    });
+    const back = tx({ id: idFor(205), kind: 'back', amount: paise(50000), toAccountId: BANK, backOfId: idFor(201) });
+    const back2 = tx({ id: idFor(208), kind: 'back', amount: paise(1000), toAccountId: BANK, backOfId: idFor(201) });
+
+    beforeEach(async () => {
+      const repo = transactionRepository(db);
+      const spend = { ...cashSpend, categoryId: food.id };
+      // Insert out of ID order on purpose.
+      for (const t of [spend3000, back2, spend, move, cardStart, back]) await repo.insert(t);
+    });
+
+    test('listAll is ordered by id', async () => {
+      expect((await transactionRepository(db).listAll()).map((t) => t.id)).toEqual(
+        [spend3000, move, cardStart, back, cashSpend, back2].map((t) => t.id).sort(),
+      );
+    });
+
+    test('listTouching returns rows that touch any given account, once each, ordered by id', async () => {
+      const repo = transactionRepository(db);
+      expect((await repo.listTouching([CASH])).map((t) => t.id)).toEqual([move.id, cashSpend.id]);
+      expect((await repo.listTouching([BANK, CASH])).map((t) => t.id)).toEqual(
+        [spend3000, move, back, cashSpend, back2].map((t) => t.id).sort(),
+      );
+      expect((await repo.listTouching([CARD])).map((t) => t.id)).toEqual([cardStart.id]);
+      expect(await repo.listTouching([])).toEqual([]);
+      expect(await repo.listTouching([idFor(999)])).toEqual([]);
+    });
+
+    test('listBacksOf returns only the back rows of that parent', async () => {
+      const repo = transactionRepository(db);
+      expect((await repo.listBacksOf(spend3000.id)).map((t) => t.id)).toEqual([back.id, back2.id]);
+      expect(await repo.listBacksOf(cashSpend.id)).toEqual([]);
+    });
+
+    test('accountIdsWithStart returns the real account of each start row, never starting_balance', async () => {
+      const startBank = tx({
+        id: idFor(209),
+        kind: 'start',
+        amount: paise(10000000),
+        fromAccountId: 'starting_balance',
+        toAccountId: BANK,
+      });
+      await transactionRepository(db).insert(startBank);
+      expect(await transactionRepository(db).accountIdsWithStart()).toEqual(new Set([CARD, BANK]));
+    });
+  });
+
+  test('accountIdsWithStart is empty when no start rows exist', async () => {
+    expect(await transactionRepository(db).accountIdsWithStart()).toEqual(new Set());
+  });
+
+  describe('Review Focus 5: a stored non-integer amount fails loudly and is never rounded', () => {
+    test('a REAL amount_paise read back through getById, listAll or listTouching throws MoneyIntegrityError', async () => {
+      const repo = transactionRepository(db);
+      await repo.insert(spend3000);
+      // The schema CHECK (typeof(amount_paise) = 'integer') is the first line of defence.
+      await expect(db.run('UPDATE transactions SET amount_paise = 1.5 WHERE id = ?', [spend3000.id])).rejects.toThrow(
+        /ck_tx_amount_paise_int/,
+      );
+      // Out of band: bypass CHECKs, as a corrupt file or a rogue writer would.
+      await db.exec('PRAGMA ignore_check_constraints = ON');
+      await db.run('UPDATE transactions SET amount_paise = 1.5 WHERE id = ?', [spend3000.id]);
+      await db.exec('PRAGMA ignore_check_constraints = OFF');
+      expect(await db.get('SELECT typeof(amount_paise) AS t FROM transactions WHERE id = ?', [spend3000.id])).toEqual({
+        t: 'real',
+      });
+      await expect(repo.getById(spend3000.id)).rejects.toThrow(MoneyIntegrityError);
+      await expect(repo.listAll()).rejects.toThrow(MoneyIntegrityError);
+      await expect(repo.listTouching([BANK])).rejects.toThrow(MoneyIntegrityError);
+    });
+
+    test('the row mapper rejects REAL, NaN, Infinity, string and null amounts and never rounds', () => {
+      expect(mapTransactionRow(txRow({ amount_paise: 300000 }) as never).amount).toBe(300000);
+      for (const bad of [1.5, 300000.0000001, Number.NaN, Infinity, 1e21, '300000', null, undefined]) {
+        expect(() => mapTransactionRow(txRow({ amount_paise: bad }) as never)).toThrow();
+      }
+      expect(() => mapTransactionRow(txRow({ amount_paise: 1.5 }) as never)).toThrow(MoneyIntegrityError);
+      expect(() => mapTransactionRow(txRow({ amount_paise: 1e21 }) as never)).toThrow(MoneyIntegrityError);
+    });
+
+    test('a stored non-0/1 flag fails loudly instead of becoming true', () => {
+      expect(() => mapTransactionRow(txRow({ essential: 7 }) as never)).toThrow();
+    });
+  });
+});
+
+describe('metaRepository', () => {
+  test('reads schema_version and canonical_version after bootstrap', async () => {
+    expect(await metaRepository(db).schemaVersion()).toBe(1);
+    expect(await metaRepository(db).canonicalVersion()).toBe(0);
+  });
+
+  test('bumpCanonicalVersion increments by one and returns the new value', async () => {
+    expect(await metaRepository(db).bumpCanonicalVersion()).toBe(1);
+    expect(await metaRepository(db).canonicalVersion()).toBe(1);
+    expect(await metaRepository(db).bumpCanonicalVersion()).toBe(2);
+    expect(await metaRepository(db).canonicalVersion()).toBe(2);
+  });
+});
+
+describe('diagnosticsRepository', () => {
+  test('log stores IDs and codes only, in the documented columns', async () => {
+    await diagnosticsRepository(db).log({
+      loggedAt: AT,
+      event: 'invariant_failure',
+      rule: 'INV-01',
+      tableName: 'accounts',
+      recordId: BANK,
+      durationMs: null,
+    });
+    await diagnosticsRepository(db).log({
+      loggedAt: AT,
+      event: 'timing',
+      rule: 'startup_check',
+      tableName: null,
+      recordId: null,
+      durationMs: 42,
+    });
+    expect(
+      await db.all('SELECT logged_at, event, rule, table_name, record_id, duration_ms FROM diagnostics_log ORDER BY id'),
+    ).toEqual([
+      { logged_at: AT, event: 'invariant_failure', rule: 'INV-01', table_name: 'accounts', record_id: BANK, duration_ms: null },
+      { logged_at: AT, event: 'timing', rule: 'startup_check', table_name: null, record_id: null, duration_ms: 42 },
+    ]);
+  });
+
+  test('the table has no column that could hold an amount, a payee or a note', async () => {
+    const cols = (await db.all<{ name: string }>(`SELECT name FROM pragma_table_info('diagnostics_log')`)).map(
+      (c) => c.name,
+    );
+    expect(cols).toEqual(['id', 'logged_at', 'event', 'rule', 'table_name', 'record_id', 'duration_ms']);
+  });
+});
+
+describe('repositories run on a transaction executor', () => {
+  test('an insert inside db.transaction is rolled back with the transaction', async () => {
+    await expect(
+      db.transaction(async (ex) => {
+        await transactionRepository(ex).insert(spend3000);
+        await metaRepository(ex).bumpCanonicalVersion();
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(await transactionRepository(db).getById(spend3000.id)).toBeNull();
+    expect(await metaRepository(db).canonicalVersion()).toBe(0);
+  });
+});
