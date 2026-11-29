@@ -157,6 +157,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-20 | Default category flags | **The prototype's flags, spending categories only** (prototype lines 1056-1066, D-29): essential = Food & Groceries, Home & Rent, Bills & Utilities, Health, EMI & Loans, Interest & charges; repeating = Home & Rent, Bills & Utilities, Subscriptions, EMI & Loans, Interest & charges. Salary carries no flag. | [Certain] "Repeating" exists only for spending (doc 03 CHECK), so the prototype's repeating Salary is not stored. Doc 03 §2 seed line is amended. |
 | BD-21 | "EMI & Loans" category with loans deferred | **Keep it seeded.** An EMI can be recorded as ordinary spending until loans ship. | [Certain] Not linked to any loan account in P0 (D-03c). |
 | BD-22 | Packages for Phase 1 | **Approved when the plan's check shows they are needed:** `@types/node` as a direct devDependency; `expo-crypto` via `npx expo install` only if Hermes lacks `crypto.randomUUID`. | [Certain] Both are offline; no networking. |
+| BD-23 | Savings and "Money available" (part of gap G-35) | **A new Savings account does not count as available by default; the user can switch it on.** Other asset accounts default on (doc 03). | [Certain] Follows design doc 30 P1-35. The subtype labels part of G-35 stays undecided. |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through

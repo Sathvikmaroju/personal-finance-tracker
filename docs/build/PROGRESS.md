@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T09, single writer, atomic write, post-write INV-01, canonical_version
-- **Status:** [~] step 5: review fixes in progress (worker); see tasks/P1-T09.md
+- **Task:** P1-T10, application services
+- **Status:** [~] starting
 - **Updated:** 2026-11-29
 
 ## Next action
 
-When the T09 fix worker reports: re-run tests and check, then a short re-review of the fixes (opus), then commit + push.
+Task 10 per plan: TransactionService.record() etc. returning Result, through the writer; Review Focus 2 (local midnight vs UTC). Dispatch worker, re-run, review, commit + push.
 
 ## Phases
 
@@ -38,8 +38,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T06 BalanceCalculator + InvariantAsserter (52dcc97)
 - [x] T07 SqlDatabase port, node adapter, bootstrap (7d04d87)
 - [x] T08 Repositories + canonical dump (0332c5c)
-- [~] T09 Single writer, atomic write, post-write INV-01
-- [ ] T10 Application services
+- [x] T09 Single writer, atomic write, post-write INV-01 (3f7ec40)
+- [~] T10 Application services
 - [ ] T11 Generators D-01/D-02 + T-93
 - [ ] T12 T-86 replay + startup checks
 - [ ] T13 Money formatter
@@ -49,6 +49,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-11-29: `npm run check` → exit 0, 398 passed (after T09).
 - 2026-11-29: `npm run check` → exit 0, 380 passed (after T08).
 - 2026-11-29: `npm run check` → exit 0, 346 passed (after T07).
 - 2026-11-29: `npm run check` → exit 0, 334 passed (after T06).
@@ -68,6 +69,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
+- Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).
 - Phase 2 (before edit/delete paths): the writer detects undeclared extra rows by comparing max rowid before/after; an fn that updates or deletes an existing row, or reuses a rowid, can pass. Compare `total_changes()` against the expected change count instead.
 - Phase 2 (ask owner): should a card be openable "in credit" (negative amount owed)? Today openingBalanceFor rejects it.
 - Phase 2: may an `out` use the system category not_recorded? Spec silent; validator allows it today.
