@@ -154,6 +154,9 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-16 | Where the "Hide all" switch lives | **Both: Settings > Preferences (S-30) and the Accounts screen header.** One switch, two places. | [Certain] — |
 | BD-17 | "Turn on app lock" screen 2 copy | **Approved draft:** "Your phone's unlock protects this app" / "The app uses your fingerprint, face, PIN or pattern — the same as your phone." / "It keeps no PIN of its own." / "If you can't unlock your phone, nobody can get you back into the app." / "Backups you save are not locked." | [Certain] — |
 | BD-18 | Revised past month copy | **Approved draft:** chip "Revised"; note "This month changed after it ended: money came back or an entry was added later." | [Certain] — |
+| BD-20 | Default category flags | **The prototype's flags, spending categories only** (prototype lines 1056-1066, D-29): essential = Food & Groceries, Home & Rent, Bills & Utilities, Health, EMI & Loans, Interest & charges; repeating = Home & Rent, Bills & Utilities, Subscriptions, EMI & Loans, Interest & charges. Salary carries no flag. | [Certain] "Repeating" exists only for spending (doc 03 CHECK), so the prototype's repeating Salary is not stored. Doc 03 §2 seed line is amended. |
+| BD-21 | "EMI & Loans" category with loans deferred | **Keep it seeded.** An EMI can be recorded as ordinary spending until loans ship. | [Certain] Not linked to any loan account in P0 (D-03c). |
+| BD-22 | Packages for Phase 1 | **Approved when the plan's check shows they are needed:** `@types/node` as a direct devDependency; `expo-crypto` via `npx expo install` only if Hermes lacks `crypto.randomUUID`. | [Certain] Both are offline; no networking. |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through

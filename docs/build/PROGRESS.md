@@ -4,21 +4,21 @@
 
 ## Current position
 
-- **Phase:** 1 (Foundation), planning
-- **Task:** P1-PLAN, write docs/build/plans/phase-1.md
-- **Status:** [~] Phase 0 signed off by the owner 2026-11-29
+- **Phase:** 1 (Foundation)
+- **Task:** P1-T01, schema v1 DDL in node:sqlite
+- **Status:** [~] starting (plan approved 2026-11-29)
 - **Updated:** 2026-11-29
 
 ## Next action
 
-Write docs/build/plans/phase-1.md with the writing-plans skill (first task: spike running doc 03 schema v1 in node:sqlite), then ask the owner to approve it.
+Task 1 of docs/build/plans/phase-1.md: C0 (create tasks/P1-T01.md, add the Phase 1 task list here), then Step 1.
 
 ## Phases
 
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Spec amendments + workflow | signed off 2026-11-29 |
-| 1 | Foundation | planning |
+| 1 | Foundation | in progress |
 | 2 | Accounts and capture | not started |
 | 3 | Financial correctness (no loans: EX-07) | not started |
 | 4 | Reporting foundation | not started |

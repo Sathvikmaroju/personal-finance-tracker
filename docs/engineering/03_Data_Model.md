@@ -77,6 +77,8 @@ A card without a due day is valid in the database; `TransactionValidator`/`Accou
 **Unique:** `uq_categories_name` on `LOWER(name)`.
 **Foreign keys:** none.
 **Delete behaviour:** `RESTRICT` if any transaction, commitment, or limit references it. System categories are never deleted. A **merge** operation reassigns all references to a target category, then deletes the source, in one atomic write.
+> Amended 2026-11-29 per BD-20, BD-21: the seed flags follow the prototype (lines 1056-1066). Essential: Food & Groceries, Home & Rent, Bills & Utilities, Health, EMI & Loans, Interest & charges. Repeating: Home & Rent, Bills & Utilities, Subscriptions, EMI & Loans, Interest & charges. Income categories carry no flag. The `*`/`†` marks below are superseded.
+
 **Seed:** out — Food & Groceries*, Eating Out, Transport, Home & Rent*, Bills & Utilities*, Health*, Shopping, Entertainment, Subscriptions, Family & Gifts, EMI & Loans*†, Other (`*` = essential default, `†` = repeating default). in — Salary, Other Income. System — `Not recorded`, `Interest & charges` (§14). Seeded user categories get a UUIDv4 each.
 **Category-kind rule.** A transaction of kind `out` uses a category of kind `out`; kind `in` uses kind `in`. The rule spans two tables, so `TransactionValidator` and import/restore validation enforce it. It is not a SQL CHECK. **`correction` is exempt:** `not_recorded` has kind `out`, but a `correction` uses it for both directions, from side or to side (§4). Any trigger written later must exempt `kind='correction'`.
 
@@ -408,7 +410,7 @@ Schema v1 inserts these four rows. Their IDs are fixed text, not UUIDs. The same
 
 | id | name | icon | kind | essential_default | repeating_default | is_system | sort_order |
 |---|---|---|---|---|---|---|---|
-| `interest` | `Interest & charges` | `tag` | `out` | 0 | 1 | 1 | 0 |
+| `interest` | `Interest & charges` | `tag` | `out` | 1 | 1 | 1 | 0 |
 | `not_recorded` | `Not recorded` | `tag` | `out` | 0 | 0 | 1 | 0 |
 
-Flags keep the earlier spec value (`Interest & charges`†). The prototype seeds it as essential and repeating (line 1065); that difference is not resolved here. `not_recorded` is the category of every `correction`, in both directions, from side or to side. System rows are never deleted, renamed or archived by the user.
+Flags: essential and repeating, as in the prototype (line 1065; BD-20). `not_recorded` is the category of every `correction`, in both directions, from side or to side. System rows are never deleted, renamed or archived by the user.
