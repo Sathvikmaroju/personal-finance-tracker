@@ -6,12 +6,12 @@
 
 - **Phase:** 1 (Foundation)
 - **Task:** P1-T04, entities, Result, DomainError, time ports, default categories
-- **Status:** [~] step 1 (inline)
+- **Status:** [~] step 5: T04 tests green (41; check 154); reviewer running
 - **Updated:** 2026-11-29
 
 ## Next action
 
-Task 4 (inline): write time/errors/defaultCategories tests, run to fail, implement the five domain files, check, review, commit+push.
+When the T04 reviewer approves: stage, commit + push T04, then start T05 (TransactionValidator) per plan Task 5.
 
 ## Phases
 
@@ -63,4 +63,5 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Phase 2: copy review for the date_in_future message ("Choose today or an earlier date").
 - Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.

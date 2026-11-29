@@ -1,0 +1,105 @@
+/**
+ * Domain errors (doc 26). Each carries a plain-language message for direct display
+ * and a machine `rule` for tests and the diagnostics log. A message never contains
+ * an amount, a payee, a note, an ID or an invariant code (doc 20 §3, doc 30 §15).
+ */
+
+/** One table for every user-facing error message. Prototype copy where it exists. */
+export const ERROR_MESSAGES: Record<string, string> = {
+  amount_positive: 'Enter an amount',
+  category_required: 'Choose a category',
+  category_kind: 'Choose a category of the right type',
+  account_required: 'Choose an account',
+  name_taken: 'That name is taken',
+  name_length: 'Use a shorter name',
+  note_length: 'Use a shorter note',
+  self_transfer: 'Pick two different accounts',
+  date_invalid: 'Choose a real date',
+  date_in_future: 'Choose today or an earlier date',
+  time_invalid: 'Choose a real time',
+  flags_out_only: 'Only spending can be marked must-pay or regular',
+  archive_account_selected: 'That account is archived. Choose another account',
+  system_account: 'Choose one of your own accounts',
+  loan_deferred: 'Loans are not available yet',
+  outside_label: 'A label is only used when money goes somewhere else',
+  back_parent_missing: 'The original spending could not be found',
+  back_parent_not_out: 'Money back must link to spending',
+  back_exceeds_parent: 'More cannot come back than was spent',
+  start_duplicate: 'This account already has a starting balance',
+  start_shape: 'This starting balance is not set up correctly',
+  shape: 'This entry is not set up correctly',
+  system_category: 'This category is built in and cannot be changed',
+  due_day_required: 'Choose the day the card bill is due',
+  due_day_range: 'Choose a day from the first to the last of the month',
+  not_found: 'That item could not be found',
+  reference_in_use: 'This is still in use, so it cannot be removed',
+  invariant_failure: 'Something did not add up, so nothing was saved',
+  write_failed: 'This could not be saved. Nothing was changed',
+  startup_check_failed: 'Your data needs a check before the app can open',
+  newer_schema: 'This data comes from a newer version of the app',
+};
+
+function messageFor(rule: string): string {
+  const message = ERROR_MESSAGES[rule];
+  // An unknown rule is a programming error: fail loudly rather than show an empty message.
+  if (message === undefined) throw new Error(`No message for error rule "${rule}"`);
+  return message;
+}
+
+export type ValidationError = { type: 'ValidationError'; field: string; rule: string; message: string };
+export type NotFound = { type: 'NotFound'; entity: string; id: string; rule: 'not_found'; message: string };
+export type ConstraintViolation = { type: 'ConstraintViolation'; rule: string; message: string };
+export type InvariantViolation = {
+  type: 'InvariantViolation';
+  invariant: string;
+  recordIds: string[];
+  rule: 'invariant_failure';
+  message: string;
+};
+export type ReferenceInUse = {
+  type: 'ReferenceInUse';
+  entity: string;
+  count: number;
+  rule: 'reference_in_use';
+  message: string;
+};
+export type StorageError = { type: 'StorageError'; cause: string; rule: string; message: string };
+
+export type DomainError =
+  | ValidationError
+  | NotFound
+  | ConstraintViolation
+  | InvariantViolation
+  | ReferenceInUse
+  | StorageError;
+
+export function validationError(field: string, rule: string): ValidationError {
+  return { type: 'ValidationError', field, rule, message: messageFor(rule) };
+}
+
+export function notFound(entity: string, id: string): NotFound {
+  return { type: 'NotFound', entity, id, rule: 'not_found', message: messageFor('not_found') };
+}
+
+export function constraintViolation(rule: string): ConstraintViolation {
+  return { type: 'ConstraintViolation', rule, message: messageFor(rule) };
+}
+
+export function invariantViolation(invariant: string, recordIds: string[]): InvariantViolation {
+  return {
+    type: 'InvariantViolation',
+    invariant,
+    recordIds: [...recordIds],
+    rule: 'invariant_failure',
+    message: messageFor('invariant_failure'),
+  };
+}
+
+export function referenceInUse(entity: string, count: number): ReferenceInUse {
+  return { type: 'ReferenceInUse', entity, count, rule: 'reference_in_use', message: messageFor('reference_in_use') };
+}
+
+/** `cause` is for the diagnostics log only (codes, never user data); it never reaches the message. */
+export function storageError(rule: string, cause?: string): StorageError {
+  return { type: 'StorageError', cause: cause ?? rule, rule, message: messageFor(rule) };
+}

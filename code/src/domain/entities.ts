@@ -1,0 +1,75 @@
+/** Entity types (engineering doc 03, doc 25 §3): immutable plain values. */
+import type { Money } from './money';
+import type { HhMm, IsoDate, IsoTimestamp } from './time';
+
+export type AccountId = string;
+export type CategoryId = string;
+export type TransactionId = string;
+export type PayeeId = string;
+
+export type AccountClass = 'asset' | 'owed' | 'system';
+/** `loan` stays in the schema but is rejected in P0 (D-03c, EX-07). */
+export type AccountSubtype = 'cash' | 'bank' | 'upi_wallet' | 'savings' | 'card' | 'loan' | 'system';
+
+export interface Account {
+  readonly id: AccountId;
+  readonly name: string;
+  readonly icon: string;
+  readonly class: AccountClass;
+  readonly subtype: AccountSubtype;
+  readonly countsAsAvailable: boolean;
+  readonly dueDay: number | null;
+  readonly isSystem: boolean;
+  readonly isArchived: boolean;
+  readonly isPrivate: boolean;
+  readonly sortOrder: number;
+  readonly createdAt: IsoTimestamp;
+  readonly updatedAt: IsoTimestamp;
+}
+
+export type CategoryKind = 'in' | 'out';
+
+export interface Category {
+  readonly id: CategoryId;
+  readonly name: string;
+  readonly icon: string;
+  readonly kind: CategoryKind;
+  readonly essentialDefault: boolean;
+  readonly repeatingDefault: boolean;
+  readonly isSystem: boolean;
+  readonly sortOrder: number;
+  readonly createdAt: IsoTimestamp;
+  readonly updatedAt: IsoTimestamp;
+}
+
+export type TransactionKind = 'out' | 'in' | 'move' | 'back' | 'correction' | 'start';
+
+export interface Transaction {
+  readonly id: TransactionId;
+  readonly kind: TransactionKind;
+  readonly amount: Money;
+  readonly date: IsoDate;
+  readonly time: HhMm | null;
+  readonly fromAccountId: AccountId | null;
+  readonly toAccountId: AccountId | null;
+  readonly categoryId: CategoryId | null;
+  readonly payeeId: PayeeId | null;
+  readonly note: string | null;
+  readonly essential: boolean | null;
+  readonly repeating: boolean | null;
+  readonly backOfId: TransactionId | null;
+  readonly commitmentId: string | null;
+  readonly groupId: string | null;
+  readonly outsideLabel: string | null;
+  readonly excludeFromTypical: boolean;
+  readonly createdAt: IsoTimestamp;
+  readonly updatedAt: IsoTimestamp;
+}
+
+/** Fixed IDs of the system rows seeded in schema v1 (doc 03 §14). */
+export const SYSTEM_IDS = {
+  startingBalance: 'starting_balance',
+  outside: 'outside',
+  interest: 'interest',
+  notRecorded: 'not_recorded',
+} as const;
