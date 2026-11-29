@@ -37,8 +37,15 @@ test('the error names INV-15 and never the value', () => {
   } catch (e) {
     expect(e).toBeInstanceOf(MoneyIntegrityError);
     expect((e as MoneyIntegrityError).rule).toBe('INV-15');
-    expect((e as Error).message).toMatch(/INV-15/);
-    expect((e as Error).message).not.toMatch(/1\.5/);
+    expect((e as Error).message).toBe(
+      'INV-15: paise produced a value that is not a safe whole number of paise',
+    );
+  }
+  try {
+    addMoney(paise(Number.MAX_SAFE_INTEGER), paise(1));
+    throw new Error('expected a throw');
+  } catch (e) {
+    expect((e as Error).message).not.toMatch(/\d{3,}/); // no amount leaks into the message
   }
 });
 

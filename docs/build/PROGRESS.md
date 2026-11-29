@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T03, Money + T-94
-- **Status:** [~] T03 staged; reviewer running. Standing approval: commit+push after green check + review (docs/build/README.md "Task end" 4)
+- **Task:** P1-T04, entities, Result, DomainError, time ports, default categories
+- **Status:** [~] step 1 (inline)
 - **Updated:** 2026-11-29
 
 ## Next action
 
-When the T03 reviewer approves: commit + push T03, then start T04. Per task from now on: green `npm run check` + reviewer approval → commit + push, no owner prompt.
+Task 4 (inline): write time/errors/defaultCategories tests, run to fail, implement the five domain files, check, review, commit+push.
 
 ## Phases
 
@@ -32,8 +32,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 - [x] T01 Schema v1 DDL in node:sqlite (85 schema tests; e03368d)
 - [x] T02 `npm run check` scans (15 tests; 9fe367e)
-- [x] T03 Money + T-94 (12 tests)
-- [ ] T04 Entities, Result, DomainError, time ports, default categories
+- [x] T03 Money + T-94 (12 tests; 7e54d24)
+- [~] T04 Entities, Result, DomainError, time ports, default categories
 - [ ] T05 TransactionValidator, account rules, EX-08 start
 - [ ] T06 BalanceCalculator + InvariantAsserter
 - [ ] T07 SqlDatabase port, node adapter, bootstrap
