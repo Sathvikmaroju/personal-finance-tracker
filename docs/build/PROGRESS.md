@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T04, entities, Result, DomainError, time ports, default categories
-- **Status:** [~] step 5: T04 tests green (41; check 154); reviewer running
+- **Task:** P1-T05, TransactionValidator, account rules, EX-08 start
+- **Status:** [~] step 1: worker implementing (see tasks/P1-T05.md)
 - **Updated:** 2026-11-29
 
 ## Next action
 
-When the T04 reviewer approves: stage, commit + push T04, then start T05 (TransactionValidator) per plan Task 5.
+When the T05 worker reports: re-run `npx jest src/domain/validation` and `npm run check`, dispatch reviewer, fix, commit + push.
 
 ## Phases
 
@@ -33,8 +33,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T01 Schema v1 DDL in node:sqlite (85 schema tests; e03368d)
 - [x] T02 `npm run check` scans (15 tests; 9fe367e)
 - [x] T03 Money + T-94 (12 tests; 7e54d24)
-- [~] T04 Entities, Result, DomainError, time ports, default categories
-- [ ] T05 TransactionValidator, account rules, EX-08 start
+- [x] T04 Entities, Result, DomainError, time ports, default categories (5715750)
+- [~] T05 TransactionValidator, account rules, EX-08 start
 - [ ] T06 BalanceCalculator + InvariantAsserter
 - [ ] T07 SqlDatabase port, node adapter, bootstrap
 - [ ] T08 Repositories + canonical dump
@@ -49,6 +49,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-11-29: `npm run check` → exit 0, 162 passed (after T04).
 - 2026-11-29: `npm run check` → exit 0, 113 tests passed.
 - 2026-11-29: `npm run check` → exit 0, 101 tests passed; planted violations → exit 1.
 - 2026-11-29: `npx jest src/data/schema` → 85 passed; `npm test` → 86 passed; `npm run typecheck` → exit 0.
@@ -63,5 +64,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Phase 2 (ask owner): should a card be openable "in credit" (negative amount owed)? Today openingBalanceFor rejects it.
+- Phase 2: may an `out` use the system category not_recorded? Spec silent; validator allows it today.
+- Phase 2 AccountService: validate the account icon against the icon set (no rule today).
 - Phase 2: copy review for the date_in_future message ("Choose today or an earlier date").
 - Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.
