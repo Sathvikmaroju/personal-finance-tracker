@@ -6,12 +6,12 @@
 
 - **Phase:** 1 (Foundation)
 - **Task:** P1-T01, schema v1 DDL in node:sqlite
-- **Status:** [~] starting (plan approved 2026-11-29)
+- **Status:** [x] T01 done; staged, waiting for owner commit approval
 - **Updated:** 2026-11-29
 
 ## Next action
 
-Task 1 of docs/build/plans/phase-1.md: C0 (create tasks/P1-T01.md, add the Phase 1 task list here), then Step 1.
+On approval commit T01, then start T02 (`npm run check` scans) per plan Task 2.
 
 ## Phases
 
@@ -28,24 +28,28 @@ Task 1 of docs/build/plans/phase-1.md: C0 (create tasks/P1-T01.md, add the Phase
 
 Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
-## Phase 0 tasks
+## Phase 1 tasks (plan: docs/build/plans/phase-1.md)
 
-- [x] T00 Create branch `feat/app-build` from `main`
-- [x] T01 Create `docs/build/` (README, PROGRESS, task template, phase-0 plan)
-- [x] T02 Pointers in `.claude/CLAUDE.md`, `code/AGENTS.md`, root `AGENTS.md`; branch-rule amendment
-- [x] T03 SessionStart hook in `.claude/settings.json`
-- [x] T04 Owner approved; committed d617438 and pushed to origin/feat/app-build
-- [x] T05 Amendment inventory: docs/build/tasks/P0-T05-inventory.md (94 rows, 31/31 doc-30 rows); follow-ups D-18a, D-19a, P-01, L-08, L-09 logged in design doc 32 (design doc 30 §9 + doc 32 → spec sections, groups A-D)
-- [x] T06 Lending Q&A: L-01..L-07 logged in design doc 32 (uncommitted)
-- [x] T07 (committed 8c8dec4) Group A: owner deferred ALL loans to post-polish (D-03c, EX-07). Draft + 12 open questions parked in design doc 34; docs 02/04/05 restored to 10178d7
-- [x] T08 Group B metrics + D-18a + reviewer fixes; Q-3a logged (committed 4feeec4)
-- [x] T09 Group C data model, preferences, masking (committed ab91d5a)
-- [x] T10 Group D screens/IA/components/design/flows/a11y/security; BD-01..BD-19 logged (committed, see git log)
-- [x] T11 `.claude/CLAUDE.md` source precedence updated (uncommitted)
-- [x] T12 Phase 0 review + fixes; owner signed off 2026-11-29
+- [x] T01 Schema v1 DDL in node:sqlite (85 schema tests)
+- [ ] T02 `npm run check` scans
+- [ ] T03 Money + T-94
+- [ ] T04 Entities, Result, DomainError, time ports, default categories
+- [ ] T05 TransactionValidator, account rules, EX-08 start
+- [ ] T06 BalanceCalculator + InvariantAsserter
+- [ ] T07 SqlDatabase port, node adapter, bootstrap
+- [ ] T08 Repositories + canonical dump
+- [ ] T09 Single writer, atomic write, post-write INV-01
+- [ ] T10 Application services
+- [ ] T11 Generators D-01/D-02 + T-93
+- [ ] T12 T-86 replay + startup checks
+- [ ] T13 Money formatter
+- [ ] T14 expo-sqlite adapter + developer harness
+
+Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
 
+- 2026-11-29: `npx jest src/data/schema` → 85 passed; `npm test` → 86 passed; `npm run typecheck` → exit 0.
 - 2026-11-10: `git branch --show-current` → `feat/app-build`.
 - 2026-11-10: hook command exits 0 and prints this file; settings.json parses. Task log: tasks/P0-T00-T03.md.
 - 2026-11-15: SessionStart hook fired on resume (owner session) and injected this file: confirmed.
@@ -53,7 +57,7 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Awaiting owner
 
-- (none)
+- Commit T01: "Add schema v1 DDL proven in node:sqlite (Phase 1 T01)".
 
 ## Deferred
 
