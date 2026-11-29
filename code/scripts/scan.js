@@ -1,0 +1,106 @@
+'use strict';
+const path = require('path');
+
+const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+const SQL_RE = /\b(SELECT\b[\s\S]+?\bFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|UNIQUE)|PRAGMA)\b/i;
+const STRING_RE = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\[\s\S])*`/g;
+const SPEC_RES = [
+  /\bfrom\s*(['"])([^'"\n]+)\1/g,
+  /\bimport\s*(['"])([^'"\n]+)\1/g,
+  /\b(?:require|import)\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+];
+const DOMAIN_FORBIDDEN_DIRS = ['app', 'application', 'data', 'portability', 'testfixtures'];
+const NET_MODULES = ['http', 'https', 'net', 'tls', 'dgram', 'http2', 'axios', 'expo-updates', 'expo-network', '@react-native-community/netinfo'];
+const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-community/netinfo'];
+const NET_PATTERNS = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/];
+
+const isTest = (p) => p.includes('/__tests__/') || p.includes('.test.');
+const isSource = (p) => SOURCE_EXT.test(p);
+const inDir = (p, dir) => p === dir || p.startsWith(dir + '/');
+
+function lineOf(source, index) {
+  return source.slice(0, index).split('\n').length;
+}
+
+function specifiers(source) {
+  const out = [];
+  for (const re of SPEC_RES) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(source))) out.push({ spec: m[2], index: m.index });
+  }
+  return out;
+}
+
+function resolve(file, spec) {
+  if (!spec.startsWith('.')) return null;
+  return path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+}
+
+function scanSources(files) {
+  const violations = [];
+  for (const { path: p, source } of files) {
+    if (!isSource(p)) continue;
+    const test = isTest(p);
+    const add = (rule, index, text) =>
+      violations.push({ rule, path: p, line: lineOf(source, index), text: String(text).trim().slice(0, 120) });
+    const specs = specifiers(source);
+
+    for (const { spec, index } of specs) {
+      const target = resolve(p, spec);
+      if (!test && inDir(p, 'src/domain')) {
+        const bad =
+          (target && DOMAIN_FORBIDDEN_DIRS.some((d) => inDir(target, 'src/' + d))) ||
+          spec.startsWith('node:') ||
+          /^(react|react-native|expo)$/.test(spec) ||
+          spec.startsWith('expo-') ||
+          spec.startsWith('@expo/');
+        if (bad) add('B-DOMAIN', index, spec);
+      }
+      if (!test && (inDir(p, 'src/app') || p === 'App.tsx') && target && inDir(target, 'src/data')) {
+        add('B-APP-DATA', index, spec);
+      }
+      if (!test && spec.startsWith('node:') && p !== 'src/data/sqlite/nodeSqliteDatabase.ts' && !inDir(p, 'src/testfixtures')) {
+        add('B-NODE', index, spec);
+      }
+      if (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p)) {
+        if (NET_MODULES.includes(spec.replace(/^node:/, ''))) add('NET', index, spec);
+      }
+    }
+
+    if (!test && !inDir(p, 'src/data')) {
+      STRING_RE.lastIndex = 0;
+      let m;
+      while ((m = STRING_RE.exec(source))) {
+        if (SQL_RE.test(m[0])) add('B-SQL', m.index, m[0]);
+      }
+    }
+
+    if (!test && !inDir(p, 'src/app/format')) {
+      for (const re of [/Intl\.NumberFormat/, /\.toLocaleString\(/, /\.toFixed\(/, /₹/]) {
+        const m = re.exec(source);
+        if (m) add('B-FORMAT', m.index, m[0]);
+      }
+    }
+
+    if (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p)) {
+      for (const re of NET_PATTERNS) {
+        const m = re.exec(source);
+        if (m) add('NET', m.index, m[0]);
+      }
+    }
+  }
+  return violations;
+}
+
+function scanPackageJson(pkg) {
+  const violations = [];
+  for (const section of ['dependencies', 'devDependencies']) {
+    for (const name of Object.keys((pkg && pkg[section]) || {})) {
+      if (NET_PKGS.includes(name)) violations.push({ rule: 'NET-PKG', path: 'package.json', line: 0, text: `${section}.${name}` });
+    }
+  }
+  return violations;
+}
+
+module.exports = { scanSources, scanPackageJson };
