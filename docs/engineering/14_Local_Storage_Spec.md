@@ -27,17 +27,25 @@ Every user action that produces one or more rows is a **single database transact
 | Restore | full replace | Staged, then swapped |
 | CSV import | n inserts | Single transaction; all-or-nothing per confirmed batch |
 
-**Post-write assertion.** After every money-affecting commit, the domain layer re-derives the balances of touched accounts and asserts INV-01. A failure rolls back, surfaces a plain-language error, and writes to the local diagnostics log.
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34. This covers the loan repayment row above.
+
+**Post-write assertion.** After every money-affecting commit, the domain layer re-derives the balances of touched accounts and asserts INV-01. A failure rolls back, surfaces a plain-language error, and writes to the local diagnostics log (table `diagnostics_log`, doc 03 §11.2; record IDs only).
 
 ## 3. Referential integrity
 
-Enforced by foreign keys with explicit behaviours (doc 03 §12): `RESTRICT` for accounts and categories (archive and merge exist precisely so deletion is never needed), `SET NULL` for payees and commitment links, application-level cascade with confirmation for `back_of_id` and `group_id`.
+> Amended 2026-11-15 per doc 03 §4 and §12 (every FK states its `ON DELETE` action).
 
-Constraints expressible in schema are CHECK constraints, not application checks, so invalid states cannot be written even by a defective code path. The three rules that cannot be expressed in SQL — cumulative refunds ≤ parent, parent must be an `out`, `Outside` not on both sides — are enforced in the domain layer and covered by tests.
+Enforced by foreign keys with explicit behaviours (doc 03 §12): `RESTRICT` for accounts and categories (archive and merge exist precisely so deletion is never needed), `SET NULL` for payees and commitment links, `RESTRICT` for `back_of_id` with the service deleting the `back` rows and their parent in one transaction on confirmation, and a service-level delete of the whole set for `group_id` (no FK).
+
+Constraints expressible in schema are CHECK constraints, not application checks, so invalid states cannot be written even by a defective code path. The rules that cannot be expressed in SQL — cumulative refunds ≤ parent, parent must be an `out`, the category-kind rule, the date and time rule (D-21) — are enforced in the domain layer and covered by tests. `Outside` on both sides is a CHECK (`from_account_id <> to_account_id`), because `outside` is one fixed row.
 
 ## 4. Schema versioning
 
+> Amended 2026-11-15 per doc 03 §11 and §14.
+
 `app_meta.schema_version` is the single authority. It is written into every backup and CSV export header. The app refuses to open a database whose version exceeds the binary's known version, showing "This data was created by a newer version of the app" rather than risking a lossy downgrade.
+
+`app_meta.canonical_version` is the separate cache-key counter (doc 15 §4). Schema v1 inserts the four system rows `starting_balance`, `outside`, `interest` and `not_recorded` (doc 03 §14).
 
 Migration mechanics are specified in doc 27.
 
@@ -77,7 +85,7 @@ Failures route to the recovery flow (§9) rather than crashing.
 
 **Detection.** Integrity check failure, foreign-key violation, or an INV-01 assertion failure at startup.
 **Response.** The app opens in a read-only recovery screen offering, in order: export the readable data to CSV (best-effort salvage) · restore from the most recent backup · reset the database. It never silently repairs financial data, because a silent repair is indistinguishable to the user from a wrong number.
-**Reporting.** The reason and affected tables are written to the local diagnostics log and shown to the user in plain language.
+**Reporting.** The reason and affected tables are written to the local diagnostics log (table `diagnostics_log`, doc 03 §11.2; record IDs only) and shown to the user in plain language.
 
 ## 10. Data validation layers
 

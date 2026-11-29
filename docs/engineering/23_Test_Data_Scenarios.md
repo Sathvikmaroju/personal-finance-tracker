@@ -3,7 +3,7 @@
 Deterministic synthetic datasets. Every dataset is generated from a fixed seed and a fixed anchor date, so results are reproducible across machines and builds. Amounts are in paise internally and quoted in rupees here.
 
 **Anchor date for all datasets: 2026-08-16.** Generators derive every date relative to this anchor, so "3 months of history" always means the same three months.
-**Seed:** `pf-tracker-v1`. The same seed must produce byte-identical databases on every run — this is itself a test (T-93 depends on it).
+**Seed:** `pf-tracker-v1`. The same seed must produce an identical canonical logical dump on every run — this is itself a test (T-93 depends on it). The PRNG is mulberry32 (assistant's call); IDs are seeded and the clock is fixed at the anchor date. The dump is every row sorted by ID with a fixed column order; it is hashed instead of the database file. (amended 2026-11-15 per phase-1 test fix)
 
 ---
 
@@ -43,6 +43,8 @@ Deterministic synthetic datasets. Every dataset is generated from a fixed seed a
 **Expected assertion.** `Σ Spent = Σ card purchases + Σ fees + Σ interest − Σ refunds`, with bill payments contributing exactly zero.
 
 ## D-07 · Loan user, 18 months
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
+
 **Shape.** ₹5,00,000 personal loan disbursed month 1. Monthly EMI ₹12,000: months 1–6 with `interest_amount = 0`, months 7–18 with declared interest. Two loan balance checks producing `Interest & charges` corrections. One partial prepayment.
 **Purpose.** The loan model end to end, including the interest-source rule (EX-02) and drift correction.
 **Exercises.** T-23…T-27, T-82.
@@ -104,7 +106,7 @@ Deterministic synthetic datasets. Every dataset is generated from a fixed seed a
 
 ## Generator requirements
 
-1. **Deterministic.** Fixed seed and anchor date; identical output every run, verified by hashing the resulting database.
+1. **Deterministic.** Fixed seed and anchor date; identical output every run, verified by hashing the canonical logical dump (rows sorted by ID, fixed column order), not the database file (amended 2026-11-15 per phase-1 test fix).
 2. **Financially valid.** Every generated dataset satisfies INV-01…INV-17 at rest. A generator that can produce an invalid dataset is itself a defect — this makes the generator a second, independent check on the domain rules.
 3. **Expected values published.** Each dataset ships a manifest of its own expected metrics (Spent, Received, Kept, Kept %, typical, top-3 share, per-account balances) computed independently of the application's engine, so tests compare against an external truth rather than against the code under test.
 4. **Realistic distributions.** Amounts follow plausible right-skewed distributions; payees repeat with realistic frequency; commitments land within their ±7-day and ±20% matching windows in most months and outside them occasionally, so the overdue path is exercised naturally.
@@ -121,7 +123,7 @@ Deterministic synthetic datasets. Every dataset is generated from a fixed seed a
 | Qualifying months | D-04, D-12 |
 | Irregular income | D-05 |
 | Credit cards | D-06, D-10 |
-| Loans | D-07 |
+| Loans | D-07 (deferred, D-03c) |
 | Cash and corrections | D-08, D-11 |
 | Refunds and edge signs | D-09 |
 | Moves and Outside | D-10 |
@@ -131,4 +133,4 @@ Deterministic synthetic datasets. Every dataset is generated from a fixed seed a
 | Migration | D-15, D-13 |
 | Import validation | D-16 |
 
-Every acceptance test in doc 22 names the dataset it runs against; no test constructs its own data inline except the trivial preconditions in Group A.
+Every acceptance test in doc 22 names the dataset it runs against; no test constructs its own data inline except the trivial preconditions in Group A and the single-record Group F cases marked "constructed in the test" (amended 2026-11-15 per phase-1 test fix).

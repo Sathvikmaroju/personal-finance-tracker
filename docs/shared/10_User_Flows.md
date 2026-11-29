@@ -89,12 +89,15 @@ Loans: deferred (D-03c).
 **Refund** F-06 crediting the card.
 **Edge cases** Overpayment leaves the card in credit and (P1) raises the card-in-credit signal. Card A paying Card B is a `move`; total owed is unchanged.
 
-## F-08 · Loan lifecycle · P0
+## F-08 · Loan lifecycle · Deferred (D-03c)
+
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
+
 **Disbursement** F-05, Loan → Bank. Never income (INV-07).
 **Repayment** F-05, Bank → Loan, with an optional "interest included" field (default 0). If > 0, the system writes two records sharing a `group_id`: a `move` for the principal and an `out` from the **paying account** for the interest (EX-02).
 **Fee charged to the loan** F-03 from the loan account, `Interest & charges`.
 **Payoff** F-05 for the remaining balance; the account becomes archivable.
-**Balance check** F-10; drift becomes an `out` from the **loan** in `Interest & charges`.
+**Balance check** F-10; drift becomes an `out` from the **loan** in `Interest & charges`. (Deferred (D-03c, EX-07).)
 **Edge cases** Editing or deleting a repayment with interest acts on the whole group (EX-03).
 
 ## F-09 · Cash lifecycle · P0
@@ -104,7 +107,7 @@ Withdrawal → F-05 Bank → Cash. Spending cash → F-03 from Cash. Depositing 
 **Trigger** Monthly prompt per liquid account, 14 days without entries, or Settings → Balance check, or account detail.
 **Preconditions** Account exists.
 **Steps** App states its figure → user types the real balance ("How much do you owe right now?" for owed accounts) → app states the difference in plain words → **Fix it** or **Skip**.
-**System** Computes the difference by class rule (INV-16). *Fix it* writes a `correction` in `Not recorded`, except loan accounts which write an `out` in `Interest & charges`. Records a `BalanceCheck` row.
+**System** Computes the difference by class rule (INV-16). *Fix it* writes a `correction` in `Not recorded`, except loan accounts which write an `out` in `Interest & charges` (loan accounts deferred (D-03c, EX-07); see design doc 34). Records a `BalanceCheck` row.
 
 > Amended 2026-11-15 per D-18, D-18a. When an owed account (a card) shows that the user owes **less** than recorded, *Fix it* writes a `correction` in `Not recorded` that counts in no total: not Spent, Received, Kept or baselines. Undo works as for other balance checks. Loan accounts are deferred out of P0 (D-03c).
 

@@ -24,8 +24,8 @@ Production gates. Every item is verifiable — a checkbox that cannot be objecti
 | 2.3 | ₹3,000 card purchase + payment = ₹3,000 spending | T-03, T-04 | Blocking |
 | 2.4 | ATM withdrawal + cash spend never double-counts | T-19, T-20 | Blocking |
 | 2.5 | Refunds never become income | T-06, T-07, T-31 | Blocking |
-| 2.6 | Loan disbursement never becomes income | T-23 | Blocking |
-| 2.7 | Loan interest source correct in both cases | T-25, T-26 | Blocking |
+| 2.6 | Loan disbursement never becomes income | T-23 | Deferred (D-03c, EX-07): not built in P0; see design doc 34. |
+| 2.7 | Loan interest source correct in both cases | T-25, T-26 | Deferred (D-03c, EX-07): not built in P0; see design doc 34. |
 | 2.8 | Balance-check sign correct for owed accounts | T-62 | Blocking |
 | 2.9 | Moves never affect spending, income or kept | T-06, T-28, T-30 | Blocking |
 | 2.10 | Integer paise throughout; no float in the money path | T-94 + static check | Blocking |

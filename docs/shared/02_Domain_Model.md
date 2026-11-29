@@ -44,6 +44,8 @@ An owed account of subtype `card`. Purchases are spending at the moment of purch
 
 An owed account of subtype `loan`. Disbursement is a `move` from the loan to an asset account and is never income. Repayment is a `move` to the loan, optionally splitting a declared interest portion. Accrued interest discovered by balance check is spending drawn from the loan. Full details in doc 04 §7.
 
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
+
 ---
 
 ## 2. Transaction
@@ -123,7 +125,7 @@ An owed account of subtype `loan`. Disbursement is a `move` from the loan to an 
 
 **Meaning.** The transaction that a balance check produces when money is unaccounted for.
 **Purpose.** Makes an invisible data gap into a visible, quantified number.
-**Category.** Always `Not recorded`, with one exception: loan accounts, where the drift is recorded instead as spending in `Interest & charges` (doc 04 §7).
+**Category.** Always `Not recorded`, with one exception: loan accounts, where the drift is recorded instead as spending in `Interest & charges` (doc 04 §7). (Deferred (D-03c, EX-07): loans are not built in P0; see design doc 34.)
 **Analytics treatment.** Included in Spent, Received, Kept and Reliability. Excluded from category shares, limits, baselines and unusual-spending detection (INV-09). Always displayed as its own line item, never folded into a category.
 **Exception: owed less than recorded.** A correction that reduces the amount owed on a credit card counts in no total. It is not Spent, not Received, not Kept and not in baselines. It stays out of category shares, limits and unusual-spending detection.
 > The owed-less correction counts in Reliability like any other correction (prototype `reliability()` sums every correction).
@@ -163,7 +165,7 @@ An owed account of subtype `loan`. Disbursement is a `move` from the loan to an 
 
 **Meaning.** The system category for genuine cost-of-borrowing consumption.
 **Purpose.** Distinguishes real interest and fees — which are spending and belong in category reporting — from unexplained gaps.
-**Populated by.** Card interest and fees entered by the user; the declared interest portion of a loan repayment; loan balance-check drift.
+**Populated by.** Card interest and fees entered by the user; the declared interest portion of a loan repayment; loan balance-check drift (loan parts deferred (D-03c, EX-07): not built in P0; see design doc 34).
 **Treatment.** A normal spending category in every respect: included in shares, trends and totals. Not eligible for a spending limit (it is a repeating obligation).
 
 ---

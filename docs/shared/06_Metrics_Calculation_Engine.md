@@ -49,7 +49,7 @@ All metrics return a typed result: `{ value, basis, period, isEstimate, dataStat
 
 **User-facing:** "Received ₹1,00,000" · **S · P0**
 **Formula:** `Σ{amount : kind='in' ∧ date ∈ P} + Σ{correction income in P}`
-**Excludes:** moves, loan disbursements, `start` records (INV-07, INV-10).
+**Excludes:** moves, loan disbursements (loans deferred (D-03c, EX-07); see design doc 34), `start` records (INV-07, INV-10).
 **Drill-down:** income categories → transactions.
 
 ## M-06 · Kept
@@ -63,7 +63,7 @@ All metrics return a typed result: `{ value, basis, period, isEstimate, dataStat
 **Formula:** `M-06 ÷ M-05`
 **Minimum data:** one month **and** `M-05 > 0`.
 **Missing data:** `M-05 = 0` → `insufficient`, displayed as "no income recorded this month". **Never 0%.**
-**Edge cases:** may exceed 100% in a refund-heavy month; may be negative. Both are displayed with a one-line explanation. Loan principal repayment counts as spending, which understates true wealth accumulation — disclosed in the metric's explainer.
+**Edge cases:** may exceed 100% in a refund-heavy month; may be negative. Both are displayed with a one-line explanation. Loan principal repayment is a `move`, not spending; only declared interest counts as spending (INV-07). Because principal leaves liquid balances without being spending, Kept % can overstate wealth accumulation; this is disclosed in the metric's explainer. (amended 2026-11-15 per INV-07; loans deferred (D-03c, EX-07), see design doc 34)
 
 ## M-08 · Must-pay
 **User-facing:** "Must-pay ₹31,000" · **S · P0**

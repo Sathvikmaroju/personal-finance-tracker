@@ -32,6 +32,8 @@ Ten phases of **vertical slices** — each ends with software a person could act
 **Done when.** A ₹3,000 card purchase followed by a ₹3,000 payment shows ₹3,000 of spending, and every scenario in datasets D-06, D-07, D-08 reconciles.
 **Risks.** The loan interest-source rule (EX-02) is subtle; it gets dedicated review and its own test set.
 
+> Amended 2026-11-15 per D-03c, EX-07: all loan items in this phase (F-10 loan model, loan accounts, the loan interest split and its `group_id`, loan balance-check drift, tests T-23…T-27 and T-82, dataset D-07) are deferred and not built in P0; see design doc 34. The text above is kept for the post-polish build.
+
 ## Phase 4 — Reporting foundation
 **Objective.** The three P0 reports with full drill-down.
 **Dependencies.** Phase 3.

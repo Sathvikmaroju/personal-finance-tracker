@@ -9,7 +9,7 @@ Status key: DECIDED = answered by the product owner. Consequences marked [Certai
 | ID | Decision | Answer | Consequence for the design |
 |---|---|---|---|
 | D-02 | Undo: 5 s toast vs no timed response | **No timer. Undo stays until the next action.** Also available for balance check. | [Certain] Toast must not auto-dismiss at 5 s. Affects P1-21, P1-36, P1-20, P0-05, P1-28. |
-| D-03 | Is lending in v1? | **Keep the full lending module in v1.** | [Certain] Spec docs 02/04/05 and non-goals need amending. Loans, repayments, interest accrual, write-off stay. |
+| D-03 | Is lending in v1? | **Keep the full lending module in v1.** | [Certain] Spec docs 02/04/05 and non-goals need amending. Loans, repayments, interest accrual, write-off stay. Superseded for the P0 release by D-03c (2026-11-10). |
 | D-03a | Write-off treatment | **Separate loss line, not in Spent.** | [Certain] Prototype currently adds write-off to Spent (+Rs 10,000): change it. Written-off loans must stop counting and stop accruing. |
 | D-03b | Receivables in "What you have" | **No. Show a separate "Owed to you" line.** | [Certain] Prototype currently counts lent principal in "What you have": change it. |
 | D-04 | Palettes | **Ship all 8** (switcher stays in Preferences). | [Certain] All 8 palettes x light/dark = 16 pairs must pass WCAG AA (doc 19). Ink currently 1.14:1 on white-on-accent. Dark-mode white-on-accent fails for 7 palettes (2.28-3.07:1). |

@@ -8,7 +8,9 @@ Production QA specification. **142 tests.** Tests T-01…T-80 carry forward from
 
 ---
 
-## A. Transaction correctness — T-01…T-32 (all P0)
+## A. Transaction correctness — T-01…T-32 (all P0 except T-23…T-27, deferred)
+
+> Amended 2026-11-15 per D-03c, EX-07: T-23, T-24, T-25, T-26, T-27 and T-82 are deferred with loans (design doc 34).
 
 | ID | Preconditions | Steps | Expected state | Expected calculations | Expected UI |
 |---|---|---|---|---|---|
@@ -34,11 +36,11 @@ Production QA specification. **142 tests.** Tests T-01…T-80 carry forward from
 | T-20 | After T-19 | Spent ₹1,200 from Cash | 1 `out` | Cash 3,800; **Spent 1,200 total** | — |
 | T-21 | Cash 5,000 | Moved ₹2,000 Cash→Bank | 1 `move` | No income | — |
 | T-22 | Cash income | Received ₹2,000 to Bank | 1 `in` | **Income 2,000** | — |
-| T-23 | Loan account | Moved ₹5,00,000 Loan→Bank | 1 `move` | Owed 5,00,000; Bank +5,00,000; **Income 0** | "You owe ₹5,00,000" |
-| T-24 | Loan owed 5,00,000 | Moved ₹12,000 Bank→Loan, interest 0 | 1 `move` | Owed 4,88,000; Spent 0 | "You owe ₹4,88,000" |
-| T-25 | Same | Moved ₹12,000, interest ₹1,500 | 2 rows, one `group_id`: `move` 10,500 Bank→Loan; `out` 1,500 **from Bank** | Bank −12,000; owed 4,89,500; Spent 1,500 | Single confirmation |
-| T-26 | Loan; app owed 4,88,000 | Balance check: user owes 4,90,300 | 1 `out` ₹2,300 **from Loan**, `Interest & charges` | Owed 4,90,300; Spent +2,300; **in category shares** | "₹2,300 of interest and charges" |
-| T-27 | Loan owed 10,000 | Moved ₹10,000 Bank→Loan | 1 `move` | Owed 0; archivable | — |
+| T-23 | Loan account | Moved ₹5,00,000 Loan→Bank | 1 `move` | Owed 5,00,000; Bank +5,00,000; **Income 0** | "You owe ₹5,00,000" (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
+| T-24 | Loan owed 5,00,000 | Moved ₹12,000 Bank→Loan, interest 0 | 1 `move` | Owed 4,88,000; Spent 0 | "You owe ₹4,88,000" (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
+| T-25 | Same | Moved ₹12,000, interest ₹1,500 | 2 rows, one `group_id`: `move` 10,500 Bank→Loan; `out` 1,500 **from Bank** | Bank −12,000; owed 4,89,500; Spent 1,500 | Single confirmation (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
+| T-26 | Loan; app owed 4,88,000 | Balance check: user owes 4,90,300 | 1 `out` ₹2,300 **from Loan**, `Interest & charges` | Owed 4,90,300; Spent +2,300; **in category shares** | "₹2,300 of interest and charges" (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
+| T-27 | Loan owed 10,000 | Moved ₹10,000 Bank→Loan | 1 `move` | Owed 0; archivable | — (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
 | T-28 | — | Moved ₹20,000 Bank→Outside, label "Mutual fund" | 1 `move` | Spent 0; Kept unchanged | "₹20,000 put in" |
 | T-29 | After T-28 | Moved ₹50,000 Outside→Bank | 1 `move` | **Income 0**; Bank +50,000 | Label "fully withdrawn" |
 | T-30 | — | Moved ₹5,000 Bank→Outside, "Loan to Ravi" | 1 `move` | Spent 0 | — |
@@ -47,8 +49,8 @@ Production QA specification. **142 tests.** Tests T-01…T-80 carry forward from
 
 ## B. Reporting & analytics — T-33…T-49
 
-| ID | Pri | Scenario | Expected |
-|---|---|---|---|
+| ID | Pri | Scenario | Expected | Dataset (doc 23) |
+|---|---|---|---|---|
 | T-33 | P0 | Drill Spent → category → payee → transactions | Sums reconcile exactly at every level |
 | T-34 | P0 | Category total vs its transaction list | Identical to the paise |
 | T-35 | P0 | Period containing a correction | `Not recorded` is its own row; excluded from shares; shares sum to 100% |
@@ -81,23 +83,25 @@ T-70 (P0) every screen has a non-blank first-use state · T-71 (P0) common expen
 
 ## F. Invariants and structural integrity — T-81…T-95
 
-| ID | Pri | Scenario | Expected |
-|---|---|---|---|
-| T-81 | P0 | Archive an account with ₹5,000 balance | Blocked; offers "Move the remaining ₹5,000 to…" (EX-01) |
-| T-82 | P0 | Delete one row of an interest-split group | Whole group deletes atomically (EX-03) |
-| T-83 | P0 | Day 20, days-recorded ratio 0.4 | Reliability = "Just starting" (precedence, EX-04) |
-| T-84 | P0 | Edit a correction's amount | `BalanceCheck.difference` updates in the same write (EX-05) |
-| T-85 | P0 | Outside label net ≤ 0 | "Fully withdrawn", no amount shown (EX-06) |
-| T-86 | P0 | After every write in suite A | INV-01 holds for all touched accounts |
-| T-87 | P1 | Two payments matching one occurrence | Only one matches; the other stays unmatched |
-| T-88 | P1 | Commitment paid 9 days early | Unmatched → overdue prompt to link manually |
-| T-89 | P0 | Account with a starting balance | `start` appears in no report; Income 0 |
-| T-90 | P0 | Attempt to write a `back` with no parent | Rejected by validation |
-| T-91 | P0 | Attempt `essential` on an `in` record | Rejected by CHECK constraint |
-| T-92 | P0 | Report containing actuals and an estimate | Never summed into one unlabelled figure |
-| T-93 | P0 | Recompute twice from identical data | Byte-identical results |
-| T-94 | P0 | Sum 10,000 random amounts | Exactly equals the integer total; no drift |
-| T-95 | P0 | Full-month vs partial-month comparison | Partial always day-aligned (INV-17) |
+> Amended 2026-11-15 per phase-1 test fix: Dataset column added (doc 23 says every test names a dataset).
+
+| ID | Pri | Scenario | Expected | Dataset (doc 23) |
+|---|---|---|---|---|
+| T-81 | P0 | Archive an account with ₹5,000 balance | Blocked; offers "Move the remaining ₹5,000 to…" (EX-01) | constructed in the test |
+| T-82 | Deferred (D-03c) | Delete one row of an interest-split group | Whole group deletes atomically (EX-03). Deferred (D-03c, EX-07): not built in P0; see design doc 34. | D-07 (deferred) |
+| T-83 | P0 | Day 20, days-recorded ratio 0.4 | Reliability = "Just starting" (precedence, EX-04) | constructed in the test |
+| T-84 | P0 | Edit a correction's amount | `BalanceCheck.difference` updates in the same write (EX-05) | D-08 |
+| T-85 | P0 | Outside label net ≤ 0 | "Fully withdrawn", no amount shown (EX-06) | D-10 |
+| T-86 | P0 | After every write in suite A | INV-01 holds for all touched accounts. In Phase 1 it runs over every write the Phase 1 repositories support (dataset D-02 replayed); it extends to suite A in Phase 3. (amended 2026-11-15 per phase-1 test fix) | D-02 (Phase 1); suite A datasets (Phase 3) |
+| T-87 | P1 | Two payments matching one occurrence | Only one matches; the other stays unmatched | D-02 |
+| T-88 | P1 | Commitment paid 9 days early | Unmatched → overdue prompt to link manually | D-02 |
+| T-89 | P0 | Account with a starting balance | `start` appears in no report; Income 0 | D-02 |
+| T-90 | P0 | Attempt to write a `back` with no parent | Rejected by validation | constructed in the test |
+| T-91 | P0 | Attempt `essential` on an `in` record | Rejected by CHECK constraint | constructed in the test |
+| T-92 | P0 | Report containing actuals and an estimate | Never summed into one unlabelled figure | D-02 |
+| T-93 | P0 | Recompute twice from identical data | Byte-identical results. Generators use a seeded PRNG (seed `pf-tracker-v1`, mulberry32 (assistant's call)), seeded IDs and a fixed clock (anchor 2026-08-16). Determinism is verified by hashing a canonical logical dump (rows sorted by ID, fixed column order), not the database file. (amended 2026-11-15 per phase-1 test fix) | D-02 |
+| T-94 | P0 | Sum 10,000 random amounts | Exactly equals the integer total; no drift | constructed in the test |
+| T-95 | P0 | Full-month vs partial-month comparison | Partial always day-aligned (INV-17) | D-02 |
 
 ## G. Accounts & categories — T-96…T-105
 
@@ -127,21 +131,23 @@ T-137 (P0) add-sheet open within budget at 10k · T-138 (P0) save within budget 
 
 ## Coverage summary
 
+> Amended 2026-11-15 per D-03c, EX-07: six loan tests (T-23…T-27, T-82) are Deferred, not P0. New counts: 116 P0, 20 P1, 6 Deferred, 0 P2 (total 142). Group A: 27 P0 + 5 deferred. Group F: 12 P0, 2 P1, 1 deferred.
+
 | Group | Tests | P0 | P1 | P2 |
 |---|---|---|---|---|
-| A Transactions | 32 | 32 | — | — |
+| A Transactions | 32 | 27 | — | — |
 | B Reporting | 17 | 8 | 9 | — |
 | C Completeness | 10 | 10 | — | — |
 | D Balance check | 10 | 10 | — | — |
 | E UX & state | 11 | 10 | 1 | — |
-| F Invariants | 15 | 13 | 2 | — |
+| F Invariants | 15 | 12 | 2 | — |
 | G Accounts/categories | 10 | 8 | 2 | — |
 | H Commitments/limits | 8 | 5 | 3 | — |
 | I Portability/migration | 10 | 10 | — | — |
 | J Recovery | 6 | 6 | — | — |
 | K Accessibility | 7 | 7 | — | — |
 | L Performance | 6 | 3 | 3 | — |
-| **Total** | **142** | **122** | **20** | **0** |
+| **Total** | **142** | **116** | **20** | **0** |
 
 P2 features (split transactions, drift, growth, seasonality, PDF, encryption) carry their tests at implementation time; specifying them now would fix details that the P2 design has not yet settled.
 

@@ -8,9 +8,11 @@ Notation: `Δfrom` / `Δto` are balance changes; **Spending**, **Income**, **Kep
 
 ## 1. `out` — money spent
 
+> Amended 2026-11-15 per D-21.
+
 **Required.** amount, date, `from_account_id`, `category_id` (kind `out`), `essential`, `repeating`.
 **Optional.** payee, note, time, `commitment_id`, `group_id`, `exclude_from_typical`.
-**Validation.** Amount > 0 · account exists and is not archived or system · category kind is `out` · date ≤ tomorrow · `to_account_id` must be NULL.
+**Validation.** Amount > 0 · account exists and is not archived or system · category kind is `out` · date ≤ today, and on today, time ≤ now (D-21; enforced by `TransactionValidator`, not by a SQL CHECK) · `to_account_id` must be NULL.
 **Effects.** `Δfrom = −amount` · Spending `+amount` · Income unchanged · Kept `−amount`.
 **Reporting.** Appears in Spent, category share, must-pay or flexible, limit consumption, baselines (unless `exclude_from_typical`), and payee drill-down.
 **Edit.** All fields. Changing to another kind nulls forbidden fields. Changing amount, date, category or account triggers recomputation of both the old and new affected periods.
@@ -29,6 +31,7 @@ Notation: `Δfrom` / `Δto` are balance changes; **Spending**, **Income**, **Kep
 
 **Required.** amount, date, `from_account_id`, `to_account_id` (≠ from).
 **Optional.** note, time, `outside_label`, `interest_amount` (loan repayments only), `group_id`.
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34. This covers `interest_amount`.
 **Validation.** Both accounts exist, neither archived · not the same account · `category_id` must be NULL · `Outside` may not be on both sides.
 **Effects.** `Δfrom = −amount` · `Δto = +amount` · Spending, Income and Kept **all unchanged** (INV-02).
 **Reporting.** Appears in no spending or income figure. Visible in the transactions list and in account histories. Moves to `Outside` are summarised per label as "₹X put in".
@@ -60,11 +63,17 @@ Notation: `Δfrom` / `Δto` are balance changes; **Spending**, **Income**, **Kep
 
 ## 6. `start` — starting balance
 
-**Required.** amount, date, `to_account_id`, `from_account_id = StartingBalance`.
-**Effects.** `Δto = +amount` · Spending, Income, Kept **all unchanged** (INV-10).
-**Owed accounts.** The user enters the amount currently owed; the system records it so that the resulting balance is negative by that amount.
+> Amended 2026-11-15 per EX-08, D-29.
+
+**Required.** amount (> 0), date, the account, and `StartingBalance` (`starting_balance`) as the other side. Direction depends on the sign of the opening balance (prototype lines 1140-1141):
+- Opening balance ≥ 0: StartingBalance → account. `from_account_id = starting_balance`, `to_account_id = account`, amount = the balance.
+- Opening balance < 0 (any owed account, or an overdrawn asset): account → StartingBalance. `from_account_id = account`, `to_account_id = starting_balance`, amount = the absolute value.
+- Opening balance = 0: **no `start` row is written** (assistant's call, EX-08). INV-01 still holds, because start = 0.
+
+**Effects.** Non-negative: `Δto = +amount`. Negative: `Δfrom = −amount`, so the account balance is negative by the amount. Spending, Income, Kept **all unchanged** in both directions (INV-10).
+**Owed accounts.** The user enters the amount currently owed; the system records it as a negative opening balance, so the resulting balance is negative by that amount.
 **Reporting.** Appears in no report. Visible on the account itself, dated.
-**Edit.** Only while the account has no other transactions. Thereafter the balance check is the correction path.
+**Edit.** Only while the account has no other transactions. Thereafter the balance check is the correction path. An edit that changes the sign swaps the direction; an edit to 0 deletes the `start` row; an edit from 0 creates it (assistant's call, EX-08).
 **Delete.** Only together with its account.
 
 ---
@@ -93,6 +102,8 @@ Notation: `Δfrom` / `Δto` are balance changes; **Spending**, **Income**, **Kep
 **Card-in-credit signal (P1).** A positive card balance almost always means purchases were not recorded. Surface: "Your card shows ₹2,400 more paid than spent — some purchases may be missing."
 
 ### 7.2 Loan
+
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
 
 | Event | Recording | Balance | Spending / Income |
 |---|---|---|---|
@@ -145,6 +156,12 @@ Reported per label as `Σ in − Σ out` shown as "₹X put in"; when ≤ 0, "fu
 
 Both collapse to: *more money gone than recorded → missed spending; more money present than recorded → missed income.* The owed-less case below is the one exception: it is neither.
 
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
+
+> Amended 2026-11-15 per D-18a, INV-16.
+
+**Stored values (assistant's call).** `balance_checks.app_balance_paise` and `user_reported_paise` are stored signed, as the derived balance: negative for an owed account (doc 03 §9). The owed formula above uses the owed amount, `−app_balance_paise`. `difference_paise` is signed by this rule.
+
 **Resulting record.** Loan accounts → `out` in `Interest & charges` from the loan. All other accounts → `correction` in `Not recorded`.
 **Owed less than recorded (credit card).** The user owes less than the app records. The record is a `correction` in `Not recorded` with the `to` side set to the card. It reduces the amount owed. It is not Spent, not Received, not Kept and not in baselines. It is not missed income.
 > Deferred: the owed-less case for a loan account is undefined. Loans are out of P0 (D-03c); the question is listed in design doc 34.
@@ -184,4 +201,6 @@ Create with mandatory starting balance → active → archive **only at zero bal
 
 ## 12. Impossible states (rejected by validation)
 
-`back` without a valid `out` parent · cumulative `back` exceeding its parent · `move` where from = to · `essential` or `repeating` on any kind but `out` · category on `move` or `start` · missing category on `out`, `in` or `correction` · a `correction` with a category other than `Not recorded` · a `correction` with both or neither account side · any reference to a deleted record · `Outside` on both sides of a move · a spending limit on a repeating category · two active limits on one category · an occurrence matched to more than one transaction · archiving a non-zero-balance account · a transaction dated more than one day in the future.
+> Amended 2026-11-15 per D-21.
+
+`back` without a valid `out` parent · cumulative `back` exceeding its parent · `move` where from = to · `essential` or `repeating` on any kind but `out` · category on `move` or `start` · missing category on `out`, `in` or `correction` · a `correction` with a category other than `Not recorded` · a `correction` with both or neither account side · any reference to a deleted record · `Outside` on both sides of a move · a spending limit on a repeating category · two active limits on one category · an occurrence matched to more than one transaction · archiving a non-zero-balance account · a transaction dated after today, or dated today with a time after now (D-21).

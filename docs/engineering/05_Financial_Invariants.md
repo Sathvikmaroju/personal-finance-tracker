@@ -2,14 +2,17 @@
 
 Seventeen rules that must never break. Each is implemented as a runtime assertion in the domain layer (doc 25), enforced by schema constraints where expressible (doc 03), and covered by named tests (doc 22).
 
-An invariant violation is a **fatal correctness event**: the write is rolled back, the user sees a plain-language error, and the failure is recorded locally in the diagnostics log (never transmitted).
+An invariant violation is a **fatal correctness event**: the write is rolled back, the user sees a plain-language error, and the failure is recorded locally in the diagnostics log (table `diagnostics_log`, doc 03 §11.2; record IDs only, never an amount, payee or note; never transmitted).
 
 ---
 
 ### INV-01 — Balance identity
+
+> Amended 2026-11-15 per EX-08.
+
 **Rule.** For every account, including system accounts: `starting + Σ inflows − Σ outflows = balance`, exactly, at all times.
 **Rationale.** The foundation of every other number. If balances can drift, nothing else can be trusted.
-**Expression.** `balance(A) = Σ{t.amount : t.to_account=A} − Σ{t.amount : t.from_account=A}` (the `start` record is an inflow from `StartingBalance`).
+**Expression.** `balance(A) = Σ{t.amount : t.to_account=A} − Σ{t.amount : t.from_account=A}` (a `start` record is an inflow from `StartingBalance` when the opening balance is non-negative, and an outflow to `StartingBalance` when it is negative; a zero opening balance writes no `start` row, so start = 0).
 **Tests.** T-01, T-02, T-03, T-19, T-86.
 
 ### INV-02 — Moves are not spending
@@ -43,6 +46,9 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 **Tests.** T-06, T-07, T-08, T-31.
 
 ### INV-07 — Loan principal is not income or spending
+
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34.
+
 **Rule.** A loan payout is a `move` from an owed account, never income. Principal repayment is a `move`; only declared interest is spending.
 **Rationale.** Recording a ₹5,00,000 disbursement as income would report a spectacular month while obligations exploded.
 **Expression.** `disbursement ⟹ ΔIncome = 0 ∧ Δowed = +amount`; `repayment ⟹ ΔSpending = interest_amount`.
@@ -58,14 +64,17 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 
 > Amended 2026-11-15 per D-18, D-18a.
 
-**Rule.** `Not recorded` corrections count in Spent, Received, Kept and Reliability; never in category shares, limits, baselines or unusual-spending detection. Exception: a correction on an owed account where the user owes less than recorded counts in no total (not Spent, Received, Kept or baselines). It still counts in Reliability.
+**Rule.** `Not recorded` corrections count in Spent, Received, Kept and Reliability; never in category shares, limits, baselines or unusual-spending detection. Exception: a correction on a credit card where the user owes less than recorded counts in no total (not Spent, Received, Kept or baselines). It still counts in Reliability.
 > The owed-less correction counts in Reliability like any other correction (prototype `reliability()` sums every correction).
 **Rationale.** Unexplained money must remain visible and countable without contaminating category analysis with unknowable composition.
-**Expression.** `category = Not recorded ⟹ ∈ {Spent, Received, Kept, Reliability} ∧ ∉ {shares, limits, baselines, anomaly}`. Owed-less exception (D-18a): `category = Not recorded ∧ account class = owed ∧ owed amount falls ⟹ ∈ {Reliability} ∧ ∉ {Spent, Received, Kept, shares, limits, baselines, anomaly}`.
+**Expression.** `category = Not recorded ⟹ ∈ {Spent, Received, Kept, Reliability} ∧ ∉ {shares, limits, baselines, anomaly}`. Owed-less exception (D-18a): `category = Not recorded ∧ account subtype = card ∧ owed amount falls ⟹ ∈ {Reliability} ∧ ∉ {Spent, Received, Kept, shares, limits, baselines, anomaly}`.
 **Tests.** T-35, T-64, T-65.
 
 ### INV-10 — Starting balances are inert
-**Rule.** `start` records are never income, never spending, and appear in no report.
+
+> Amended 2026-11-15 per EX-08.
+
+**Rule.** `start` records are never income, never spending, and appear in no report. This holds in both directions: StartingBalance → account (non-negative opening balance) and account → StartingBalance (negative opening balance).
 **Rationale.** Opening balances are a statement of position, not an event.
 **Expression.** `kind='start' ⟹ ΔSpending = ΔIncome = 0`.
 **Tests.** T-15, T-89.
@@ -101,7 +110,7 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 
 > Amended 2026-11-15 per D-18, D-18a.
 
-**Rule.** Sign is derived from account class, never raw subtraction. On an owed account, a check where the user owes less than recorded makes a `Not recorded` correction that counts in no total. It is never income.
+**Rule.** Sign is derived from account class, never raw subtraction. On a credit card, a check where the user owes less than recorded makes a `Not recorded` correction that counts in no total. It is never income.
 **Rationale.** Applying asset logic to an owed account records phantom *income* wherever spending is missing — a silent, systematic corruption.
 **Expression.** asset: `diff = reported − app`; owed: `diff = app − reported_owed`.
 **Tests.** T-60, T-61, T-62, T-63.
@@ -124,10 +133,10 @@ An invariant violation is a **fatal correctness event**: the write is rolled bac
 | INV-04 | — | Yes | T-03/04 |
 | INV-05 | — | Yes | T-20 |
 | INV-06 | Partial (`back_of_id`) | Yes (cumulative sum) | T-08 |
-| INV-07 | — | Yes | T-23 |
+| INV-07 | — | Yes (deferred, D-03c, EX-07) | T-23 |
 | INV-08 | Unique (commitment, due_date) | Yes | T-87 |
-| INV-09 | CHECK on category | Yes | T-65 |
-| INV-10 | CHECK on kind | Yes | T-89 |
+| INV-09 | CHECK: a `correction` has category `not_recorded` (the category-kind rule is validator-enforced and exempts corrections) | Yes | T-65 |
+| INV-10 | CHECK on kind and `start` shape (either direction) | Yes | T-89 |
 | INV-11 | FK constraints | Yes | T-32 |
 | INV-12 | CHECK | Yes | T-91 |
 | INV-13 | — | Presentation contract | T-92 |

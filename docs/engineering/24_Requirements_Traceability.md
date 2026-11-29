@@ -14,7 +14,7 @@ Requirement IDs use the canonical document's section letters (A–N of its §10 
 | **B** | 17 invariants enforced | All | CHECK, FK | §1–12 | All | All | All | All | T-86…T-95 |
 | **C** | Three-chip capture, 3 taps | Transaction | `transactions` | §1–3 | — | — | S-02 | F-03 | T-71, T-134 |
 | **D** | Asset/owed accounts, mandatory start | Account | `accounts` | §6, §11 | M-01…M-03 | — | S-11…S-13 | F-02 | T-15, T-16, T-103 |
-| **E** | Loan model with interest split | Loan | `transactions.group_id` | §7.2 | M-04 | — | S-02, S-14 | F-08 | T-23…T-27, T-82 |
+| **E** | Loan model with interest split | Loan | `transactions.group_id` | §7.2 | M-04 | — | S-02, S-14 | F-08 | T-23…T-27, T-82 (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
 | **F** | Plain language, no jargon | All | — | — | — | — | All | — | T-80 |
 | **G** | Six reports, three depths, drill-down | — | Indexes | — | All | R-01…R-06 | S-16…S-18, S-34, S-36, S-37 | F-14 | T-33, T-34, T-36 |
 | **H** | Baselines, day-aligned, ranges | — | — | — | M-17…M-19 | R-04, R-05 | S-34, S-36 | F-14 | T-37, T-38, T-43 |
@@ -38,7 +38,7 @@ Requirement IDs use the canonical document's section letters (A–N of its §10 
 | F-07 | Six kinds | P0 | Transaction | `transactions` | §1–6 | All | S-02 | F-03…F-09 | T-01…T-32 |
 | F-08 | Refunds | P0 | Transaction | `back_of_id` | §4 | M-04 | S-08 | F-06 | T-06…T-08, T-31 |
 | F-09 | Moves and Outside | P0 | Outside | `outside_label` | §3, §9 | M-22 | S-02, S-03 | F-05 | T-28…T-30, T-85 |
-| F-10 | Loan model | P0 | Loan | `group_id` | §7.2 | M-04 | S-02 | F-08 | T-23…T-27 |
+| F-10 | Loan model | P0 | Loan | `group_id` | §7.2 | M-04 | S-02 | F-08 | T-23…T-27 (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
 | F-11 | Commitments | P0 | Commitment | `commitments`, occurrences | — | M-12, M-20 | S-23, S-24 | F-11, F-12 | T-106…T-108 |
 | F-12 | Limits | P0 | Limit | `spending_limits` | — | M-14, M-15 | S-25, S-26 | F-13 | T-109, T-110 |
 | F-13 | Balance check | P0 | Balance check | `balance_checks` | §10 | — | S-14 | F-10 | T-60…T-69 |

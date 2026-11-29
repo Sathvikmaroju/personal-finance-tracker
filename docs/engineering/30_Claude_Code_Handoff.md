@@ -58,11 +58,11 @@ Points most likely to be got wrong, each with a test:
 | Rule | Detail | Test |
 |---|---|---|
 | Card payment | Always a `move`, never spending | T-04 |
-| Loan repayment interest | `out` from the **paying** account | T-25 |
-| Loan balance-check drift | `out` from the **loan** account, `Interest & charges` — **not** a `correction` | T-26 |
+| Loan repayment interest | `out` from the **paying** account | T-25 (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
+| Loan balance-check drift | `out` from the **loan** account, `Interest & charges` — **not** a `correction` | T-26 (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
 | Balance-check sign | Derived from account class, never raw subtraction | T-62 |
 | Refund period | Lands in the receipt period, not the parent's | T-15 |
-| Interest split | Two rows sharing a `group_id`, deleted as a unit | T-82 |
+| Interest split | Two rows sharing a `group_id`, deleted as a unit | T-82 (Deferred (D-03c, EX-07): not built in P0; see design doc 34.) |
 | Archive | Blocked at non-zero balance | T-81 |
 | Corrections | In totals, out of shares and baselines | T-65 |
 

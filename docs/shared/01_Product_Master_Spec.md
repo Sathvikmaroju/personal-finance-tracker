@@ -83,7 +83,7 @@ All data remains on device. Payee and note text never leave the device. Backup a
 | F-07 | Six transaction kinds | P0 | F-04, F-05 |
 | F-08 | Refunds via `back` | P0 | F-07 |
 | F-09 | Moves including `Outside` | P0 | F-04, F-07 |
-| F-10 | Loan model with interest split | P0 | F-04, F-07 |
+| F-10 | Loan model with interest split | Deferred (D-03c, EX-07; design doc 34) (amended 2026-11-15 per D-03c, EX-07) | F-04, F-07 |
 | F-11 | Commitments (user-entered) with due dates | P0 | F-05 |
 | F-12 | Spending limits with progress and pace | P0 | F-05 |
 | F-13 | Balance check and corrections | P0 | F-04, F-07 |

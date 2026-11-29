@@ -37,7 +37,9 @@ canonical rows ─> selectors ─> metrics ─> analytics ─> report view model
 
 ## 4. Invalidation
 
-Caches are keyed by `(scope, period, canonical_version)` where `canonical_version` is a monotonically increasing counter bumped inside the same database transaction as any money-affecting write. A stale cache is therefore impossible to read: the key cannot match.
+> Amended 2026-11-15 per doc 03 §11.
+
+Caches are keyed by `(scope, period, canonical_version)` where `canonical_version` is a monotonically increasing counter, stored in `app_meta.canonical_version` (doc 03 §11), bumped inside the same database transaction as any money-affecting write. A stale cache is therefore impossible to read: the key cannot match.
 
 **Cascade rules for a changed transaction:**
 
@@ -55,6 +57,8 @@ A change to any month's contents also re-evaluates whether that month still sati
 
 ## 5. What may be cached
 
+> Amended 2026-11-15 per doc 03 §11.1.
+
 | Layer | Cacheable | Lifetime | Notes |
 |---|---|---|---|
 | Account balances | Yes, in memory | Until `canonical_version` bumps | Recomputed and asserted at startup regardless |
@@ -64,7 +68,7 @@ A change to any month's contents also re-evaluates whether that month still sati
 | Insight eligibility | Yes, in memory | Recomputed on period change | Cooldowns are canonical, stored in preferences |
 | **Anything shown as a headline number** | Must be derivable on demand | — | A cache miss must never block or degrade correctness |
 
-**Persisted rollups are a derived artefact, not a source of truth.** They carry the `canonical_version` they were built from; on mismatch they are discarded and rebuilt. They are excluded from backups and CSV exports, and are rebuilt after restore, import, or migration. If the rollup table were ever deleted entirely, the app would function identically, only slower — that is the test of whether a cache is legitimate.
+**Persisted rollups are a derived artefact, not a source of truth.** They live in the table `monthly_rollups` (doc 03 §11.1), one row per `(canonical_version, period_start, scope, scope_id)`, where `scope` is `all`, `category` or `account`. They carry the `canonical_version` they were built from; on mismatch they are discarded and rebuilt. They are excluded from backups and CSV exports, and are rebuilt after restore, import, or migration. If the rollup table were ever deleted entirely, the app would function identically, only slower — that is the test of whether a cache is legitimate.
 
 ## 6. Specific derivations
 

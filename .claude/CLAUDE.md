@@ -26,13 +26,17 @@ Numbers 30, 31 and 32 exist in both `engineering/` and `design/`. They are diffe
 
 ## Which source wins on a conflict
 
-The spec docs are **not yet amended** for the product-owner decisions. Do not build from a spec section without checking the sources above it. Highest first:
+The spec docs **are amended** for the product-owner decisions (Phase 0, 2026-11-10 to 2026-11-15). Amended sections carry a line `> Amended 2026-11-1x per <IDs>.` under their heading. Build from the amended spec; if a spec section still conflicts with a source above it, the higher source wins and the conflict goes into design doc 32 or `Requirements_Exceptions.md`. Highest first:
 
-1. `docs/design/32_Decisions_Log.md` (decisions D-xx, Q-xx and follow-ups).
+1. `docs/design/32_Decisions_Log.md` (decisions D-xx, Q-xx, L-xx, BD-xx and follow-ups).
 2. `docs/design/33_Phase2A_Fix_List.md`: known prototype defects. Build the fixed behaviour, never the defect.
-3. `docs/design/30_Mobile_Design_Change_List.md` §9: the spec amendments the decisions require.
+3. `docs/design/30_Mobile_Design_Change_List.md` §9: the spec amendments the decisions require (now applied; the real section locations are in `docs/build/tasks/P0-T05-inventory.md`).
 4. The prototype as built: `docs/design/prototype/Personal Finance App.dc.html` (decision D-29: prototype wins over the spec).
 5. The spec docs in `docs/shared/` and `docs/engineering/`. Within the spec, engineering doc 04 governs all financial behaviour.
+
+**Deferred out of P0: all loans** (money lent, borrowing, bank loans and EMIs; D-03c, EX-07). Do not build them. The parked design is design doc 34. Credit cards are in P0.
+
+**Open lines in the spec.** Each remaining `> OPEN:` line is either one of the gaps below or is tagged "settle when built". For a "settle when built" item, settle it from the prototype when its phase starts, and ask the owner if the prototype does not answer it.
 
 **Exception: 14 undecided gaps.** These doc-31 rows have no product-owner decision. When a task touches one, stop and ask the owner. Do not pick the prototype or the spec. Log the answer in design doc 32.
 
@@ -53,7 +57,7 @@ The spec docs are **not yet amended** for the product-owner decisions. Do not bu
 | G-61 | Account detail: running balance, 12-row cap |
 | G-65 | Transactions filter set; amount-range filter |
 
-Open vocabulary (D-03): the lending terms "principal", "write off" and "receivable" are not agreed yet. Ask before naming them in UI copy.
+Lending vocabulary is agreed for when loans return (design doc 32 L-07: "Amount lent", "Still owed", "Won't get back", "Owed to you"). No lending copy is built in P0.
 
 ## Visual tokens and copy
 

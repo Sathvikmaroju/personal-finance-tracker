@@ -82,15 +82,29 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ## EX-07 — All loans deferred out of the P0 release · **SCOPE**
 
-**Requirements involved:** engineering doc 28 Phase 3 ("owed accounts (cards, loans)", "the loan interest split", and "Nothing in Phases 1, 3, 7, or 8 may be cut"); design doc 32 D-03 (lending in v1); acceptance tests T-23 to T-26, T-30, T-82; dataset D-07.
+**Requirements involved:** engineering doc 28 Phase 3 ("owed accounts (cards, loans)", "the loan interest split", and "Nothing in Phases 1, 3, 7, or 8 may be cut"); design doc 32 D-03 (lending in v1); acceptance tests T-23 to T-27, T-82 (T-30 is a plain Outside move and stays in P0); dataset D-07.
 
 **Problem.** The owner decided on 2026-11-10 (design doc 32 D-03c) to build no loans in P0: no money lent, no borrowing tracked as a loan, no bank loans or EMIs. Doc 28 forbids cutting Phase 3.
 
-**Impact.** P0 has no `loan` account subtype in use, no interest split, and no loan balance check. EMIs cannot be tracked as loans, so Promised and Left to spend leave them out unless the user records them as bills. The loan tests and dataset D-07 move out of the P0 gate.
+**Impact.** P0 has no `loan` account subtype in use, no interest split, and no loan balance check. EMIs cannot be tracked as loans, so Promised and Left to spend leave them out unless the user records them as bills. The loan tests (T-23 to T-27, T-82) and dataset D-07 move out of the P0 gate. (amended 2026-11-15: T-27 added to the deferred list)
 
 **Resolution adopted.** Phase 3 keeps every non-loan item (cards, forced move classification, refunds, Outside, balance check, corrections, archive at zero). Loans return after the polish phase, starting from design doc 34. The schema may keep the `loan` subtype value so that no migration is needed; this is settled in the Phase 1 plan.
 
 **Traceability:** design doc 32 D-03c · design doc 34 · engineering doc 28 Phase 3.
+
+---
+
+## EX-08 — Owed and negative starting balances · **BLOCKING**
+
+> Amended 2026-11-15 per D-29 (prototype wins over the spec).
+
+**Requirements involved:** docs 03 and 04 (`start` direction and amount rule); doc 05; doc 26; tests T-15, T-16.
+
+**Problem.** Docs 03 and 04 allowed `start` only as StartingBalance→account with amount > 0. An owed opening balance (T-15, a card with ₹18,400 owed) could not be stored. A zero opening balance broke the amount > 0 rule.
+
+**Resolution adopted.** A negative opening balance runs account→StartingBalance with the absolute amount (prototype lines 1140-1141, D-29). A zero opening balance writes no `start` row (assistant's call).
+
+**Traceability:** docs 03, 04, 05, 26 · Tests T-15, T-16.
 
 ---
 
@@ -105,5 +119,6 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-05 | CLARIFICATION | Resolved — atomic update rule |
 | EX-06 | CLARIFICATION | Resolved — per-label net, no negative display |
 | EX-07 | SCOPE | Accepted by owner 2026-11-10 — loans deferred to post-polish |
+| EX-08 | BLOCKING | Resolved — negative opening balance runs account→StartingBalance; zero writes no `start` row |
 
-No exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.
+EX-07 does alter a product decision (D-03, lending in v1) and changes the classification of the loan features and tests (P0 to deferred). (amended 2026-11-15 per EX-07) No other exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.

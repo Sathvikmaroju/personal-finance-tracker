@@ -9,7 +9,7 @@ Two artefacts with different jobs, and the distinction is deliberate:
 | Job | Recovery | Inspection, spreadsheet use, and re-import |
 | Fidelity | Lossless, complete | Complete for transactions; readable |
 | Semantics | **Replaces** all data | **Additive** merge |
-| Contains | Every table | Transactions (plus reference sheets) |
+| Contains | Every canonical table (not caches or the diagnostics log, §4) | Transactions (plus reference sheets) |
 | Guarantee | Byte-equivalent restore | Round-trip identity (T-73) |
 
 ---
@@ -39,14 +39,20 @@ exclude_from_typical, created_at, updated_at
 
 **Reference sheets.** Alongside the transactions file, export writes `accounts.csv`, `categories.csv`, `payees.csv`, and `commitments.csv` with their own IDs and fields, so that an import into an empty database can reconstruct references. All four are optional on import.
 
+> Amended 2026-11-15 per doc 03 §5, §14, D-03c, EX-07.
+
+`commitments.csv` carries `kind` and `to_account_id` (doc 03 §5). The four system rows (`starting_balance`, `outside`, `interest`, `not_recorded`) exist in every install and are not required in the reference sheets.
+
 ## 2. CSV import
+
+> Amended 2026-11-15 per D-21, doc 03 §14, D-03c, EX-07.
 
 **Mode.** Additive. Import never deletes and never overwrites.
 
 **Procedure.**
 1. Read and validate the header. A missing header is tolerated with a warning; a `schema_version` newer than the app's is refused.
 2. Parse rows, validating each independently.
-3. Resolve references **by ID**. If an ID is absent from the database and from the accompanying reference sheets, the row is invalid — the importer never invents an account or category, and never matches by name.
+3. Resolve references **by ID**. If an ID is absent from the database and from the accompanying reference sheets, the row is invalid — the importer never invents an account or category, and never matches by name. The fixed system IDs `starting_balance`, `outside`, `interest` and `not_recorded` are seeded in schema v1 (doc 03 §14) and always resolve, so an ID-only import works across installs. In P0, a row that references a loan account, or a reference-sheet account with subtype `loan`, is invalid (D-03c, EX-07).
 4. Present a **preview**: new rows, skipped rows (ID already present), invalid rows with row numbers and reasons.
 5. On confirmation, insert the valid subset in a **single database transaction**.
 6. Rebuild rollups and reassert INV-01 for every touched account.
@@ -57,10 +63,10 @@ exclude_from_typical, created_at, updated_at
 
 | Check | Failure handling |
 |---|---|
-| `id` is a valid UUID | Invalid — reported |
+| `id` is a valid UUID (a referenced ID is a UUID or one of the four system IDs) | Invalid — reported |
 | `kind` in the six kinds | Invalid |
 | `amount_paise` positive integer | Invalid |
-| `date` parseable, ≤ tomorrow | Invalid |
+| `date` parseable, ≤ today; a row dated today with a `time` after now is invalid (D-21; enforced by import validation, not a SQL CHECK) | Invalid |
 | Per-kind account and category rules (doc 03 §4) | Invalid, with the specific rule named |
 | Referenced IDs resolvable | Invalid — missing reference named |
 | `back_of_id` resolves to an `out`, cumulative refunds ≤ parent | Invalid |
@@ -80,10 +86,13 @@ Both are mandatory CI tests, run against all datasets in doc 23.
 
 ## 4. Backup
 
+> Amended 2026-11-15 per doc 03 §11.1-§11.2, D-03c, EX-07.
+
 **Format.** One file: metadata header + a complete logical dump of every table.
 **Header fields.** `schema_version`, `app_version`, `created_at`, per-table row counts, and a content checksum.
 **Write.** Serialise to a temporary file → re-read and verify checksum and counts → atomic rename. An interrupted backup leaves the previous good file or nothing, never a truncated file.
-**Excluded.** Monthly rollups and any other cache (doc 15 §5), because a cache in a backup is a stale value waiting to be restored.
+**Excluded.** Monthly rollups (`monthly_rollups`) and any other cache (doc 15 §5), because a cache in a backup is a stale value waiting to be restored. Also excluded: `diagnostics_log` (doc 03 §11.2), which is device-local (assistant's call).
+> Deferred (D-03c, EX-07): not built in P0; see design doc 34. In P0, restore rejects a backup that holds a loan account.
 **Location.** A user-chosen local directory via the system picker. No cloud integration exists; if the user picks a synced folder, that is an explicit choice of theirs.
 
 ## 5. Restore

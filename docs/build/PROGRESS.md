@@ -4,21 +4,21 @@
 
 ## Current position
 
-- **Phase:** 0 (spec amendments and workflow set-up)
-- **Task:** P0-T11, update `.claude/CLAUDE.md` source precedence
-- **Status:** [~] starting
-- **Updated:** 2026-11-15
+- **Phase:** 1 (Foundation), planning
+- **Task:** P1-PLAN, write docs/build/plans/phase-1.md
+- **Status:** [~] Phase 0 signed off by the owner 2026-11-29
+- **Updated:** 2026-11-29
 
 ## Next action
 
-T11: rewrite the "Which source wins" section of `.claude/CLAUDE.md`: specs are now amended (markers "Amended 2026-11-1x"); design doc 32 stays highest; list remaining open items (14 G-xx gaps, "settle when built" items, loans deferred D-03c); remove the stale D-03 vocabulary line.
+Write docs/build/plans/phase-1.md with the writing-plans skill (first task: spike running doc 03 schema v1 in node:sqlite), then ask the owner to approve it.
 
 ## Phases
 
 | Phase | Name | Status |
 |---|---|---|
-| 0 | Spec amendments + workflow | in progress |
-| 1 | Foundation | not started |
+| 0 | Spec amendments + workflow | signed off 2026-11-29 |
+| 1 | Foundation | planning |
 | 2 | Accounts and capture | not started |
 | 3 | Financial correctness (no loans: EX-07) | not started |
 | 4 | Reporting foundation | not started |
@@ -41,15 +41,15 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T08 Group B metrics + D-18a + reviewer fixes; Q-3a logged (committed 4feeec4)
 - [x] T09 Group C data model, preferences, masking (committed ab91d5a)
 - [x] T10 Group D screens/IA/components/design/flows/a11y/security; BD-01..BD-19 logged (committed, see git log)
-- [~] T11 Update `.claude/CLAUDE.md` source precedence
-- [ ] T12 Phase 0 review, owner sign-off, write `plans/phase-1.md`
+- [x] T11 `.claude/CLAUDE.md` source precedence updated (uncommitted)
+- [x] T12 Phase 0 review + fixes; owner signed off 2026-11-29
 
 ## Last verified state
 
 - 2026-11-10: `git branch --show-current` → `feat/app-build`.
 - 2026-11-10: hook command exits 0 and prints this file; settings.json parses. Task log: tasks/P0-T00-T03.md.
 - 2026-11-15: SessionStart hook fired on resume (owner session) and injected this file: confirmed.
-- 2026-11-15: `npm test` → 1 suite, 1 test passed; `npm run typecheck` → exit 0.
+- 2026-11-29: `npm test` → 1 test passed; `npm run typecheck` → exit 0.
 
 ## Awaiting owner
 
