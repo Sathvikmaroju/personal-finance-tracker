@@ -34,7 +34,7 @@ Status markers, used everywhere: `[ ]` todo · `[~]` in progress · `[x]` done a
 1. `npm test` and `npm run typecheck` pass. Quote the result in the task log.
 2. Stage the files of the task.
 3. Write the proposed commit message under **Awaiting owner** in `PROGRESS.md`.
-4. Ask the owner to approve the commit. **Never commit or push without approval, for every commit.**
+4. **Standing approval (owner, 2026-11-29):** on `feat/app-build`, commit and push without asking once `npm run check` is green and a reviewer subagent approves the task. Ask the owner only when absolutely required: an undecided gap (G-xx), a dependency not pre-approved, a source conflict, an unresolved review finding, phase sign-off, merging to `main`, or anything irreversible.
 5. After the commit, record the commit hash in the task log.
 
 ## Phase end

@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T02, `npm run check` scans
-- **Status:** [x] T02 done; staged, waiting for owner commit approval
+- **Task:** P1-T03, Money + T-94
+- **Status:** [~] T03 staged; reviewer running. Standing approval: commit+push after green check + review (docs/build/README.md "Task end" 4)
 - **Updated:** 2026-11-29
 
 ## Next action
 
-On approval commit T02, then start T03 (Money + T-94) per plan Task 3.
+When the T03 reviewer approves: commit + push T03, then start T04. Per task from now on: green `npm run check` + reviewer approval → commit + push, no owner prompt.
 
 ## Phases
 
@@ -31,8 +31,8 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 ## Phase 1 tasks (plan: docs/build/plans/phase-1.md)
 
 - [x] T01 Schema v1 DDL in node:sqlite (85 schema tests; e03368d)
-- [x] T02 `npm run check` scans (15 tests)
-- [ ] T03 Money + T-94
+- [x] T02 `npm run check` scans (15 tests; 9fe367e)
+- [x] T03 Money + T-94 (12 tests)
 - [ ] T04 Entities, Result, DomainError, time ports, default categories
 - [ ] T05 TransactionValidator, account rules, EX-08 start
 - [ ] T06 BalanceCalculator + InvariantAsserter
@@ -49,6 +49,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-11-29: `npm run check` → exit 0, 113 tests passed.
 - 2026-11-29: `npm run check` → exit 0, 101 tests passed; planted violations → exit 1.
 - 2026-11-29: `npx jest src/data/schema` → 85 passed; `npm test` → 86 passed; `npm run typecheck` → exit 0.
 - 2026-11-10: `git branch --show-current` → `feat/app-build`.
@@ -58,7 +59,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- Commit T02: "Add npm run check: boundary and no-networking scans (Phase 1 T02)".
+- (none)
 
 ## Deferred
 
