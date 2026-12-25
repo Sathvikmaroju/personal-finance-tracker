@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group L: P2-T32 (account picker), P2-T33 (filters), P2-T34 (merge and delete UI)
-- **Status:** [~] groups A-K done; 31/44 committed; owner asleep — unattended rule active
+- **Task:** Group M: P2-T35 (payee and note), P2-T36 (transaction detail), P2-T37 (account detail)
+- **Status:** [~] groups A-L done; 34/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group L. Then M, N, O, P, Q.
+Run group M. Then N, O, P, Q.
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 1399 passed (group L done).
 - 2026-12-25: `npm run check` → exit 0, 1331 passed (group K done; routes 8d24361).
 - 2026-12-25: `npm run check` → exit 0, 1230 passed (group J done; routes registered fc0ba5d).
 - 2026-12-25: `npm run check` → exit 0, 1164 passed (after T23, T24, T25; group I done).
@@ -127,12 +128,13 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
 - Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
 - Q (P2-T32): approve new copy "+ Add an account" (account picker, Moved with fewer than two accounts) and the quick-sheet button "Add {name}" when it was not opened by Save (the prototype only has "Add {name} and save the entry").
+- Q (P2-T33): approve new filter copy: "Filter by account", "Every account" (account filter is in G-65/doc 17 §2 but has no prototype sheet), "Clear search" (screen-reader label), singular "1 payment", and the "Spending" / "Money in" headings in the Every-category filter picker (prototype groups: Everyday, Home & Bills, Health & Family, Other, Income — BD-47 flattens spending; option: use the prototype's "Income" for the second heading).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
 - When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
-- P2-T33: the filter variant of the category picker ("Every category", spending list then money-in list, S-10) — T29 built the single-kind add-sheet picker only.
+- (done in P2-T33) filter variant of the category picker.
 - P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
 - P2-T38/T35: the add sheet "More" label says "date, time" (brief) before those fields exist.
 - P2-T44 exit check: no screen throws a service failure (there is no error boundary after startup); every screen renders an inline error state with Retry (found in the P2-T27 review). Consider one app-level error boundary as a last resort.
