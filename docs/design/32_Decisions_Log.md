@@ -191,6 +191,9 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-48 | Archived account edits | **Read-only except the Private switch**, as the prototype's archived screen (lines 4079-4091) shows; everything else needs "Bring this account back" first. Message for a refused edit: `account_archived` "This account is archived. Bring it back to change it." (prototype 4079, 4091). | [Certain] Owner, 2026-12-25 (P2-T17 review); narrows S-12 "read-only". |
 | BD-49 | Calculator result over the cap | **Keep the sum as typed and show a note: "That's more than the amount box can hold."** (like the divide-by-0 note). The prototype has no cap on a result (FX-30 c). | [Certain] Owner, 2026-12-25 (P2-T19 review). |
 | BD-50 | Typed digit cap and decimals | **The cap counts rupee digits only; paise may still be typed after 9 (12 for Moved) rupee digits**, per BD-39's wording. Deliberate difference from the prototype (line 2030 also blocks the decimals). | [Certain] Resolved by BD-39; found in the P2-T19 review. |
+| BD-51 | New UI text not in the prototype (brief NC-1..NC-14) | **Approved as written** in docs/build/design/phase-2-ui-brief.md §7 (NC-1..NC-14). | [Certain] Owner, 2026-12-25. |
+| BD-52 | Layouts the prototype does not draw (brief ND-1..ND-9) | **Build from the prototype's existing patterns and tokens** (rows, sheets, calendar cells); no new style. | [Certain] Owner, 2026-12-25. |
+| BD-53 | Which actions offer Undo in P0 | **Transaction save, edit, delete, duplicate (and category merge, Task 23).** Account add/archive/rename and category create show no Undo, as in the prototype (lines 3870, 4072, 4103, 4129). | [Certain] Reading of C-21 + D-29, from the P2-T18 spec review. |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through
