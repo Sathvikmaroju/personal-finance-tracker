@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-SR, senior-engineer review (fable) of the whole Phase 1 build
-- **Status:** [~] reviewer running
+- **Task:** Phase 1 close: owner sign-off
+- **Status:** [~] all 14 tasks + P1-SR + device test done; waiting for owner sign-off
 - **Updated:** 2026-12-25
 
 ## Next action
 
-When the fable senior review reports: verify findings, fix confirmed ones (test-first), re-run check + expo-doctor, commit + push; then ask the owner for the Expo Go device smoke test (T14 step 7); then the Phase 1 phase review and sign-off.
+Ask the owner to sign off Phase 1. On sign-off: mark Phase 1 signed off, then plan Phase 2 (first: router decision, then the P1-SR high/medium items as the first Phase 2 tasks).
 
 ## Phases
 
@@ -43,13 +43,15 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T11 Generators D-01/D-02 + T-93 (802c684)
 - [x] T12 T-86 replay + startup checks (622ab93)
 - [x] T13 Money formatter (19 tests; 5319fe3)
-- [x] T14 expo-sqlite adapter + developer harness (9d67b49; device smoke test pending P1-SR)
+- [x] T14 expo-sqlite adapter + developer harness (9d67b49; device smoke test passed 2026-12-25)
 - [x] P1-SR (verdict: READY FOR DEVICE TEST; 2 high + 1 medium → Phase 2 first tasks; 3 low fixed + startup decode gap fixed) Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
 
+- 2026-12-25: owner device smoke test in Expo Go passed (₹660 → ₹320 → −₹20 after restart).
+- 2026-12-25: `npm run check` → exit 0, 543 passed; expo-doctor 20/20.
 - 2026-12-25: `npm run check` → exit 0, 528 passed; expo-doctor 20/20 (after T12, T14, BD-24).
 - 2026-12-25: `npm run check` → exit 0, 484 passed (after T11, T13).
 - 2026-11-29: `npm run check` → exit 0, 448 passed (after T10).
@@ -69,7 +71,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- (none)
+- Phase 1 sign-off.
 
 ## Deferred
 
