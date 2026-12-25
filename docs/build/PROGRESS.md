@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group C: P2-T07 (writer updates/deletes, INV-06 on edits), P2-T08 (edit rules), P2-T09 (icon set)
-- **Status:** [~] group B done (T04, T05 c605951, T06 b44ed24)
+- **Task:** Group D: P2-T10 (design brief), P2-T11 (schema v1 amendment + preferences, BD-34, BD-45), P2-T12 (formatter)
+- **Status:** [~] groups A-C done (T01-T09)
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Group C running in the main tree: T07 opus high (two reviews), T08 + T09 sonnet. errors.ts has below_refunded, duplicate_not_allowed, icon_unknown; BD-44 Savings icon = bank. T09 changes the seed, so the D-02 hash (T-93) may need a deliberate re-pin after reading the dump. When each reports: npm run check, review, commit + push separately.
+Start group D. T10 design brief is inline in the plan (decide phase, ui-ux-pro-max per global F9). T11 sonnet (schema amendment: category names 40, preferences.onboarding_done, BD-45 system icons; prove the D-02 dump diff before re-pin; amend doc 03 §14). T12 sonnet (formatter).
 
 ## Phases
 
@@ -38,12 +38,12 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T04 INV-01 from a lean read; read counts pinned (59be258)
 - [x] T05 Validator rules BD-31 and FX-50; message copy check (c605951)
 - [x] T06 Change sets: inversion and apply order (pure domain) (b44ed24)
-- [~] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row
-- [~] T08 Edit rules and linked records (pure domain)
-- [~] T09 Icon set, prototype category icons, account icon validation
-- [ ] T10 Design brief (decide phase)
-- [ ] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService
-- [ ] T12 Formatter: signs, owed, masked, row and detail forms; dates and times
+- [x] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row (c888f68)
+- [x] T08 Edit rules and linked records (pure domain) (68848a5)
+- [x] T09 Icon set, prototype category icons, account icon validation (66d2cee)
+- [~] T10 Design brief (decide phase)
+- [~] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService
+- [~] T12 Formatter: signs, owed, masked, row and detail forms; dates and times
 - [ ] T13 Payees: normalised names, repository, PayeeService
 - [ ] T14 AccountService.update and starting-balance edit (EX-08)
 - [ ] T15 record() with payees; edit, delete and duplicate
@@ -83,6 +83,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
+- 2026-12-25: `npm run check` → exit 0, 697 passed (T07 in tree; after T08, T09).
 - 2026-12-25: `npm run check` → exit 0, 634 passed (after T04; group B done).
 - 2026-12-25: `npm run check` → exit 0, 634 passed (T04 in tree, after T06).
 - 2026-12-25: `npm run check` → exit 0, 625 passed (after T05; T06 in tree).
@@ -112,9 +114,11 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- P2-T11: apply BD-45 (seed interest/not_recorded with their own icons), amend doc 03 §14, re-pin D-02 after proving the diff.
 - Add a scan rule to check.js: reject a BOM or control characters in source files (heredoc escapes corrupted two files in P2-T02/T04).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
 - Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
+- Copy review: back_parent_not_out reused for a kind change on a parent with backs ("Money back must link to spending"; P2-T08).
 - Copy review: stale_write message "This changed while you were looking at it. Nothing was saved. Try again." (no spec copy exists; written in P2-T01).
 - Phase 2: add the BD-25 APK size check (≤25 MB arm64) to the build steps and the add-sheet/save timing gate measured on the BD-26 reference phone profile.
 - PHASE 2 FIRST TASKS (from P1-SR fable senior review, 2026-12-25):
@@ -123,7 +127,5 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
   - MEDIUM: WritePlan covers inserts only; add updated {before, after}[] and deleted[] checked by ID (replaces the rowid-mark limit noted below).
 - Phase 4: add doc 23 requirement 3 metrics (Received, Kept, typical, top-3 share) to the dataset manifests.
 - Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
-- Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).
-- Phase 2 (before edit/delete paths): the writer detects undeclared extra rows by comparing max rowid before/after; an fn that updates or deletes an existing row, or reuses a rowid, can pass. Compare `total_changes()` against the expected change count instead.
 - Phase 2 AccountService: validate the account icon against the icon set (no rule today).
 - Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.

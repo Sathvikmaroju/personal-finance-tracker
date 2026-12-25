@@ -61,6 +61,8 @@ Lending vocabulary is agreed for when loans return (design doc 32 L-07: "Amount 
 
 ## Visual tokens and copy
 
+- Design brief (frontend decide phase, global rule F9): `docs/build/design/phase-2-ui-brief.md`. Build and polish phases cite it and never re-decide direction. The prototype still decides; the brief maps it.
+
 - Take colour, type, spacing and radius tokens from the CSS custom properties in the prototype file (`[data-palette=...][data-theme=...]` blocks: 8 palettes, light and dark).
 - Take UI copy from the prototype, unless design docs 32 or 33 change it.
 - Doc 13 rules still apply: formatting, tone and WCAG AA contrast for all 16 palette and theme pairs (D-04).
