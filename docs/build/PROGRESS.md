@@ -58,8 +58,8 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [~] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
 - [~] T25 UI kit: bottom sheet, toast with Undo, FAB
 - [~] T26 Add sheet (S-02) with pre-warm and three-tap entry
-- [~] T27 Accounts list under Home (S-11) with Hide all
-- [~] T28 Categories list, new category, editor, rename (S-20, S-21, S-47)
+- [x] T27 Accounts list under Home (S-11) with Hide all (9fb5566)
+- [x] T28 Categories list, new category, editor, rename (S-20, S-21, S-47) (3683356)
 - [ ] T29 Category picker and inline create (S-04, G-32)
 - [ ] T30 Transaction row and Transactions list (S-07)
 - [ ] T31 Create and edit account (S-13); Account set-up
@@ -120,11 +120,14 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 ## Awaiting owner
 
 - Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
+- Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- P2-T44 exit check: no screen throws a service failure (there is no error boundary after startup); every screen renders an inline error state with Retry (found in the P2-T27 review). Consider one app-level error boundary as a last resort.
 - Phase 5 (limits): T-109 — a merge may move a limit onto a repeating category; enforce "no limit on a repeating category" when limits are built (P2-T23).
+- P2-T44: move settingsParts Section/ScreenBody/Intro to components/ (shared with AccountsScreen section heading).
 - P2-T44 exit check: `grep -r PendingScreen code/src` returns nothing (Transactions/Settings roots are interim placeholders until Tasks 30/40).
 - Tab re-tap (PC-2): second re-tap should reset only when the screen is at the top (prototype 1954-1956); first re-tap scroll-to-top on child screens (list tasks).
 - Doc 09 §7: persist navigation state across Android process death ("restored on app resume").
