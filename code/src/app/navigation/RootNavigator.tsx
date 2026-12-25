@@ -29,6 +29,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { AppTabBar } from './AppTabBar';
 import type { HomeStackParamList, RootTabParamList, SettingsStackParamList, TransactionsStackParamList } from './routes';
 import { StackHeader } from './StackHeader';
+import { TabBarHeightProvider } from './TabBarHeight';
 
 const Tabs = createBottomTabNavigator<RootTabParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
@@ -139,24 +140,26 @@ export function RootNavigator({ navigationRef, startWithOnboarding = false }: Pr
   );
 
   return (
-    <ToastHost>
-      <AddSheetHost>
-        <View style={styles.fill}>
-          <NavigationContainer ref={ref} theme={navigationTheme} onReady={onReady}>
-            <Tabs.Navigator
-              initialRouteName="HomeTab"
-              tabBar={(props) => <AppTabBar {...props} />}
-              screenOptions={{ headerShown: false }}
-            >
-              <Tabs.Screen name="HomeTab" component={HomeStackScreens} options={{ title: 'Home' }} />
-              <Tabs.Screen name="TransactionsTab" component={TransactionsStackScreens} options={{ title: 'Transactions' }} />
-              <Tabs.Screen name="SettingsTab" component={SettingsStackScreens} options={{ title: 'Settings' }} />
-            </Tabs.Navigator>
-          </NavigationContainer>
-          <AddFab />
-        </View>
-      </AddSheetHost>
-    </ToastHost>
+    <TabBarHeightProvider>
+      <ToastHost>
+        <AddSheetHost>
+          <View style={styles.fill}>
+            <NavigationContainer ref={ref} theme={navigationTheme} onReady={onReady}>
+              <Tabs.Navigator
+                initialRouteName="HomeTab"
+                tabBar={(props) => <AppTabBar {...props} />}
+                screenOptions={{ headerShown: false }}
+              >
+                <Tabs.Screen name="HomeTab" component={HomeStackScreens} options={{ title: 'Home' }} />
+                <Tabs.Screen name="TransactionsTab" component={TransactionsStackScreens} options={{ title: 'Transactions' }} />
+                <Tabs.Screen name="SettingsTab" component={SettingsStackScreens} options={{ title: 'Settings' }} />
+              </Tabs.Navigator>
+            </NavigationContainer>
+            <AddFab />
+          </View>
+        </AddSheetHost>
+      </ToastHost>
+    </TabBarHeightProvider>
   );
 }
 

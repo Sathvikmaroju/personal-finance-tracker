@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { RowGroup } from '../../components/RowGroup';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList, TransactionListFilter } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useFilterState, type FilterState } from '../../viewmodels/filterModel';
@@ -39,7 +40,6 @@ const NO_CATEGORIES: ReadonlyMap<string, Category> = new Map();
 /** Brief S-01 and doc 18 §4: a skeleton shows only when the load takes longer than this. */
 const SKELETON_DELAY_MS = 300;
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last row. */
-const BOTTOM_CLEARANCE = 66 + 56 + 16;
 /** Doc 21: a first screen of rows, then small batches, so scrolling stays at 60 fps (BD-27). */
 const INITIAL_RENDER = 12;
 const RENDER_BATCH = 10;
@@ -79,6 +79,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
   const { transactionQuery, accounts, categories, preferences, clock } = useServices();
   const { open: openAddSheet } = useAddSheet();
   const { colors, space } = useTheme();
+  const bottomClearance = useBottomClearance();
   const controls = useFilterState(route?.params?.filter ?? THIS_MONTH);
   const { filter, clearAll } = controls;
   const [status, setStatus] = useState<Status>('loading');
@@ -284,7 +285,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
     <FlatList
       testID="transaction-list"
       style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ paddingBottom: BOTTOM_CLEARANCE + space[16] }}
+      contentContainerStyle={{ paddingBottom: bottomClearance + space[16] }}
       data={items}
       renderItem={renderItem}
       keyExtractor={keyOf}

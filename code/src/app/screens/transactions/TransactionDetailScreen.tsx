@@ -11,6 +11,7 @@ import { PressOverlay } from '../../components/PressOverlay';
 import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
 import type { HomeStackParamList } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useAddSheet } from '../add/AddSheetHost';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -33,7 +34,6 @@ type Props = {
 };
 
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last action. */
-const BOTTOM_CLEARANCE = 66 + 56 + 16;
 
 type Loaded = { detail: TransactionDetail; lookups: DetailLookups; model: TransactionDetailModel };
 type State = { status: 'loading' } | { status: 'error' } | { status: 'missing' } | ({ status: 'ready' } & Loaded);
@@ -44,6 +44,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const toast = useToast();
   const addSheet = useAddSheet();
   const { colors, type, space, radius } = useTheme();
+  const bottomClearance = useBottomClearance();
   const [state, setState] = useState<State>({ status: 'loading' });
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>();
@@ -108,7 +109,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
     );
   }
 
-  const page = { flexGrow: 1, backgroundColor: colors.bg, paddingTop: space[20], paddingHorizontal: space[16], paddingBottom: BOTTOM_CLEARANCE + space[16], gap: space[20] };
+  const page = { flexGrow: 1, backgroundColor: colors.bg, paddingTop: space[20], paddingHorizontal: space[16], paddingBottom: bottomClearance + space[16], gap: space[20] };
 
   if (state.status === 'missing') {
     return (

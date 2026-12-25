@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -34,6 +34,11 @@ const SWIPE_CLOSE_VY = 0.6;
 /** Brief §2.4: sheets sit in a centred column on a tablet. Prototype 567: at most 94 % of the height. */
 const MAX_WIDTH = 560;
 const MAX_HEIGHT_RATIO = 0.94;
+/** FX-16 scroll cue: a fade 24 dp tall built from 6 stacked bands with rising opacity (brief §2.4, ND-9). No gradient package. */
+const CUE_BANDS = 6;
+const CUE_BAND_HEIGHT = 4;
+/** The body counts as scrolled to its end within this many dp (fractional layout sizes). */
+const SCROLL_END_SLACK = 2;
 
 type Props = {
   visible: boolean;
@@ -71,6 +76,9 @@ export function BottomSheet({ visible, title, onRequestClose, children, footer, 
   const titleRef = useRef<HostInstance>(null);
   const closeRef = useRef(onRequestClose);
   closeRef.current = onRequestClose;
+  // FX-16: the body's visible height, its content height and its scroll offset tell whether content lies below the fold.
+  const [scroll, setScroll] = useState({ viewport: 0, content: 0, offset: 0 });
+  const moreBelow = scroll.viewport > 0 && scroll.content - scroll.viewport - scroll.offset > SCROLL_END_SLACK;
 
   useEffect(() => {
     if (!visible) return;
@@ -231,17 +239,40 @@ export function BottomSheet({ visible, title, onRequestClose, children, footer, 
               </Pressable>
             </View>
           ) : null}
-          <ScrollView
-            style={styles.body}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{
-              padding: space[16],
-              paddingBottom: footer === undefined ? space[16] + insets.bottom : space[16],
-              gap: space[16],
-            }}
-          >
-            {children}
-          </ScrollView>
+          <View style={styles.bodyWrap}>
+            <ScrollView
+              testID="sheet-body"
+              style={styles.body}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onLayout={(e) => setScroll((s) => ({ ...s, viewport: e.nativeEvent.layout.height }))}
+              onContentSizeChange={(_, h) => setScroll((s) => ({ ...s, content: h }))}
+              onScroll={(e) => setScroll((s) => ({ ...s, offset: e.nativeEvent.contentOffset.y }))}
+              contentContainerStyle={{
+                padding: space[16],
+                paddingBottom: footer === undefined ? space[16] + insets.bottom : space[16],
+                gap: space[16],
+              }}
+            >
+              {children}
+            </ScrollView>
+            {moreBelow ? (
+              <View
+                testID="sheet-scroll-cue"
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={styles.cue}
+              >
+                {Array.from({ length: CUE_BANDS }, (_, i) => (
+                  <View
+                    key={i}
+                    style={{ height: CUE_BAND_HEIGHT, backgroundColor: colors.surface, opacity: (i + 1) / CUE_BANDS }}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
           {footer !== undefined ? (
             <View style={{ paddingHorizontal: space[16], paddingBottom: space[12] + insets.bottom }}>{footer}</View>
           ) : null}
@@ -265,5 +296,7 @@ const styles = StyleSheet.create({
   },
   titleRow: { flexDirection: 'row', alignItems: 'center' },
   close: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  body: { flexGrow: 0, flexShrink: 1 },
+  bodyWrap: { flexGrow: 0, flexShrink: 1 },
+  body: { flexGrow: 0 },
+  cue: { position: 'absolute', left: 0, right: 0, bottom: 0 },
 });

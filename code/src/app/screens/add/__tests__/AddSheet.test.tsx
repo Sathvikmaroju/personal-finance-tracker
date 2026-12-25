@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, PixelRatio, StyleSheet } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import { validationError } from '../../../../domain/errors';
@@ -230,6 +230,26 @@ describe('add sheet (S-02, T-71)', () => {
     await fireEvent.changeText(screen.getByLabelText('Payee'), 'Sharma Store');
     await fireEvent.press(closeButton());
     expect(await screen.findByRole('header', { name: 'Discard this entry?' })).toBeOnTheScreen();
+  });
+
+  it('lays the When row out in one line at normal text size', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1); // the Jest mock of RN reports 2
+    await renderApp(await realServices());
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: /^More: payee, note/ }));
+    expect(StyleSheet.flatten(screen.getByTestId('when-row').props.style).flexDirection).toBe('row');
+  });
+
+  it('stacks the When row and shows the whole date at 200 % text (doc 19 §2)', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    await renderApp(await realServices());
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: /^More: payee, note/ }));
+    expect(StyleSheet.flatten(screen.getByTestId('when-row').props.style).flexDirection).toBe('column');
+    const date = screen.getByText('Today');
+    expect(date.props.numberOfLines).toBeUndefined();
+    expect(screen.getByRole('button', { name: /^Date, Today/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Time, / })).toBeOnTheScreen();
   });
 
   it('opens with no service call: every read came from the pre-warm cache', async () => {

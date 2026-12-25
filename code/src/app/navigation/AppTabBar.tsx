@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../components/Icon';
 import { radiusFull } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
+import { useReportTabBarHeight } from './TabBarHeight';
 
 /** Prototype 3029-3033: the glyph each tab draws. */
 const TAB_GLYPH: Record<string, string> = {
@@ -26,11 +27,15 @@ const RESET_WINDOW_MS = 1500;
 export function AppTabBar({ state, descriptors, navigation, insets }: BottomTabBarProps) {
   const { colors, type, space } = useTheme();
   const lastRetap = useRef<Record<string, number>>({});
+  const reportHeight = useReportTabBarHeight();
 
   return (
     <View
       accessibilityRole="tablist"
       accessibilityLabel="Sections"
+      // FX-25: at 200 % text the labels wrap and the bar grows; the add button, toast and screens follow the measure.
+      // The bottom inset is not part of it: each reader adds the inset itself.
+      onLayout={(event) => reportHeight(event.nativeEvent.layout.height - insets.bottom)}
       style={[
         styles.bar,
         {

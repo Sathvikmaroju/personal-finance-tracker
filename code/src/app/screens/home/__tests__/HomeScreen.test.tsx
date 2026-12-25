@@ -1,5 +1,7 @@
 /// <reference types="node" />
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import { storageError } from '../../../../domain/errors';
@@ -10,6 +12,7 @@ import { buildD02 } from '../../../../testfixtures/d02';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset } from '../../../../testfixtures/load';
 import { formatMoneyRow } from '../../../format/money';
+import { TabBarHeightProvider, useReportTabBarHeight } from '../../../navigation/TabBarHeight';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { HomeScreen } from '../HomeScreen';
@@ -65,7 +68,33 @@ async function spend(s: AppServices, accountId: string, rupees: number) {
   unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date: '2026-08-16', accountId, categoryId: category.id }));
 }
 
+function ReportHeight({ height }: { height: number }) {
+  const report = useReportTabBarHeight();
+  useEffect(() => report(height), [report, height]);
+  return null;
+}
+
 beforeEach(() => mockOpen.mockClear());
+
+describe('HomeScreen bottom clearance (brief §2.3, FX-25)', () => {
+  it('pads the content by the measured tab bar height, so the last row clears the bar and the add button', async () => {
+    const services = await emptyServices();
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={services}>
+          <TabBarHeightProvider>
+            <ReportHeight height={120} />
+            <HomeScreen navigation={nav() as never} />
+          </TabBarHeightProvider>
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    await screen.findByText('Add an account to see your money.');
+    const scroll = screen.getByTestId('home-scroll');
+    const content = scroll.props.contentContainerStyle;
+    expect((StyleSheet.flatten(content) as { paddingBottom: number }).paddingBottom).toBe(120 + 56 + 16 + 16);
+  });
+});
 
 describe('HomeScreen (S-01, BD-38)', () => {
   it('shows the D-02 figures from the service and leaves out Left to spend and Spent this month', async () => {

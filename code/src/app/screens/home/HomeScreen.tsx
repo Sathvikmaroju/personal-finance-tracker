@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { EmptyState } from '../../components/EmptyState';
 import { PressOverlay } from '../../components/PressOverlay';
 import type { HomeStackParamList } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import {
@@ -23,7 +24,6 @@ type Props = {
 /** Brief S-01 and doc 18 section 4: a skeleton shows only when the load takes longer than this. */
 const SKELETON_DELAY_MS = 300;
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief 2.3): the FAB never covers the last block. */
-const BOTTOM_CLEARANCE = 66 + 56 + 16;
 
 /**
  * S-01 Home: the date line, Money available, and the Owed line (two buttons that open Accounts), then the first-use
@@ -34,6 +34,7 @@ const BOTTOM_CLEARANCE = 66 + 56 + 16;
 export function HomeScreen({ navigation }: Props) {
   const { accounts, transactionQuery, preferences, clock } = useServices();
   const { colors, type, space, radius } = useTheme();
+  const bottomClearance = useBottomClearance();
   const addSheet = useAddSheet();
   const [model, setModel] = useState<HomeModel | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -108,8 +109,9 @@ export function HomeScreen({ navigation }: Props) {
 
   return (
     <ScrollView
+      testID="home-scroll"
       style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ padding: space[16], paddingBottom: BOTTOM_CLEARANCE + space[16], gap: space[24] }}
+      contentContainerStyle={{ padding: space[16], paddingBottom: bottomClearance + space[16], gap: space[24] }}
     >
       {model.state === 'noAccounts' ? (
         <EmptyState

@@ -3,6 +3,7 @@ import { createNavigationContainerRef } from '@react-navigation/native';
 import type { AppServices } from '../../../application/createServices';
 import { ServicesProvider } from '../../ServicesContext';
 import { ThemeProvider } from '../../theme/ThemeProvider';
+import { StyleSheet } from 'react-native';
 import { RootNavigator } from '../RootNavigator';
 import type { RootTabParamList } from '../routes';
 
@@ -103,6 +104,15 @@ describe('RootNavigator', () => {
     expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Settings']);
     expect(screen.queryByRole('tab', { name: 'Reports' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull();
+  });
+
+  it('moves the add button up with the measured tab bar height (brief §2.3, FX-25)', async () => {
+    await renderApp();
+    const fabBottom = () => (StyleSheet.flatten(screen.getByRole('button', { name: 'Add a transaction' }).props.style) as { bottom: number }).bottom;
+    expect(fabBottom()).toBe(66 + 8);
+    // At 200 % text the tab labels wrap and the bar grows to 120 dp.
+    await fireEvent(screen.getByLabelText('Sections'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 120 } } });
+    expect(fabBottom()).toBe(120 + 8);
   });
 
   it('starts on Home with the Home screen (Task 39) and no header', async () => {

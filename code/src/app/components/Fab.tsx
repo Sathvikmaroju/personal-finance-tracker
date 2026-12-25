@@ -1,19 +1,20 @@
 import type { Ref } from 'react';
 import { Pressable, StyleSheet, type HostInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarHeight } from '../navigation/TabBarHeight';
 import { useTheme } from '../theme/ThemeProvider';
 import { radiusFull } from '../theme/tokens';
 import { Icon } from './Icon';
 import { PressOverlay } from './PressOverlay';
 import { useOverlay } from './ToastHost';
 
-/** The tab bar is at least 52 dp high with 6 + 8 dp of padding (`AppTabBar`); the button floats 8 dp above it (prototype 560). */
-const ABOVE_TAB_BAR = 66 + 8;
+/** The button floats 8 dp above the measured tab bar (prototype 560). */
+const GAP_ABOVE_TAB_BAR = 8;
 const SIZE = 56;
 
 type Props = {
   onPress: () => void;
-  /** Distance from the bottom edge, above the safe-area inset. Defaults to just above the tab bar. */
+  /** Distance from the bottom edge, above the safe-area inset. Defaults to just above the measured tab bar. */
   bottomOffset?: number;
   /** The node focus returns to when a sheet closes (the sheet takes it as `returnFocusTo`). */
   ref?: Ref<HostInstance>;
@@ -23,8 +24,9 @@ type Props = {
  * C-02: the floating add button. A 56 dp `acc600` circle, 16 dp from the right. It hides while any sheet is open
  * (it stays mounted, so its ref stays valid for the focus return) and says "Add a transaction".
  */
-export function Fab({ onPress, bottomOffset = ABOVE_TAB_BAR, ref }: Props) {
+export function Fab({ onPress, bottomOffset, ref }: Props) {
   const { colors, space } = useTheme();
+  const tabBarHeight = useTabBarHeight();
   const insets = useSafeAreaInsets();
   const { sheetOpen } = useOverlay();
 
@@ -41,7 +43,7 @@ export function Fab({ onPress, bottomOffset = ABOVE_TAB_BAR, ref }: Props) {
         {
           display: sheetOpen ? 'none' : 'flex',
           right: space[16],
-          bottom: bottomOffset + insets.bottom,
+          bottom: (bottomOffset ?? tabBarHeight + GAP_ABOVE_TAB_BAR) + insets.bottom,
           backgroundColor: colors.acc600,
         },
       ]}

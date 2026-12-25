@@ -10,14 +10,16 @@ import {
 } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { storageError } from '../../domain/errors';
+import { useTabBarHeight } from '../navigation/TabBarHeight';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { PressOverlay } from './PressOverlay';
 
 /** A plain notice hides after this long (prototype 1989). An Undo toast has no timer (D-02, C-21). */
 const PLAIN_TOAST_MS = 5000;
-/** Prototype 970: the toast floats 88 dp above the bottom edge, over the tab bar. */
-const TOAST_BOTTOM = 88;
+/** Prototype 970: the toast floats 22 dp above the tab bar's top edge (88 dp when the bar is at rest). */
+const GAP_ABOVE_TAB_BAR = 22;
 
 export type ToastOptions = {
   undoable?: boolean;
@@ -63,7 +65,7 @@ export function useOverlay(): Overlay {
 
 type Props = {
   children: ReactNode;
-  /** Distance of the toast from the bottom edge, above the safe-area inset. Defaults to the prototype's 88. */
+  /** Distance of the toast from the bottom edge, above the safe-area inset. Defaults to just above the measured tab bar (88 at rest). */
   bottomOffset?: number;
 };
 
@@ -72,11 +74,12 @@ type Props = {
  * open-sheet count the `Fab` reads.
  *
  * Undo toast: no timer; it stays until the next tap outside it, a replacement, or a sheet opening (D-02, FX-03).
- * Pressing Undo calls `undo.apply()` once; a refused undo (`stale_write`) shows its message as a plain toast.
+ * Pressing Undo calls `undo.apply()` once; a refused undo (`stale_write`) or a rejected write shows its message as a plain toast.
  * Plain toast: hides after 5 s.
  */
-export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
+export function ToastHost({ children, bottomOffset }: Props) {
   const { undo } = useServices();
+  const tabBarHeight = useTabBarHeight();
   const { colors, type, space, radius } = useTheme();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Toast | null>(null);
@@ -140,6 +143,9 @@ export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
       const result = await undo.apply();
       if (result.ok) onUndone?.();
       else show(result.error.message);
+    } catch {
+      // The write layer rejected (not a refused result). Show the plain message, never the raw error.
+      show(storageError('write_failed').message);
     } finally {
       undoing.current = false;
     }
@@ -167,12 +173,13 @@ export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
           </View>
           {toast !== null ? (
             <View
+              testID="toast"
               style={[
                 styles.toast,
                 {
                   left: space[16],
                   right: space[16],
-                  bottom: bottomOffset + insets.bottom,
+                  bottom: (bottomOffset ?? tabBarHeight + GAP_ABOVE_TAB_BAR) + insets.bottom,
                   backgroundColor: colors.n900,
                   borderRadius: radius.sm,
                   paddingLeft: space[16],

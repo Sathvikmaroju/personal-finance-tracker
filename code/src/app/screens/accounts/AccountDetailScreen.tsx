@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { ARCHIVED_BANNER, buildAccountDetailModel, type AccountDetailModel } from '../../viewmodels/accountDetailModel';
@@ -17,7 +18,6 @@ type Props = {
 };
 
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last button. */
-const BOTTOM_CLEARANCE = 66 + 56 + 16;
 
 /**
  * S-12: the balance, the last 12 entries (no running balance, G-61), "See all in Transactions", and "Archive or
@@ -29,6 +29,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
   const { accountId } = route.params;
   const { accounts, transactionQuery, categories, preferences, clock } = useServices();
   const { colors, type, space, radius } = useTheme();
+  const bottomClearance = useBottomClearance();
   const [model, setModel] = useState<AccountDetailModel | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ paddingVertical: space[16], paddingBottom: BOTTOM_CLEARANCE + space[16], gap: space[24] }}
+      contentContainerStyle={{ paddingVertical: space[16], paddingBottom: bottomClearance + space[16], gap: space[24] }}
     >
       <View style={{ paddingHorizontal: space[16], gap: space[16] }}>
         {model.archived ? (

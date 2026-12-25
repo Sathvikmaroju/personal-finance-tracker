@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated, Pressable, Text, type HostInstance } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, type HostInstance } from 'react-native';
 import type { AppServices } from '../../../application/createServices';
-import { constraintViolation } from '../../../domain/errors';
+import { constraintViolation, storageError } from '../../../domain/errors';
 import { err, ok } from '../../../domain/result';
+import { TabBarHeightProvider, useReportTabBarHeight } from '../../navigation/TabBarHeight';
 import { ServicesProvider } from '../../ServicesContext';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { BottomSheet } from '../BottomSheet';
@@ -136,6 +137,21 @@ describe('ToastHost and useToast (C-21)', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     await advance(5_000);
     expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it('shows the write_failed message as a plain toast when undo.apply rejects, and does not throw', async () => {
+    undo.apply.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+    await render(<Kit />);
+    await show('Spent ₹340 on Food & Groceries', true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText(storageError('write_failed').message)).toBeOnTheScreen();
+    expect(screen.queryByText(/SQLITE_BUSY/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    // The guard is released: a later Undo still reaches undo.apply().
+    undo.apply.mockResolvedValue(ok(undefined));
+    await show('Again', true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(undo.apply).toHaveBeenCalledTimes(2);
   });
 
   it('hides an undoable toast on the next tap outside it and clears the undo slot (C-21)', async () => {
@@ -332,6 +348,50 @@ describe('BottomSheet (C-19)', () => {
   });
 });
 
+describe('BottomSheet scroll cue (FX-16, D-11a)', () => {
+  const body = () => screen.getByTestId('sheet-body');
+  const cue = () => screen.queryByTestId('sheet-scroll-cue', { includeHiddenElements: true });
+  const measure = async (viewport: number, content: number) => {
+    await fireEvent(body(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: viewport } } });
+    await fireEvent(body(), 'contentSizeChange', 320, content);
+  };
+  const scrollTo = (y: number) =>
+    fireEvent.scroll(body(), {
+      nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 320, height: 900 }, layoutMeasurement: { width: 320, height: 400 } },
+    });
+  const renderSheet = () =>
+    render(
+      <Kit>
+        <BottomSheet visible title="Record something" onRequestClose={() => {}} footer={<Text>Pinned</Text>}>
+          <Text>Sheet body</Text>
+        </BottomSheet>
+      </Kit>,
+    );
+
+  it('shows a cue when the content runs below the visible area, hidden from screen readers', async () => {
+    await renderSheet();
+    await measure(400, 900);
+    expect(cue()).toBeOnTheScreen();
+    expect(cue()!.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(cue()!.props.accessibilityElementsHidden).toBe(true);
+  });
+
+  it('removes the cue once the body is scrolled to its end', async () => {
+    await renderSheet();
+    await measure(400, 900);
+    await scrollTo(200);
+    expect(cue()).toBeOnTheScreen();
+    await scrollTo(500);
+    expect(cue()).toBeNull();
+  });
+
+  it('shows no cue when the content fits', async () => {
+    await renderSheet();
+    await measure(400, 380);
+    expect(cue()).toBeNull();
+  });
+});
+
 describe('Fab (C-02)', () => {
   it('is a button labelled "Add a transaction" that calls onPress', async () => {
     const onPress = jest.fn();
@@ -361,5 +421,45 @@ describe('Fab (C-02)', () => {
     expect(screen.queryByRole('button', { name: 'Add a transaction' })).toBeNull();
     await rerender(<Page open={false} />);
     expect(screen.getByRole('button', { name: 'Add a transaction' })).toBeOnTheScreen();
+  });
+});
+
+describe('Measured tab bar height (brief §2.3, FX-25)', () => {
+  function Reporter({ height }: { height: number }) {
+    const report = useReportTabBarHeight();
+    React.useEffect(() => report(height), [report, height]);
+    return null;
+  }
+  const bottomOf = (element: { props: { style?: unknown } }) =>
+    (StyleSheet.flatten(element.props.style as never) as { bottom: number }).bottom;
+
+  it('keeps the resting offsets before the bar is measured: add button 74, toast 88', async () => {
+    await render(
+      <TabBarHeightProvider>
+        <Kit>
+          <Fab onPress={() => {}} />
+        </Kit>
+      </TabBarHeightProvider>,
+    );
+    await show('Saved');
+    expect(bottomOf(screen.getByRole('button', { name: 'Add a transaction' }))).toBe(74);
+    expect(bottomOf(screen.getByTestId('toast'))).toBe(88);
+  });
+
+  it('moves the add button and the toast up when the tab bar reports a taller layout', async () => {
+    function Page({ height }: { height: number }) {
+      return (
+        <TabBarHeightProvider>
+          <Reporter height={height} />
+          <Kit>
+            <Fab onPress={() => {}} />
+          </Kit>
+        </TabBarHeightProvider>
+      );
+    }
+    await render(<Page height={120} />);
+    await show('Saved');
+    expect(bottomOf(screen.getByRole('button', { name: 'Add a transaction' }))).toBe(120 + 8);
+    expect(bottomOf(screen.getByTestId('toast'))).toBe(120 + 22);
   });
 });

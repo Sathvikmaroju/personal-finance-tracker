@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
+import { AccessibilityInfo, PixelRatio, Pressable, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
 import type { TransactionDetail } from '../../../application/transactionQueryService';
 import { SYSTEM_IDS, type AccountId, type CategoryId, type Transaction } from '../../../domain/entities';
 import { ERROR_MESSAGES } from '../../../domain/errors';
@@ -61,6 +61,8 @@ const CHIPS: readonly ChipOption<AddChip>[] = [
 const COMPACT_HEIGHT = 710;
 const QUICK_FULL = 7;
 const QUICK_COMPACT = 3;
+/** Doc 19 §2: above this font scale the When row stacks (label, date, time) so no part is clipped. */
+const STACK_FONT_SCALE = 1.3;
 
 /** Prototype 2955: the visible Save text and the spoken reason (FX-26). */
 const SAVE_REASON: Record<SaveBlock, { label: string; spoken: string }> = {
@@ -764,7 +766,7 @@ function FieldRow({ label, value, placeholder, wide, onPress, buttonRef }: Field
   ];
   const texts = (
     <>
-      <Text style={{ width: wide ? 76 : undefined, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+      <Text style={{ flexShrink: 0, minWidth: wide ? 76 : undefined, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
         {label}
       </Text>
       <Text
@@ -809,20 +811,25 @@ type WhenRowProps = {
  */
 function WhenRow({ date, time, dateRef, timeRef, onDate, onTime }: WhenRowProps) {
   const { colors, type, space, radius } = useTheme();
+  useWindowDimensions(); // a font-scale change re-renders the row (the scale is part of the window dimensions)
+  const stacked = PixelRatio.getFontScale() > STACK_FONT_SCALE;
   const button = (ref: RefObject<HostInstance | null>, label: string, glyph: 'calendar' | 'clock', text: string, onPress: () => void, grow: boolean) => (
     <Pressable
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={[styles.whenButton, grow ? { flex: 1 } : { paddingLeft: space[4] }, { gap: space[8], borderRadius: radius.sm }]}
+      style={[
+        styles.whenButton,
+        stacked ? { alignSelf: 'stretch' } : grow ? { flex: 1 } : { paddingLeft: space[4] },
+        { gap: space[8], borderRadius: radius.sm },
+      ]}
     >
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.sm} />
           <Icon name={glyph} size={17} color={colors.n600} />
           <Text
-            numberOfLines={1}
             style={{ flexShrink: 1, color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontVariant: ['tabular-nums'] }}
           >
             {text}
@@ -833,14 +840,16 @@ function WhenRow({ date, time, dateRef, timeRef, onDate, onTime }: WhenRowProps)
   );
   return (
     <View
+      testID="when-row"
       style={[
         styles.when,
-        { borderColor: colors.border, backgroundColor: colors.bg, borderRadius: radius.md, paddingHorizontal: space[16], gap: space[12] },
+        stacked ? { flexDirection: 'column', alignItems: 'stretch', paddingVertical: space[8], gap: space[4] } : { gap: space[12] },
+        { borderColor: colors.border, backgroundColor: colors.bg, borderRadius: radius.md, paddingHorizontal: space[16] },
       ]}
     >
-      <Text style={{ width: 52, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>When</Text>
+      <Text style={{ flexShrink: 0, minWidth: stacked ? undefined : 52, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>When</Text>
       {button(dateRef, `Date, ${date}. Change`, 'calendar', date, onDate, true)}
-      <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
+      {stacked ? null : <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />}
       {button(timeRef, `Time, ${time}. Change`, 'clock', time, onTime, false)}
     </View>
   );

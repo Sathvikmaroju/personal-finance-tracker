@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import type { HomeStackParamList } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildAccountsModel, type AccountsModel, type AccountsSection } from '../../viewmodels/accountsModel';
@@ -22,7 +23,6 @@ const SKELETON_DELAY_MS = 300;
 const HEADER_SWITCH_WIDTH = 176;
 
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last row. */
-const BOTTOM_CLEARANCE = 66 + 56 + 16;
 
 interface Loaded {
   model: AccountsModel;
@@ -38,6 +38,7 @@ interface Loaded {
 export function AccountsScreen({ navigation }: Props) {
   const { accounts, preferences } = useServices();
   const { colors, type, space } = useTheme();
+  const bottomClearance = useBottomClearance();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -155,7 +156,7 @@ export function AccountsScreen({ navigation }: Props) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={{ padding: space[16], paddingBottom: BOTTOM_CLEARANCE + space[16], gap: space[24] }}
+      contentContainerStyle={{ padding: space[16], paddingBottom: bottomClearance + space[16], gap: space[24] }}
     >
       {notice !== null ? (
         <Text
