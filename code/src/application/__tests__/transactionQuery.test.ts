@@ -145,6 +145,16 @@ describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
     expect(page.rows.every((r) => r.payeeId === landlord.id)).toBe(true);
   });
 
+  test('a page names the payee of each row that has one, keyed by transaction id (phase-2 Task 30)', async () => {
+    const page = await q().list({ period: 'all' });
+    expect(page.rows.some((r) => r.payeeId !== null)).toBe(true);
+    expect(page.rows.some((r) => page.payeeNames[r.id] === 'Landlord')).toBe(true);
+    for (const r of page.rows) expect(r.id in page.payeeNames).toBe(r.payeeId !== null);
+    const searched = await q().list({ period: 'all', query: 'Landlord' });
+    expect(searched.rows.length).toBeGreaterThan(0);
+    for (const r of searched.rows) expect(searched.payeeNames[r.id]).toBe('Landlord');
+  });
+
   test('filters combine with AND', async () => {
     const rent = (await s.categories.list()).find((c) => c.name === 'Home & Rent')!;
     const bankName = Object.keys(loaded.accountIds).find((k) => spec.accounts.find((a) => a.name === k)!.subtype === 'bank')!;
@@ -378,6 +388,17 @@ describe('TransactionQueryService on a small database', () => {
     expect(shown.rows).toHaveLength(3);
     const detail = await s.transactionQuery.list({ period: 'this', accountId: old });
     expect(detail.rows).toHaveLength(3);
+  });
+
+  test('dataVersion is stable while nothing is written and rises with every committed write (Task 30: reload only on change)', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const before = await s.transactionQuery.dataVersion();
+    expect(await s.transactionQuery.dataVersion()).toBe(before);
+    await s.transactionQuery.list({ period: 'this' });
+    await s.transactionQuery.summary({ period: 'this' });
+    expect(await s.transactionQuery.dataVersion()).toBe(before);
+    await spend(bank, 10);
+    expect(await s.transactionQuery.dataVersion()).toBeGreaterThan(before);
   });
 
   test('G-61: recentForAccount skips the start row and caps at 12, newest first', async () => {

@@ -11,6 +11,7 @@
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
+import { metaRepository } from '../data/repositories/metaRepository';
 import { preferencesRepository } from '../data/repositories/preferencesRepository';
 import {
   cursorOf,
@@ -20,7 +21,16 @@ import {
   type TransactionPageFilter,
 } from '../data/repositories/transactionRepository';
 import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
-import type { Account, AccountId, Category, CategoryId, CategoryKind, Preferences, Transaction } from '../domain/entities';
+import type {
+  Account,
+  AccountId,
+  Category,
+  CategoryId,
+  CategoryKind,
+  Preferences,
+  Transaction,
+  TransactionId,
+} from '../domain/entities';
 import {
   addDays,
   groupByDay,
@@ -64,6 +74,8 @@ export interface TransactionPage {
   nextCursor: TransactionCursor | null;
   /** `rows` by day, with each day's spent. */
   days: DayGroup[];
+  /** The payee's name of each row that has one, by transaction id: the row title needs it and a page holds no payee table. */
+  payeeNames: Record<TransactionId, string>;
 }
 
 export type AddChip = 'Spent' | 'Received' | 'Moved';
@@ -73,6 +85,11 @@ export interface TransactionQueryService {
   list(filter: TransactionFilter, cursor?: TransactionCursor): Promise<TransactionPage>;
   /** The totals of the whole filtered set (search applied). It scans the set: ask once per filter and keep the answer. */
   summary(filter: TransactionFilter): Promise<ListSummary>;
+  /**
+   * The count of committed writes so far (`canonical_version`, bumped by every write). A screen that holds a loaded list
+   * compares it on return and reloads only when it has changed. One small read.
+   */
+  dataVersion(): Promise<number>;
   /** G-61: the newest `limit` rows that name the account, `start` rows excluded. */
   recentForAccount(accountId: AccountId, limit: number): Promise<Transaction[]>;
   /** The add sheet's quick grid for a kind (BD-47): 7 categories at most. */
@@ -130,12 +147,17 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
    * The rows after `after` that pass `matches` (every row when null), in display order, read in chunks by keyset
    * cursor. Stops once `need` rows are found; without `need` it reads to the end.
    */
-  async function scan(sql: TransactionPageFilter, matches: EntryTest | null, after?: TransactionCursor, need = Infinity): Promise<Transaction[]> {
-    const found: Transaction[] = [];
+  async function scan(
+    sql: TransactionPageFilter,
+    matches: EntryTest | null,
+    after?: TransactionCursor,
+    need = Infinity,
+  ): Promise<TransactionListEntry[]> {
+    const found: TransactionListEntry[] = [];
     let at = after;
     for (;;) {
       const chunk = await repo.queryPage(sql, SCAN_CHUNK, at);
-      for (const e of chunk) if (matches === null || matches(e)) found.push(e.transaction);
+      for (const e of chunk) if (matches === null || matches(e)) found.push(e);
       if (found.length >= need || chunk.length < SCAN_CHUNK) return found;
       at = cursorOf(chunk[chunk.length - 1].transaction);
     }
@@ -145,21 +167,23 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
     async list(filter, cursor) {
       const { sql, matches } = await resolve(filter);
       // One row past the page tells whether another page follows.
-      const fetched =
-        matches === null
-          ? (await repo.queryPage(sql, PAGE_SIZE + 1, cursor)).map((e) => e.transaction)
-          : await scan(sql, matches, cursor, PAGE_SIZE + 1);
-      const rows = fetched.slice(0, PAGE_SIZE);
+      const fetched = matches === null ? await repo.queryPage(sql, PAGE_SIZE + 1, cursor) : await scan(sql, matches, cursor, PAGE_SIZE + 1);
+      const entries = fetched.slice(0, PAGE_SIZE);
+      const rows = entries.map((e) => e.transaction);
+      const payeeNames: Record<TransactionId, string> = {};
+      for (const e of entries) if (e.payeeName !== null) payeeNames[e.transaction.id] = e.payeeName;
       // `groupByDay` orders a day by time then id; the rows keep the display order (created_at before id), so each day
       // takes its rows from the page as they stand.
       const days = groupByDay(rows).map((d) => ({ ...d, rows: rows.filter((r) => r.date === d.date) }));
-      return { rows, nextCursor: fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null, days };
+      return { rows, nextCursor: fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null, days, payeeNames };
     },
 
     async summary(filter) {
       const { sql, accounts, matches } = await resolve(filter);
-      return summarize(await scan(sql, matches), accounts);
+      return summarize((await scan(sql, matches)).map((e) => e.transaction), accounts);
     },
+
+    dataVersion: () => metaRepository(db).canonicalVersion(),
 
     async recentForAccount(accountId, limit) {
       return (await repo.queryPage({ accountId }, limit)).map((e) => e.transaction);
