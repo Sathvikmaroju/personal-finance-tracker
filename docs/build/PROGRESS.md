@@ -129,6 +129,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
 - Q (P2-T32): approve new copy "+ Add an account" (account picker, Moved with fewer than two accounts) and the quick-sheet button "Add {name}" when it was not opened by Save (the prototype only has "Add {name} and save the entry").
 - Q (P2-T33): approve new filter copy: "Filter by account", "Every account" (account filter is in G-65/doc 17 §2 but has no prototype sheet), "Clear search" (screen-reader label), singular "1 payment", and the "Spending" / "Money in" headings in the Every-category filter picker (prototype groups: Everyday, Home & Bills, Health & Family, Other, Income — BD-47 flattens spending; option: use the prototype's "Income" for the second heading).
+- Q (P2-T35): approve the screen-reader count "N suggestions" / "1 suggestion" for typed payee suggestions (brief ND-3; the prototype has no typed suggestions, only the 6 recent chips).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
