@@ -127,6 +127,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- P2-T33: the filter variant of the category picker ("Every category", spending list then money-in list, S-10) — T29 built the single-kind add-sheet picker only.
 - P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
 - P2-T38/T35: the add sheet "More" label says "date, time" (brief) before those fields exist.
 - P2-T44 exit check: no screen throws a service failure (there is no error boundary after startup); every screen renders an inline error state with Retry (found in the P2-T27 review). Consider one app-level error boundary as a last resort.
