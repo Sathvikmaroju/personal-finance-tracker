@@ -38,6 +38,11 @@ jest.mock('../../screens/settings/AccountSetupScreen', () => {
   return { AccountSetupScreen: () => <MockText>Account set-up screen</MockText> };
 });
 
+jest.mock('../../screens/transactions/TransactionsScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { TransactionsScreen: () => <MockText>Transactions list screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -161,6 +166,15 @@ describe('RootNavigator', () => {
     expect(await screen.findByText('Account set-up screen')).toBeOnTheScreen();
     await act(async () => ref.navigate('SettingsTab', { screen: 'AccountEditor', params: {}, initial: false }));
     expect(await screen.findByText('Account editor screen')).toBeOnTheScreen();
+  });
+
+  it('shows the Transactions list as the Transactions tab root and as the Home drill-down (Task 30)', async () => {
+    await renderApp();
+    await fireEvent.press(tab('Transactions'));
+    expect(await screen.findByText('Transactions list screen')).toBeOnTheScreen();
+    await fireEvent.press(tab('Home'));
+    await act(async () => ref.navigate('HomeTab', { screen: 'TransactionList', params: { filter: { period: 'this' } } }));
+    expect(await screen.findByText('Transactions list screen')).toBeOnTheScreen();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {
