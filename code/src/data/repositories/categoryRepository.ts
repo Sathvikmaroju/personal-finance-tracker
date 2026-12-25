@@ -1,3 +1,4 @@
+import type { RowSnapshot } from '../../domain/changeSet';
 import type { Category, CategoryId, CategoryKind } from '../../domain/entities';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
@@ -31,18 +32,73 @@ export function mapCategoryRow(r: CategoryRow): Category {
   };
 }
 
+export function toCategoryRow(c: Category): CategoryRow {
+  return {
+    id: c.id,
+    name: c.name,
+    icon: c.icon,
+    kind: c.kind,
+    essential_default: c.essentialDefault ? 1 : 0,
+    repeating_default: c.repeatingDefault ? 1 : 0,
+    is_system: c.isSystem ? 1 : 0,
+    sort_order: c.sortOrder,
+    created_at: c.createdAt,
+    updated_at: c.updatedAt,
+  };
+}
+
+/** The `categories` row as a column-keyed snapshot (phase-2 Task 7): what a write declares in `otherRows`. */
+export function categorySnapshot(c: Category): RowSnapshot {
+  return { ...toCategoryRow(c) };
+}
+
 const COLUMNS =
   'id, name, icon, kind, essential_default, repeating_default, is_system, sort_order, created_at, updated_at';
+
+/** What `usage` counts: every table with a RESTRICT foreign key to `categories` (doc 03). */
+export interface CategoryUsage {
+  transactions: number;
+  commitments: number;
+  spendingLimits: number;
+}
 
 export interface CategoryRepository {
   insert(c: Category): Promise<void>;
   getById(id: CategoryId): Promise<Category | null>;
   /** By `sort_order`, then id. System rows are hidden unless `includeSystem` is true. */
   list(f?: { kind?: CategoryKind; includeSystem?: boolean }): Promise<Category[]>;
+  /** `list`, each row with the number of transactions that use it (S-20 "N transactions"). */
+  listWithUsage(f?: { kind?: CategoryKind; includeSystem?: boolean }): Promise<(Category & { usageCount: number })[]>;
+  /** Every category, system rows included, by `sort_order`. */
+  listAll(): Promise<Category[]>;
+  /** One past the highest `sort_order` of any category. */
+  nextSortOrder(): Promise<number>;
+  /** Writes every column except the id of the row with `c.id`. */
+  update(c: Category): Promise<void>;
+  deleteById(id: CategoryId): Promise<void>;
+  /** The rows that block a delete (their foreign keys are RESTRICT). */
+  usage(id: CategoryId): Promise<CategoryUsage>;
+  /** IDs of the payees whose `usual_category_id` is `id` (the foreign key sets them NULL on delete). */
+  payeeIdsUsing(id: CategoryId): Promise<string[]>;
+}
+
+/** Every column but `id`, then the id in the WHERE clause. */
+const COLUMN_NAMES = COLUMNS.split(', ') as (keyof CategoryRow)[];
+const UPDATE_SQL = `UPDATE categories SET ${COLUMN_NAMES.slice(1).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`;
+
+function listClause(f: { kind?: CategoryKind; includeSystem?: boolean }, alias = ''): { clause: string; params: SqlValue[] } {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  if (!f.includeSystem) where.push(`${alias}is_system = 0`);
+  if (f.kind !== undefined) {
+    where.push(`${alias}kind = ?`);
+    params.push(f.kind);
+  }
+  return { clause: where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '', params };
 }
 
 export function categoryRepository(ex: SqlExecutor): CategoryRepository {
-  return {
+  const repo: CategoryRepository = {
     async insert(c) {
       await ex.run(`INSERT INTO categories (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
         c.id,
@@ -62,16 +118,45 @@ export function categoryRepository(ex: SqlExecutor): CategoryRepository {
       return row === undefined ? null : mapCategoryRow(row);
     },
     async list(f = {}) {
-      const where: string[] = [];
-      const params: SqlValue[] = [];
-      if (!f.includeSystem) where.push('is_system = 0');
-      if (f.kind !== undefined) {
-        where.push('kind = ?');
-        params.push(f.kind);
-      }
-      const clause = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '';
+      const { clause, params } = listClause(f);
       const rows = await ex.all<CategoryRow>(`SELECT ${COLUMNS} FROM categories${clause} ORDER BY sort_order, id`, params);
       return rows.map(mapCategoryRow);
     },
+    async listWithUsage(f = {}) {
+      const { clause, params } = listClause(f, 'c.');
+      const cols = COLUMN_NAMES.map((c) => `c.${c}`).join(', ');
+      const rows = await ex.all<CategoryRow & { usage_count: number }>(
+        `SELECT ${cols}, (SELECT COUNT(*) FROM transactions t WHERE t.category_id = c.id) AS usage_count ` +
+          `FROM categories c${clause} ORDER BY c.sort_order, c.id`,
+        params,
+      );
+      return rows.map((r) => ({ ...mapCategoryRow(r), usageCount: r.usage_count }));
+    },
+    listAll: () => repo.list({ includeSystem: true }),
+    async nextSortOrder() {
+      const row = await ex.get<{ next: number }>('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM categories');
+      return row!.next;
+    },
+    async update(c) {
+      const row = toCategoryRow(c);
+      await ex.run(UPDATE_SQL, [...COLUMN_NAMES.slice(1).map((k) => row[k]), row.id]);
+    },
+    async deleteById(id) {
+      await ex.run('DELETE FROM categories WHERE id = ?', [id]);
+    },
+    async usage(id) {
+      const count = async (table: string): Promise<number> =>
+        (await ex.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE category_id = ?`, [id]))!.n;
+      return {
+        transactions: await count('transactions'),
+        commitments: await count('commitments'),
+        spendingLimits: await count('spending_limits'),
+      };
+    },
+    async payeeIdsUsing(id) {
+      const rows = await ex.all<{ id: string }>('SELECT id FROM payees WHERE usual_category_id = ? ORDER BY id', [id]);
+      return rows.map((r) => r.id);
+    },
   };
+  return repo;
 }

@@ -43,7 +43,8 @@ describe('HarnessScreen', () => {
 
   it('shows an error message and no read-back when a service call fails', async () => {
     const services = await realServices();
-    const failing: AppServices = { ...services, categories: { list: async () => [] } };
+    // Keep every other category method; only list() returns nothing, so the harness finds no category.
+    const failing: AppServices = { ...services, categories: { ...services.categories, list: async () => [] } };
     await render(<HarnessScreen services={failing} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Record a test expense' }));
     expect(await screen.findByRole('alert')).toBeOnTheScreen();

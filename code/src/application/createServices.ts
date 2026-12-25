@@ -53,7 +53,7 @@ export async function createServices(deps: {
     clock,
     transactions: createTransactionService({ db, clock, newId, writer, undo }),
     accounts: createAccountService({ db, clock, newId, writer }),
-    categories: createCategoryService(db),
+    categories: createCategoryService({ db, writer, clock, newId }),
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
     undo,
