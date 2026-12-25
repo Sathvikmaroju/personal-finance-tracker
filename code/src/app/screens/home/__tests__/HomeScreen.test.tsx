@@ -1,0 +1,170 @@
+/// <reference types="node" />
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { createServices, type AppServices } from '../../../../application/createServices';
+import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
+import { storageError } from '../../../../domain/errors';
+import { paise } from '../../../../domain/money';
+import type { Result } from '../../../../domain/result';
+import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
+import { buildD02 } from '../../../../testfixtures/d02';
+import { seededIdGenerator } from '../../../../testfixtures/ids';
+import { loadDataset } from '../../../../testfixtures/load';
+import { formatMoneyRow } from '../../../format/money';
+import { ServicesProvider } from '../../../ServicesContext';
+import { ThemeProvider } from '../../../theme/ThemeProvider';
+import { HomeScreen } from '../HomeScreen';
+
+jest.setTimeout(120000);
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+const mockOpen = jest.fn();
+jest.mock('../../add/AddSheetHost', () => ({ useAddSheet: () => ({ open: mockOpen, fabRef: { current: null } }) }));
+
+function unwrap<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`expected ok, got "${r.error.rule}"`);
+  return r.value;
+}
+
+async function emptyServices(): Promise<AppServices> {
+  return unwrap(
+    await createServices({ db: openNodeSqliteDatabase(':memory:'), clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('home') }),
+  );
+}
+
+function nav() {
+  const listeners: (() => void)[] = [];
+  return {
+    navigate: jest.fn(),
+    addListener: jest.fn((_e: string, cb: () => void) => {
+      listeners.push(cb);
+      return () => {};
+    }),
+    focus: () => listeners.forEach((cb) => cb()),
+  };
+}
+
+async function renderHome(services: AppServices, navigation = nav()) {
+  await render(
+    <ThemeProvider>
+      <ServicesProvider services={services}>
+        <HomeScreen navigation={navigation as never} />
+      </ServicesProvider>
+    </ThemeProvider>,
+  );
+  return navigation;
+}
+
+async function seedBankAndCard(s: AppServices) {
+  unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+  unwrap(await s.accounts.create({ name: 'Axis card', subtype: 'card', openingBalance: paise(1840000), dueDay: 20 }));
+}
+
+async function spend(s: AppServices, accountId: string, rupees: number) {
+  const category = (await s.categories.list({ kind: 'out' }))[0];
+  if (category === undefined) throw new Error('no expense category');
+  unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date: '2026-08-16', accountId, categoryId: category.id }));
+}
+
+beforeEach(() => mockOpen.mockClear());
+
+describe('HomeScreen (S-01, BD-38)', () => {
+  it('shows the D-02 figures from the service and leaves out Left to spend and Spent this month', async () => {
+    const { services, db } = await loadDataset(buildD02());
+    try {
+      const summary = await services.accounts.summary();
+      const available = formatMoneyRow(summary.available, 'none');
+      await renderHome(services);
+      expect(await screen.findByText(available)).toBeOnTheScreen();
+      expect(available).not.toMatch(/\.00$/);
+      expect(screen.getByRole('button', { name: `Money available, ${available}. Opens your accounts.` })).toBeOnTheScreen();
+      expect(screen.getByText('Money available')).toBeOnTheScreen();
+      expect(screen.getByText('16 Aug · Aug 2026')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: /^Separately, you owe |^You owe nothing\.$/ })).toBeOnTheScreen();
+      expect(screen.queryByText('Left to spend')).toBeNull();
+      expect(screen.queryByText('Spent this month')).toBeNull();
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('keeps hero and Owed visible when Hide all is on (D-05e)', async () => {
+    const s = await emptyServices();
+    await seedBankAndCard(s);
+    unwrap(await s.preferences.setHideAll(true));
+    await renderHome(s);
+    expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+    expect(screen.getByText('You owe ₹18,400')).toBeOnTheScreen();
+  });
+
+  it('hero and Owed are separate buttons and each opens Accounts', async () => {
+    const s = await emptyServices();
+    await seedBankAndCard(s);
+    const n = await renderHome(s);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Separately, you owe ₹18,400. Opens your accounts.' }));
+    expect(n.navigate).toHaveBeenLastCalledWith('Accounts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Money available, ₹42,500. Opens your accounts.' }));
+    expect(n.navigate).toHaveBeenCalledTimes(2);
+    expect(n.navigate).toHaveBeenLastCalledWith('Accounts');
+  });
+
+  it('says "You owe nothing" with no card balance', async () => {
+    const s = await emptyServices();
+    unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    await renderHome(s);
+    expect(await screen.findByRole('button', { name: 'You owe nothing.' })).toBeOnTheScreen();
+    expect(screen.getByText('You owe nothing')).toBeOnTheScreen();
+  });
+
+  it('first use (accounts, no entries): the prompt button opens the add sheet', async () => {
+    const s = await emptyServices();
+    unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    await renderHome(s);
+    expect(await screen.findByText('Add your first expense to see where your money goes.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Record something' }));
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('no accounts: "Add an account" opens the editor, with no figure and no first-use prompt', async () => {
+    const s = await emptyServices();
+    const n = await renderHome(s);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add an account' }));
+    expect(n.navigate).toHaveBeenCalledWith('AccountEditor');
+    expect(screen.queryByText(/₹/)).toBeNull();
+    expect(screen.queryByText('Add your first expense to see where your money goes.')).toBeNull();
+  });
+
+  it('drops the first-use prompt once an entry exists', async () => {
+    const s = await emptyServices();
+    const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    await spend(s, id, 100);
+    await renderHome(s);
+    expect(await screen.findByText('₹900')).toBeOnTheScreen();
+    expect(screen.queryByText('Add your first expense to see where your money goes.')).toBeNull();
+  });
+
+  it('shows an inline error with Retry, and Retry loads the figures', async () => {
+    const s = await emptyServices();
+    unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    const real = s.accounts.summary.bind(s.accounts);
+    const failing = jest.spyOn(s.accounts, 'summary').mockRejectedValueOnce(storageError('write_failed'));
+    await renderHome(s);
+    expect(await screen.findByText('Home could not be loaded.')).toBeOnTheScreen();
+    failing.mockImplementation(real);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+  });
+
+  it('reloads on focus only when data was written', async () => {
+    const s = await emptyServices();
+    const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    const spy = jest.spyOn(s.accounts, 'summary');
+    const n = await renderHome(s);
+    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+    const calls = spy.mock.calls.length;
+    await act(async () => n.focus());
+    expect(spy.mock.calls.length).toBe(calls); // quiet: nothing was written
+    await spend(s, id, 400);
+    await act(async () => n.focus());
+    expect(await screen.findByText('₹600')).toBeOnTheScreen();
+  });
+});
