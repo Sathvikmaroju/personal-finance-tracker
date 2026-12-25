@@ -50,7 +50,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
 - [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
 - [~] T18 UndoService (D-02, C-21)
-- [~] T19 Add-sheet view model
+- [x] T19 Add-sheet view model (f1206d4)
 - [~] T20 Add-sheet components: chip group, keypad, category grid
 - [ ] T21 CategoryService through the Writer: create, update, delete, usage
 - [ ] T22 Navigation shell with React Navigation (BD-29, BD-35)
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 991 passed (after T19; T18 staged, T20 in tree).
 - 2026-12-25: `npm run check` → exit 0, 904 passed; new SRC-CHARS scan rule (planted BOM file → scan exit 1, names SRC-CHARS U+FEFF).
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
