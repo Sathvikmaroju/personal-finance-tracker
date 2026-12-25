@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import type { IconKey } from '../../domain/icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { Icon } from './Icon';
@@ -23,8 +23,10 @@ type Props = {
   /** The chosen category id, or null. */
   value: string | null;
   onPick: (categoryId: string) => void;
-  /** The "All categories" tile (opens the full picker, S-04). */
-  onAll: () => void;
+  /** The "All categories" tile (opens the full picker, S-04). Without it the tile is not drawn: it would do nothing. */
+  onAll?: () => void;
+  /** The first tile's node, so a caller can move screen-reader focus into the grid (a blocked Save, prototype 2066). */
+  firstTileRef?: Ref<HostInstance>;
   /** Replaces the default SVG glyph renderer (tests use it to see which key is drawn). */
   renderIcon?: RenderIcon;
   /** The short-viewport tier (brief §2.4): tiles at least 52 dp high instead of 58. */
@@ -43,9 +45,18 @@ type Cell = { key: string; name: string; icon: GridIconKey; selected: boolean; o
  * A label wraps to two lines and is never cut (FX-38). Selection shows as fill, border and weight.
  * Each tile's label carries its position, for example "Food & Groceries, 1 of 8" (the All tile counts).
  */
-export function CategoryGrid({ categories, value, onPick, onAll, renderIcon = drawIcon, compact = false, label = 'Category' }: Props) {
+export function CategoryGrid({
+  categories,
+  value,
+  onPick,
+  onAll,
+  firstTileRef,
+  renderIcon = drawIcon,
+  compact = false,
+  label = 'Category',
+}: Props) {
   const { colors, type, radius, space } = useTheme();
-  const total = categories.length + 1;
+  const total = categories.length + (onAll === undefined ? 0 : 1);
 
   const cells: Cell[] = [
     ...categories.map((c) => ({
@@ -55,7 +66,7 @@ export function CategoryGrid({ categories, value, onPick, onAll, renderIcon = dr
       selected: c.id === value,
       onPress: () => onPick(c.id),
     })),
-    { key: 'all', name: 'All categories', icon: 'all' as const, selected: false, onPress: onAll },
+    ...(onAll === undefined ? [] : [{ key: 'all', name: 'All categories', icon: 'all' as const, selected: false, onPress: onAll }]),
   ];
 
   const rows: Cell[][] = [];
@@ -71,6 +82,7 @@ export function CategoryGrid({ categories, value, onPick, onAll, renderIcon = dr
             return (
               <Pressable
                 key={cell.key}
+                ref={r === 0 && c === 0 ? firstTileRef : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={`${cell.name}, ${position} of ${total}`}
                 accessibilityState={{ selected: cell.selected }}

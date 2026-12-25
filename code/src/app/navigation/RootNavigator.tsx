@@ -10,7 +10,10 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Fab } from '../components/Fab';
+import { ToastHost } from '../components/ToastHost';
 import { HarnessScreen } from '../harness/HarnessScreen';
+import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { AppTabBar } from './AppTabBar';
@@ -98,6 +101,12 @@ function SettingsStackScreens() {
   );
 }
 
+/** C-02: the add button, once above the tabs, on every tab and child screen (D-08). */
+function AddFab() {
+  const { open, fabRef } = useAddSheet();
+  return <Fab ref={fabRef} onPress={() => open()} />;
+}
+
 type Props = {
   /** Lets a caller (a test, and later the add-sheet host) drive navigation from outside the tree. */
   navigationRef?: NavigationContainerRefWithCurrent<RootTabParamList>;
@@ -128,17 +137,24 @@ export function RootNavigator({ navigationRef }: Props) {
   );
 
   return (
-    <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-      <Tabs.Navigator
-        initialRouteName="HomeTab"
-        tabBar={(props) => <AppTabBar {...props} />}
-        screenOptions={{ headerShown: false }}
-      >
-        <Tabs.Screen name="HomeTab" component={HomeStackScreens} options={{ title: 'Home' }} />
-        <Tabs.Screen name="TransactionsTab" component={TransactionsStackScreens} options={{ title: 'Transactions' }} />
-        <Tabs.Screen name="SettingsTab" component={SettingsStackScreens} options={{ title: 'Settings' }} />
-      </Tabs.Navigator>
-    </NavigationContainer>
+    <ToastHost>
+      <AddSheetHost>
+        <View style={styles.fill}>
+          <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+            <Tabs.Navigator
+              initialRouteName="HomeTab"
+              tabBar={(props) => <AppTabBar {...props} />}
+              screenOptions={{ headerShown: false }}
+            >
+              <Tabs.Screen name="HomeTab" component={HomeStackScreens} options={{ title: 'Home' }} />
+              <Tabs.Screen name="TransactionsTab" component={TransactionsStackScreens} options={{ title: 'Transactions' }} />
+              <Tabs.Screen name="SettingsTab" component={SettingsStackScreens} options={{ title: 'Settings' }} />
+            </Tabs.Navigator>
+          </NavigationContainer>
+          <AddFab />
+        </View>
+      </AddSheetHost>
+    </ToastHost>
   );
 }
 

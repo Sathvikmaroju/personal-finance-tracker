@@ -11,6 +11,11 @@ type Props = {
   variant?: ButtonVariant;
   /** A disabled button keeps its place, ignores presses and reports `disabled`. Its label says why (FX-26). */
   disabled?: boolean;
+  /**
+   * Looks and reports disabled (`accessibilityState.disabled`) but still takes the press, as the prototype's
+   * aria-disabled Save does (935): the owner explains what is missing (S-02).
+   */
+  softDisabled?: boolean;
   /** The spoken name when it differs from the visible label, such as "Save, enter an amount" (prototype 2954). */
   accessibilityLabel?: string;
   /** False gives the content-width button of an empty state: 48 dp high, 20 dp of side padding (prototype 166). */
@@ -21,11 +26,12 @@ type Props = {
  * The shared button: 50 dp high and full width by default, `md` radius, 15 sp / 600 label. A disabled button
  * is shown on the `sunken` fill (doc 13 §7) and never by colour alone: its label gives the reason.
  */
-export function Button({ label, onPress, variant = 'primary', disabled = false, accessibilityLabel, fullWidth = true }: Props) {
+export function Button({ label, onPress, variant = 'primary', disabled = false, softDisabled = false, accessibilityLabel, fullWidth = true }: Props) {
   const { colors, type, radius, space } = useTheme();
+  const inactive = disabled || softDisabled;
 
-  const fill = disabled ? colors.sunken : variant === 'primary' ? colors.acc600 : variant === 'destructive' ? colors.crit : undefined;
-  const ink = disabled
+  const fill = inactive ? colors.sunken : variant === 'primary' ? colors.acc600 : variant === 'destructive' ? colors.crit : undefined;
+  const ink = inactive
     ? colors.n600
     : variant === 'primary'
       ? colors.onAccent
@@ -37,8 +43,9 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: inactive }}
+      // Pressable overwrites accessibilityState.disabled with its own prop, so leave it unset unless truly disabled.
+      disabled={disabled ? true : undefined}
       onPress={onPress}
       style={[
         styles.button,
@@ -46,7 +53,7 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
           minHeight: fullWidth ? 50 : 48,
           borderRadius: radius.md,
           backgroundColor: fill,
-          borderWidth: variant === 'secondary' && !disabled ? 1 : 0,
+          borderWidth: variant === 'secondary' && !inactive ? 1 : 0,
           borderColor: colors.border,
         },
         fullWidth ? styles.full : { alignSelf: 'center', paddingHorizontal: space[20] },

@@ -1,0 +1,504 @@
+import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
+import type { AccountId, CategoryId } from '../../../domain/entities';
+import { ERROR_MESSAGES } from '../../../domain/errors';
+import { isIconKey } from '../../../domain/icons';
+import { BottomSheet } from '../../components/BottomSheet';
+import { Button } from '../../components/Button';
+import { CategoryGrid, type CategoryTile } from '../../components/CategoryGrid';
+import { ChipGroup, type ChipOption } from '../../components/ChipGroup';
+import { Icon } from '../../components/Icon';
+import { Keypad } from '../../components/Keypad';
+import { OptionList } from '../../components/OptionList';
+import { PressOverlay } from '../../components/PressOverlay';
+import { TextField } from '../../components/TextField';
+import { useToast } from '../../components/ToastHost';
+import { formatMoneyDetail, formatMoneyRow, formatTypedAmount } from '../../format/money';
+import { usePrewarm, useServices } from '../../ServicesContext';
+import { useTheme } from '../../theme/ThemeProvider';
+import { radiusFull } from '../../theme/tokens';
+import {
+  addSheetReducer,
+  amount,
+  initialAddState,
+  isDirty,
+  saveBlock,
+  toRecordCommand,
+  type AddAction,
+  type AddChip,
+  type AddPreset,
+  type AddState,
+  type SaveBlock,
+} from '../../viewmodels/addSheetModel';
+
+const CHIPS: readonly ChipOption<AddChip>[] = [
+  { value: 'Spent', label: 'Spent' },
+  { value: 'Received', label: 'Received' },
+  { value: 'Moved', label: 'Moved' },
+];
+
+/** Prototype 2008 and brief §2.4: below this window height the sheet uses its compact tier (3 quick categories). */
+const COMPACT_HEIGHT = 710;
+const QUICK_FULL = 7;
+const QUICK_COMPACT = 3;
+
+/** Prototype 2955: the visible Save text and the spoken reason (FX-26). */
+const SAVE_REASON: Record<SaveBlock, { label: string; spoken: string }> = {
+  amount_zero: { label: 'Enter an amount', spoken: 'enter an amount' },
+  category_required: { label: 'Choose a category', spoken: 'choose a category' },
+  self_transfer: { label: 'Pick two different accounts', spoken: 'pick two different accounts' },
+  calc_error: { label: 'Change the amount', spoken: 'see the message above' },
+};
+
+/** Prototype 2915: the line a blocked Save shows once it has been pressed. */
+const TRIED_LINE: Partial<Record<SaveBlock, string>> = {
+  category_required: 'Choose a category so this can appear in your reports',
+  self_transfer: 'Pick two different accounts',
+};
+
+/** Brief S-03 and plan Task 26: with no account, Save says this until Task 32 opens the quick account sheet. */
+const ADD_ACCOUNT_FIRST = 'Add an account first';
+/** New copy (not in the brief; for the owner's review): the pre-warm read failed and the sheet cannot show its data. */
+const PREWARM_FAILED = 'Accounts and categories could not be loaded. Close this sheet and open it again.';
+
+/** Prototype 2934: the spoken form of the open sum. */
+function spokenExpression(expr: string): string {
+  return expr
+    .replace(/×/g, 'times')
+    .replace(/÷/g, 'divided by')
+    .replace(/\+/g, 'plus')
+    .replace(/−/g, 'minus')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** What the sheet reduces: the model's actions, a fresh entry, or a fresh entry that keeps what was typed so far. */
+type SheetAction = AddAction | { type: 'reset'; state: AddState } | { type: 'reseed'; fresh: AddState };
+
+function sheetReducer(state: AddState, action: SheetAction): AddState {
+  switch (action.type) {
+    case 'reset':
+      return action.state;
+    case 'reseed':
+      // The pre-warm finished after the sheet opened: take its defaults, keep the entry.
+      return {
+        ...action.fresh,
+        typed: state.typed,
+        expr: state.expr,
+        calcMessage: state.calcMessage,
+        categoryId: state.categoryId,
+        payeeName: state.payeeName,
+        note: state.note,
+        moreOpen: state.moreOpen,
+        tried: state.tried,
+      };
+    default:
+      return addSheetReducer(state, action);
+  }
+}
+
+export type AddSheetSession = { id: number; preset?: AddPreset };
+
+type Props = {
+  visible: boolean;
+  /** A new `id` starts a fresh entry (with its `preset`); the same component stays mounted between opens. */
+  session: AddSheetSession;
+  /** True while a save is in flight. The host reads it to ignore a new open. */
+  saving: RefObject<boolean>;
+  /** Closes the sheet. State stays with this component, so `onReopen` brings the entry back intact. */
+  onClose: () => void;
+  onReopen: () => void;
+  returnFocusTo?: RefObject<HostInstance | null>;
+  /** Opens the account picker (Task 32). Without it the account rows are plain text, not buttons. */
+  onPickAccount?: (field: 'from' | 'to') => void;
+  /** Opens the full category picker (Task 29). Without it the "All categories" tile is not drawn. */
+  onAllCategories?: () => void;
+};
+
+/**
+ * S-02: the add sheet (prototype 592-686, 926-937). It reads the pre-warmed cache (`usePrewarm`) and makes no
+ * service call on open. Save closes the sheet at once and shows the Undo toast; a refused or failed write puts the
+ * sheet back with the entry intact and the reason in an alert (brief S-02 "Saving").
+ */
+export function AddSheet({ visible, session, saving, onClose, onReopen, returnFocusTo, onPickAccount, onAllCategories }: Props) {
+  const { colors, type, space, radius } = useTheme();
+  const services = useServices();
+  const toast = useToast();
+  const prewarm = usePrewarm();
+  const { height } = useWindowDimensions();
+  const compact = height < COMPACT_HEIGHT;
+  const firstTile = useRef<HostInstance>(null);
+
+  const fresh = (preset: AddPreset | undefined): AddState =>
+    initialAddState({
+      preset,
+      defaults: {
+        today: services.clock.today(),
+        nowTime: services.clock.nowTime(),
+        assetAccountIds: prewarm.accounts.filter((a) => a.class === 'asset').map((a) => a.id),
+        lastUsedAccountId: prewarm.defaultAccountId,
+      },
+    });
+
+  const [state, dispatchRaw] = useReducer(sheetReducer, undefined, () => fresh(session.preset));
+  const [message, setMessage] = useState<string | null>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  // Whether the entry was seeded from a loaded cache. If not, it is seeded again when the cache loads.
+  const [seeded, setSeeded] = useState(prewarm.loaded);
+  const [seenSession, setSeenSession] = useState(session.id);
+
+  // A new open: start a fresh entry in the same render, so the old entry never shows for a frame.
+  if (session.id !== seenSession) {
+    setSeenSession(session.id);
+    setSeeded(prewarm.loaded);
+    setMessage(null);
+    setDiscardOpen(false);
+    dispatchRaw({ type: 'reset', state: fresh(session.preset) });
+  }
+
+  useEffect(() => {
+    if (seeded || !prewarm.loaded) return;
+    setSeeded(true);
+    dispatchRaw({ type: 'reseed', fresh: fresh({ ...session.preset, chip: state.chip }) });
+    // `fresh` reads the same values as the dependencies listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seeded, prewarm.loaded]);
+
+  const dispatch = (action: AddAction) => {
+    setMessage(null);
+    dispatchRaw(action);
+  };
+
+  const chipKind = state.chip === 'Received' ? 'in' : 'out';
+  const accountName = (id: AccountId | null): string | null => prewarm.accounts.find((a) => a.id === id)?.name ?? null;
+
+  const tiles = useMemo<CategoryTile[]>(() => {
+    if (state.chip === 'Moved') return [];
+    const quick = prewarm.quick[chipKind].slice(0, compact ? QUICK_COMPACT : QUICK_FULL);
+    // A category picked outside the quick set (the full picker, a payee's usual) still shows, so the choice is visible.
+    const picked = prewarm.categories.find((c) => c.id === state.categoryId);
+    const shown = picked !== undefined && !quick.some((c) => c.id === picked.id) ? [...quick, picked] : quick;
+    return shown.map((c) => ({ id: c.id, name: c.name, icon: isIconKey(c.icon) ? c.icon : 'other' }));
+  }, [prewarm.quick, prewarm.categories, state.chip, chipKind, compact, state.categoryId]);
+
+  const block = saveBlock(state);
+  const typedNothing = state.typed === '' && state.expr === '';
+  const triedLine = state.tried && block !== null ? (TRIED_LINE[block] ?? null) : null;
+  // One alert: a refused write first, then a failed pre-warm, then what a pressed Save found missing.
+  const alertLine = message ?? (prewarm.error ? PREWARM_FAILED : triedLine);
+
+  /** G-33: a payee's usual category fills an empty category when its kind fits the chip. */
+  const choosePayee = (name: string) => {
+    const known = prewarm.recentPayees.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+    const usual = prewarm.categories.find((c) => c.id === known?.usualCategoryId && c.kind === chipKind);
+    dispatch({ type: 'payee', name, usualCategoryId: usual?.id ?? null });
+  };
+
+  const requestClose = () => {
+    if (isDirty(state)) setDiscardOpen(true);
+    else onClose();
+  };
+
+  const successMessage = (cmd: NonNullable<ReturnType<typeof toRecordCommand>>): string => {
+    const text = formatMoneyRow(cmd.amount, 'none');
+    if (cmd.chip === 'Moved') {
+      return `Moved ${text} from ${accountName(cmd.accountId) ?? ''} to ${accountName(cmd.destinationAccountId ?? null) ?? ''}`;
+    }
+    const category = prewarm.categories.find((c) => c.id === cmd.categoryId)?.name;
+    return `${cmd.chip} ${text}${category === undefined ? '' : ` on ${category}`}`;
+  };
+
+  /** Prototype 2066: a blocked Save says what is missing and moves focus to it. */
+  const onBlockedSave = (reason: SaveBlock) => {
+    if (reason === 'calc_error') {
+      dispatch({ type: 'key', key: '=' }); // keeps the sum and says why (prototype 2102-2104)
+      return;
+    }
+    dispatch({ type: 'tried' });
+    if (reason === 'category_required' && firstTile.current) AccessibilityInfo.sendAccessibilityEvent(firstTile.current, 'focus');
+  };
+
+  const onSave = async () => {
+    if (saving.current) return;
+    if (block !== null) {
+      onBlockedSave(block);
+      return;
+    }
+    if (!prewarm.loaded) return; // the accounts are still being read; the alert already says so if that failed
+    const cmd = toRecordCommand(state);
+    if (cmd === null) {
+      // Save is not blocked here only when an account is missing (no account at all, or Moved without a "To").
+      setMessage(prewarm.accounts.length === 0 ? ADD_ACCOUNT_FIRST : ERROR_MESSAGES.account_required!);
+      return;
+    }
+    saving.current = true;
+    setMessage(null);
+    onClose(); // optimistic: the sheet closes now and comes back intact if the write fails
+    try {
+      const result = await services.transactions.record(cmd);
+      if (result.ok) {
+        toast.show(successMessage(cmd), { undoable: true });
+      } else {
+        setMessage(result.error.message);
+        onReopen();
+      }
+    } catch {
+      // The cause is dropped on purpose: an error message could echo user data (doc 20 §3).
+      setMessage(ERROR_MESSAGES.write_failed!);
+      onReopen();
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  const spoken = typedNothing
+    ? `Amount ${formatTypedAmount('')}`
+    : `Amount ${formatMoneyDetail(amount(state), 'none')}${state.expr === '' ? '' : `, sum so far ${spokenExpression(state.expr)}`}`;
+
+  const field = (key: 'from' | 'to', label: string, id: AccountId | null) => {
+    const name = accountName(id);
+    return (
+      <FieldRow
+        key={key}
+        label={label}
+        value={name ?? 'Add an account'}
+        placeholder={name === null}
+        wide={!(compact && state.chip === 'Moved')}
+        onPress={onPickAccount ? () => onPickAccount(key) : undefined}
+      />
+    );
+  };
+
+  const fields =
+    state.chip === 'Spent'
+      ? [field('from', 'Paid from', state.fromId)]
+      : state.chip === 'Received'
+        ? [field('to', 'Into', state.toId)]
+        : [field('from', 'From', state.fromId), field('to', 'To', state.toId)];
+
+  const payeeChips = state.payeeName === '' ? prewarm.recentPayees : [];
+
+  return (
+    <>
+      <BottomSheet
+        visible={visible}
+        title="Record something"
+        onRequestClose={requestClose}
+        returnFocusTo={returnFocusTo}
+        footer={
+          <View
+            style={{
+              gap: space[8],
+              marginHorizontal: -space[16],
+              paddingHorizontal: space[16],
+              paddingTop: space[8],
+              borderTopWidth: 1,
+              borderTopColor: colors.divider,
+            }}
+          >
+            <Keypad compact={compact} onKey={(k) => dispatch({ type: 'key', key: k })} />
+            <Button
+              label={block === null ? 'Save' : SAVE_REASON[block].label}
+              accessibilityLabel={block === null ? 'Save' : `Save, ${SAVE_REASON[block].spoken}`}
+              softDisabled={block !== null}
+              onPress={() => void onSave()}
+            />
+          </View>
+        }
+      >
+        <ChipGroup<AddChip> label="Kind" options={CHIPS} value={state.chip} onChange={(chip) => dispatch({ type: 'chip', chip })} />
+
+        <View style={{ gap: space[2] }}>
+          <View accessible accessibilityLabel={spoken} accessibilityLiveRegion="polite" style={styles.amountLine}>
+            <Text
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              numberOfLines={1}
+              style={{ flexShrink: 1, maxWidth: '55%', color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}
+            >
+              {state.expr}
+            </Text>
+            <Text
+              style={{
+                flex: 1,
+                textAlign: 'right',
+                color: typedNothing ? colors.n600 : colors.n900,
+                fontSize: type.figureLg.size,
+                lineHeight: type.figureLg.lineHeight,
+                fontWeight: '600',
+              }}
+            >
+              {formatTypedAmount(state.typed)}
+            </Text>
+          </View>
+          {state.calcMessage !== '' ? (
+            <View accessibilityLiveRegion="polite">
+              <Text style={{ textAlign: 'right', color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+                {state.calcMessage}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {state.chip === 'Moved' ? null : (
+          <CategoryGrid
+            categories={tiles}
+            value={state.categoryId}
+            compact={compact}
+            firstTileRef={firstTile}
+            onPick={(id) => dispatch({ type: 'category', categoryId: id as CategoryId })}
+            onAll={onAllCategories}
+          />
+        )}
+
+        <View style={[styles.fields, { gap: space[8] }]}>{fields}</View>
+
+        {alertLine !== null ? (
+          <View
+            accessible
+            accessibilityRole="alert"
+            style={[styles.alert, { backgroundColor: colors.attBg, borderRadius: radius.md, padding: space[12], gap: space[8] }]}
+          >
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.alertMark, { borderColor: colors.att }]}
+            >
+              <Text style={{ color: colors.att, fontSize: type.micro.size, fontWeight: '600' }}>!</Text>
+            </View>
+            <Text style={{ flex: 1, color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{alertLine}</Text>
+          </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: state.moreOpen }}
+          onPress={() => dispatch({ type: 'more', open: !state.moreOpen })}
+          style={styles.more}
+        >
+          <Text style={{ color: colors.acc600, fontSize: type.bodyStrong.size, lineHeight: type.bodyStrong.lineHeight, fontWeight: '600' }}>
+            {state.moreOpen ? 'Hide payee, note, date and time' : 'More: payee, note, date, time'}
+          </Text>
+        </Pressable>
+
+        {state.moreOpen ? (
+          <View style={{ gap: space[8] }}>
+            <TextField label="Payee" placeholder="Who did you pay?" value={state.payeeName} onChangeText={choosePayee} />
+            <TextField
+              label="Note"
+              placeholder="Note (optional)"
+              value={state.note}
+              onChangeText={(note) => dispatch({ type: 'note', note })}
+            />
+            {payeeChips.length > 0 ? (
+              <View style={[styles.chips, { gap: space[8] }]}>
+                {payeeChips.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={p.name}
+                    onPress={() => choosePayee(p.name)}
+                    style={[styles.chip, { borderColor: colors.border, backgroundColor: colors.bg, paddingHorizontal: space[16] }]}
+                  >
+                    {({ pressed }) => (
+                      <>
+                        <PressOverlay pressed={pressed} radius={radiusFull} />
+                        <Text style={{ color: colors.n800, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+                          {p.name}
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </BottomSheet>
+
+      <BottomSheet visible={discardOpen} title="Discard this entry?" onRequestClose={() => setDiscardOpen(false)}>
+        <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
+          What you typed has not been saved.
+        </Text>
+        <OptionList
+          options={[
+            { key: 'keep', label: 'Keep editing', sub: 'Back to the entry' },
+            { key: 'discard', label: 'Discard', sub: 'Close without saving' },
+          ]}
+          onSelect={(key) => {
+            setDiscardOpen(false);
+            if (key === 'discard') onClose();
+          }}
+        />
+      </BottomSheet>
+    </>
+  );
+}
+
+type FieldRowProps = { label: string; value: string; placeholder: boolean; wide: boolean; onPress?: () => void };
+
+/**
+ * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized). It is a button with a
+ * chevron only when `onPress` is given; until the account picker exists (Task 32) it is plain labelled text.
+ */
+function FieldRow({ label, value, placeholder, wide, onPress }: FieldRowProps) {
+  const { colors, type, space, radius } = useTheme();
+  const boxStyle = [
+    styles.field,
+    {
+      flexBasis: wide ? ('100%' as const) : ('45%' as const),
+      borderColor: colors.border,
+      backgroundColor: colors.bg,
+      borderRadius: radius.md,
+      paddingHorizontal: space[16],
+      gap: space[8],
+    },
+  ];
+  const texts = (
+    <>
+      <Text style={{ width: wide ? 76 : undefined, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+        {label}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          color: placeholder ? colors.n600 : colors.n800,
+          fontSize: type.body.size,
+          lineHeight: type.body.lineHeight,
+        }}
+      >
+        {value}
+      </Text>
+    </>
+  );
+  if (onPress === undefined) {
+    return (
+      <View accessible accessibilityLabel={`${label}, ${value}`} style={boxStyle}>
+        {texts}
+      </View>
+    );
+  }
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} onPress={onPress} style={boxStyle}>
+      {({ pressed }) => (
+        <>
+          <PressOverlay pressed={pressed} radius={radius.md} />
+          {texts}
+          <Icon name="chevron_right" size={16} color={colors.n600} strokeWidth={2} />
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  amountLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minWidth: 0 },
+  fields: { flexDirection: 'row', flexWrap: 'wrap' },
+  field: { flexGrow: 1, minWidth: 0, minHeight: 48, borderWidth: 1, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  more: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
+  alert: { flexDirection: 'row', alignItems: 'flex-start' },
+  alertMark: { width: 16, height: 16, marginTop: 2, borderRadius: radiusFull, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap' },
+  chip: { minHeight: 48, borderRadius: radiusFull, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+});
