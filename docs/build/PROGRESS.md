@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T10, application services
-- **Status:** [~] starting
-- **Updated:** 2026-11-29
+- **Task:** P1-T11, generators D-01/D-02 + T-93
+- **Status:** [~] step 5: review fixes with the worker (staged files are the pre-fix version)
+- **Updated:** 2026-12-25
 
 ## Next action
 
-Task 10 per plan: TransactionService.record() etc. returning Result, through the writer; Review Focus 2 (local midnight vs UTC). Dispatch worker, re-run, review, commit + push.
+When the T11 fix worker reports: re-run `npx jest src/testfixtures` and `npm run check`, confirm the re-pinned hash was reviewed, commit + push. If the worker is gone, re-dispatch the fix list in tasks/P1-T11.md step 5.
 
 ## Phases
 
@@ -39,16 +39,17 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T07 SqlDatabase port, node adapter, bootstrap (7d04d87)
 - [x] T08 Repositories + canonical dump (0332c5c)
 - [x] T09 Single writer, atomic write, post-write INV-01 (3f7ec40)
-- [~] T10 Application services
-- [ ] T11 Generators D-01/D-02 + T-93
+- [x] T10 Application services (06b6ee4)
+- [~] T11 Generators D-01/D-02 + T-93
 - [ ] T12 T-86 replay + startup checks
-- [ ] T13 Money formatter
+- [x] T13 Money formatter (19 tests; 5319fe3)
 - [ ] T14 expo-sqlite adapter + developer harness
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
 
+- 2026-11-29: `npm run check` → exit 0, 448 passed (after T10).
 - 2026-11-29: `npm run check` → exit 0, 398 passed (after T09).
 - 2026-11-29: `npm run check` → exit 0, 380 passed (after T08).
 - 2026-11-29: `npm run check` → exit 0, 346 passed (after T07).
@@ -69,6 +70,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Phase 4: add doc 23 requirement 3 metrics (Received, Kept, typical, top-3 share) to the dataset manifests.
 - Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
 - Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).
 - Phase 2 (before edit/delete paths): the writer detects undeclared extra rows by comparing max rowid before/after; an fn that updates or deletes an existing row, or reuses a rowid, can pass. Compare `total_changes()` against the expected change count instead.
