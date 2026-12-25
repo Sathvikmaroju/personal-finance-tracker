@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group D finishing (T10 design brief) + group E (P2-T13 payees, P2-T14 account update)
-- **Status:** [~] T11 7955fca, T12 88b73de committed
+- **Task:** T10 brief fixes (worker) + group F: P2-T15 (record/edit/delete/duplicate, high risk), P2-T16 (periods, listing, masking); T17 next
+- **Status:** [~] groups A-E done except T10 commit; 13/44 committed
 - **Updated:** 2026-12-25
 
 ## Next action
 
-T10 brief still writing; group E started early (independent of the brief). When each reports: check, review, commit + push separately. Then group F (T15 record/edit/delete/duplicate high-risk, T16, T17).
+T10 brief worker applying review fixes + BD-46/BD-47. T15 opus (two reviews; re-pins D-02 after main thread proves the diff), T16 sonnet. Start T17 when a slot frees.
 
 ## Phases
 
@@ -46,8 +46,8 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
 - [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
 - [x] T14 AccountService.update and starting-balance edit (EX-08) (d315756)
-- [ ] T15 record() with payees; edit, delete and duplicate
-- [ ] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
+- [~] T15 record() with payees; edit, delete and duplicate
+- [~] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
 - [ ] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03)
 - [ ] T18 UndoService (D-02, C-21)
 - [ ] T19 Add-sheet view model

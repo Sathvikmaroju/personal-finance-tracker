@@ -43,6 +43,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   payee_name_length: 'Use a shorter payee name',  // P2-T13 (matches name_length / note_length; no digits per the plain-message rule)
   start_locked: 'The starting balance can only change before other entries exist. Use a balance check instead',  // P2-T14 (plan copy; balance check ships in Phase 3)
   class_change: 'An account cannot change between money you have and money you owe',  // P2-T14 (plan copy)
+  start_row: 'A starting balance goes only with its account',  // P2-T15 (plan copy)
   startup_check_failed: 'Your data needs a check before the app can open',
   newer_schema: 'This data was created by a newer version of the app',
 };
