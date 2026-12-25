@@ -19,9 +19,13 @@ const PLAIN_TOAST_MS = 5000;
 /** Prototype 970: the toast floats 88 dp above the bottom edge, over the tab bar. */
 const TOAST_BOTTOM = 88;
 
-export type ToastOptions = { undoable?: boolean };
+export type ToastOptions = {
+  undoable?: boolean;
+  /** Runs once after Undo on this toast worked, so the screen that showed the row can read it again. A refused Undo does not run it. */
+  onUndone?: () => void;
+};
 
-type Toast = { id: number; message: string; undoable: boolean };
+type Toast = { id: number; message: string; undoable: boolean; onUndone?: () => void };
 
 type ToastApi = {
   /** Shows a toast and replaces any toast on screen. An undoable toast stays until the next action. */
@@ -101,7 +105,7 @@ export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
       clearTimer();
       const undoable = options?.undoable === true;
       const id = (nextId.current += 1);
-      setToast({ id, message, undoable });
+      setToast({ id, message, undoable, ...(options?.onUndone === undefined ? {} : { onUndone: options.onUndone }) });
       if (!undoable) {
         timer.current = setTimeout(() => {
           timer.current = null;
@@ -130,10 +134,12 @@ export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
   const onUndo = async () => {
     if (undoing.current) return;
     undoing.current = true;
+    const onUndone = toast?.onUndone;
     hide();
     try {
       const result = await undo.apply();
-      if (!result.ok) show(result.error.message);
+      if (result.ok) onUndone?.();
+      else show(result.error.message);
     } finally {
       undoing.current = false;
     }

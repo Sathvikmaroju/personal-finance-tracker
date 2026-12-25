@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TransactionDetail } from '../../../application/transactionQueryService';
 import { storageError } from '../../../domain/errors';
+import { isMaskedAmount } from '../../../domain/masking';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
@@ -11,6 +12,7 @@ import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
+import { useAddSheet } from '../add/AddSheetHost';
 import { useTheme } from '../../theme/ThemeProvider';
 import {
   buildDeleteConfirm,
@@ -22,8 +24,8 @@ import {
 
 /**
  * S-08, the `TransactionDetail { id }` route of the Home and Transactions stacks (brief S-08, prototype 222-250 and
- * `detailVals` 4402-4444). Phase 2 actions: Duplicate to today and Delete; Edit arrives with Task 43 (BD-53 gives delete
- * and duplicate an Undo toast). A row that no longer exists shows "Deleted" (4404). Errors show inline.
+ * `detailVals` 4402-4444). Phase 2 actions: Edit, Duplicate to today and Delete (BD-53 gives each an Undo toast). Edit
+ * opens the add sheet in edit mode (S-09) with the row this screen has read. A row that no longer exists shows "Deleted" (4404). Errors show inline.
  */
 type Props = {
   navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener'>;
@@ -40,6 +42,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const { id } = route.params;
   const { transactions, transactionQuery, accounts, categories, preferences, clock } = useServices();
   const toast = useToast();
+  const addSheet = useAddSheet();
   const { colors, type, space, radius } = useTheme();
   const [state, setState] = useState<State>({ status: 'loading' });
   const [confirming, setConfirming] = useState(false);
@@ -121,6 +124,27 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const { detail, lookups, model } = state;
   const confirm = buildDeleteConfirm(detail, lookups);
   const amountColor = model.tone === 'pos' ? colors.pos : model.tone === 'masked' ? colors.n500 : colors.n900;
+
+  /** S-09: the add sheet in edit mode. A money-back row also needs its purchase's other money-back rows (the room left). */
+  const edit = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setActionError(undefined);
+    try {
+      const parentBacks = detail.parent === null ? [] : ((await transactionQuery.getDetail(detail.parent.id))?.backs ?? []);
+      const accountNames = Object.fromEntries([...lookups.accounts].map(([accountId, account]) => [accountId, account.name]));
+      const rows = [detail.transaction, ...(detail.parent === null ? [] : [detail.parent]), ...detail.backs, ...detail.group];
+      const maskedRowIds = new Set(rows.filter((r) => isMaskedAmount(r, lookups.accounts, lookups.hideAll)).map((r) => r.id));
+      const masked = maskedRowIds.has(detail.transaction.id);
+      // Reload after the save and after an Undo of it, so this screen never holds a stale `updatedAt` (S-09, D-02).
+      const reload = () => void load();
+      addSheet.openEdit({ detail, parentBacks, accountNames, masked, maskedRowIds }, { onSaved: reload, onUndone: reload });
+    } catch {
+      setActionError('This transaction could not be loaded.');
+    } finally {
+      busy.current = false;
+    }
+  };
 
   const duplicate = async () => {
     if (busy.current) return;
@@ -216,6 +240,10 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         {actionError !== undefined ? <InlineAlert>{actionError}</InlineAlert> : null}
 
         <View style={{ gap: 10 }}>
+          {/* A starting balance changes only through its account (doc 04 §6), so it has no Edit. */}
+          {detail.transaction.kind === 'start' ? null : (
+            <OutlineAction label="Edit" filled={detail.transaction.kind !== 'out'} onPress={() => void edit()} />
+          )}
           <OutlineAction label="Duplicate to today" onPress={() => void duplicate()} />
           <OutlineAction
             label="Delete"
@@ -242,20 +270,20 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   );
 }
 
-/** Prototype 245: a 48 dp bordered action; Delete reads in `crit`. */
-function OutlineAction({ label, onPress, danger = false }: { label: string; onPress: () => void; danger?: boolean }) {
+/** Prototype 245: a 48 dp bordered action; Delete reads in `crit`; Edit is filled unless the row is Spent (4437). */
+function OutlineAction({ label, onPress, danger = false, filled = false }: { label: string; onPress: () => void; danger?: boolean; filled?: boolean }) {
   const { colors, type, radius } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={[styles.action, { borderColor: colors.border, borderRadius: radius.md }]}
+      style={[styles.action, { borderColor: filled ? colors.acc600 : colors.border, backgroundColor: filled ? colors.acc600 : undefined, borderRadius: radius.md }]}
     >
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />
-          <Text style={{ color: danger ? colors.crit : colors.n800, fontSize: type.bodyStrong.size, lineHeight: type.bodyStrong.lineHeight, fontWeight: '600' }}>{label}</Text>
+          <Text style={{ color: danger ? colors.crit : filled ? colors.onAccent : colors.n800, fontSize: type.bodyStrong.size, lineHeight: type.bodyStrong.lineHeight, fontWeight: '600' }}>{label}</Text>
         </>
       )}
     </Pressable>

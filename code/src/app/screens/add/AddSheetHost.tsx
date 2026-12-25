@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import type { HostInstance } from 'react-native';
 import { usePrewarm } from '../../ServicesContext';
 import type { AddPreset } from '../../viewmodels/addSheetModel';
-import { AddSheet, type AddSheetSession } from './AddSheet';
+import { AddSheet, type AddSheetSession, type EditSource } from './AddSheet';
 
 type AddSheetApi = {
   /**
@@ -10,6 +10,12 @@ type AddSheetApi = {
    * `onSaved` runs once if this entry is saved, and never after a refused or failed save (the onboarding step uses it).
    */
   open: (preset?: AddPreset, options?: { onSaved?: () => void }) => void;
+  /**
+   * Opens the sheet in edit mode, filled from a loaded row (S-09, C-33). The row's `updatedAt` rides along as the
+   * stale-write token. `onSaved` runs once after the edit is saved; `onUndone` once after Undo on that save worked
+   * (the detail screen reloads with each, so its next Edit or Delete carries the stored `updatedAt`).
+   */
+  openEdit: (source: EditSource, options?: { onSaved?: () => void; onUndone?: () => void }) => void;
   /** The add button's node: focus returns to it when the sheet closes (doc 19 §6). */
   fabRef: RefObject<HostInstance | null>;
 };
@@ -44,10 +50,15 @@ export function AddSheetHost({ children }: { children: ReactNode }) {
     setSession((s) => ({ id: s.id + 1, preset, onSaved: options?.onSaved }));
     setVisible(true);
   }, []);
+  const openEdit = useCallback((source: EditSource, options?: { onSaved?: () => void; onUndone?: () => void }) => {
+    if (saving.current) return;
+    setSession((s) => ({ id: s.id + 1, edit: source, onSaved: options?.onSaved, onUndone: options?.onUndone }));
+    setVisible(true);
+  }, []);
   const close = useCallback(() => setVisible(false), []);
   const reopen = useCallback(() => setVisible(true), []);
 
-  const api = useMemo<AddSheetApi>(() => ({ open, fabRef }), [open]);
+  const api = useMemo<AddSheetApi>(() => ({ open, openEdit, fabRef }), [open, openEdit]);
 
   return (
     <AddSheetContext.Provider value={api}>

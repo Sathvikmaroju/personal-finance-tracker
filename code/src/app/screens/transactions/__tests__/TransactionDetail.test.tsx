@@ -13,6 +13,7 @@ import { ToastHost } from '../../../components/ToastHost';
 import { formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL } from '../../../format/money';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
+import { AddSheetHost } from '../../add/AddSheetHost';
 import { TransactionDetailScreen } from '../TransactionDetailScreen';
 
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
@@ -80,7 +81,9 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
       <ThemeProvider>
         <ServicesProvider services={s}>
           <ToastHost>
-            <TransactionDetailScreen navigation={navigation as never} route={{ params: { id } }} />
+            <AddSheetHost>
+              <TransactionDetailScreen navigation={navigation as never} route={{ params: { id } }} />
+            </AddSheetHost>
           </ToastHost>
         </ServicesProvider>
       </ThemeProvider>,
@@ -105,10 +108,9 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     expect(row('Category')).toBeOnTheScreen();
     expect(screen.getByLabelText(/^Kind, (Must-pay|Flexible)/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^To, /)).toBeNull();
-    // Phase 2 actions: Duplicate to today and Delete. Edit arrives with Task 43.
-    expect(screen.getByRole('button', { name: 'Duplicate to today' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    // Phase 2 actions in order: Edit (Task 43), Duplicate to today, Delete.
+    const actions = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
+    expect(actions.filter((a) => ['Edit', 'Duplicate to today', 'Delete'].includes(a))).toEqual(['Edit', 'Duplicate to today', 'Delete']);
   });
 
   it('a Received row: a plus sign, "Into", and the account went up', async () => {

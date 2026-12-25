@@ -10,11 +10,13 @@
  * tracked)", S-03) with an optional label of at most 40 characters (`outsideLabel`); the record command carries it.
  * The per-label "Somewhere else" screen is Phase 3. The account field of the active chip is `primaryAccountId(state)`.
  */
+import type { TransactionDetail } from '../../application/transactionQueryService';
 import type { EditTransactionCommand, RecordTransactionCommand } from '../../application/transactionService';
 import { evaluateExpression, parseAmountInput, typedDigitCap, type AmountChip } from '../../domain/calculator';
-import { SYSTEM_IDS, type Category, type CategoryId, type AccountId } from '../../domain/entities';
+import { SYSTEM_IDS, type Category, type CategoryId, type AccountId, type Transaction } from '../../domain/entities';
+import { refundSummary } from '../../domain/linked';
 import { rankQuickCategories } from '../../domain/listing';
-import { ZERO_MONEY, type Money } from '../../domain/money';
+import { compareMoney, ZERO_MONEY, type Money } from '../../domain/money';
 import type { HhMm, IsoDate } from '../../domain/time';
 
 export type AddChip = 'Spent' | 'Received' | 'Moved';
@@ -25,7 +27,8 @@ export const CALC_BELOW_ZERO = 'Result is below zero. Change the sum to save it.
 /** BD-49: an over-cap sum stays as typed and shows this. */
 export const CALC_TOO_LARGE = "That's more than the amount box can hold.";
 
-export type SaveBlock = 'amount_zero' | 'category_required' | 'self_transfer' | 'calc_error';
+/** `below_refunded` and `over_room` apply to an edit only (C-33, prototype `editBlock` 2070-2084). */
+export type SaveBlock = 'amount_zero' | 'category_required' | 'self_transfer' | 'calc_error' | 'below_refunded' | 'over_room';
 
 /** Pre-loaded data the sheet needs on open (no reads from the view model). */
 export interface AddDefaults {
@@ -58,6 +61,31 @@ export interface AddEditing {
   date: IsoDate;
   time: HhMm | null;
   essential: boolean | null;
+  /** The label of a move to the Outside account. */
+  outsideLabel?: string | null;
+  /** A money-back or correction row keeps its kind: no chips, no category (S-09). */
+  fixed?: 'back' | 'correction' | null;
+  /** What has come back on this Spent row; the amount cannot go below it (C-33). Null with no money back. */
+  cameBack?: Money | null;
+  /** A money-back row: the most it can be, the room left on its purchase (prototype 2078-2080). */
+  room?: Money | null;
+  /** The row links to other records, so a changed amount asks first (D-22, prototype 2124). */
+  linked?: boolean;
+  /** The amount is masked on the detail screen (D-05c, D-05e): the sheet hides it until the user types a new one. */
+  masked?: boolean;
+}
+
+/** What an edit keeps beside the loaded values. */
+interface EditingInfo {
+  id: string;
+  expectedUpdatedAt: string;
+  fixed: 'back' | 'correction' | null;
+  /** The amount the row had when the sheet opened. */
+  amount: Money;
+  cameBack: Money | null;
+  room: Money | null;
+  linked: boolean;
+  masked: boolean;
 }
 
 interface Baseline {
@@ -71,14 +99,14 @@ interface Baseline {
   date: IsoDate;
   time: HhMm | null;
   essential: boolean | null;
+  /** Moved to the Outside account only: what the money is for. Empty when none was given. */
+  outsideLabel: string;
 }
 
 /** The longest outside label (doc 03 §4, T32). The service and the schema refuse more. */
 export const OUTSIDE_LABEL_MAX = 40;
 
 export interface AddState extends Baseline {
-  /** Moved to the Outside account only: what the money is for. Empty when none was given. */
-  outsideLabel: string;
   /** Operand text before the operator, for example "340 + 120 × ". Empty when no sum is open. */
   expr: string;
   moreOpen: boolean;
@@ -86,9 +114,11 @@ export interface AddState extends Baseline {
   calcMessage: string;
   /** A Save was tried: the error line may show (brief S-02 "Invalid"). */
   tried: boolean;
+  /** A key was pressed: a masked amount shows from then on (D-05c). */
+  amountTouched: boolean;
   /** The user picked an account; a chip change then keeps it instead of the BD-41 default. */
   accountTouched: boolean;
-  editing: { id: string; expectedUpdatedAt: string } | null;
+  editing: EditingInfo | null;
   baseline: Baseline;
   defaults: AddDefaults;
 }
@@ -105,7 +135,9 @@ export type AddAction =
   | { type: 'time'; time: HhMm | null }
   | { type: 'essential'; essential: boolean | null }
   | { type: 'more'; open: boolean }
-  | { type: 'tried' };
+  | { type: 'tried' }
+  /** A stale write: the stored row has a newer `updatedAt`. Keeps the typed edits and takes the new token (S-09). */
+  | { type: 'rebase'; expectedUpdatedAt: string };
 
 const OPERATORS = '+−×÷';
 const TRAILING_OPERATOR = /\s*[−+×÷]\s*$/;
@@ -150,6 +182,7 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
       date: editing.date,
       time: editing.time,
       essential: editing.essential,
+      outsideLabel: editing.outsideLabel ?? '',
     };
   } else {
     const chip = preset?.chip ?? 'Spent';
@@ -167,17 +200,29 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
       date: defaults.today,
       time: defaults.nowTime,
       essential: null,
+      outsideLabel: '',
     };
   }
   return {
     ...base,
-    outsideLabel: '',
     expr: '',
     moreOpen: false,
     calcMessage: '',
     tried: false,
+    amountTouched: false,
     accountTouched,
-    editing: editing ? { id: editing.id, expectedUpdatedAt: editing.expectedUpdatedAt } : null,
+    editing: editing
+      ? {
+          id: editing.id,
+          expectedUpdatedAt: editing.expectedUpdatedAt,
+          fixed: editing.fixed ?? null,
+          amount: editing.amount,
+          cameBack: editing.cameBack ?? null,
+          room: editing.room ?? null,
+          linked: editing.linked ?? false,
+          masked: editing.masked ?? false,
+        }
+      : null,
     baseline: base,
     defaults,
   };
@@ -231,17 +276,21 @@ function evaluate(state: AddState): AddState {
 }
 
 function switchChip(state: AddState, chip: AddChip): AddState {
-  if (chip === state.chip) return state;
+  // A money-back or correction row keeps its kind (S-09).
+  if (chip === state.chip || state.editing?.fixed) return state;
   const primary = state.accountTouched ? primaryAccountId(state) : defaultAccount(state.defaults, chip);
+  // An edit that returns to the loaded kind before Save gets back what the change cleared (S-09).
+  const loaded = state.baseline;
+  const restore = state.editing !== null && chip === loaded.chip;
   // T-77: Moved carries no category or flags; Spent and Received use different category kinds.
   return {
     ...state,
     chip,
-    categoryId: null,
-    essential: null,
+    categoryId: restore ? loaded.categoryId : null,
+    essential: restore ? loaded.essential : null,
     fromId: chip === 'Received' ? null : primary,
-    toId: chip === 'Received' ? primary : null,
-    outsideLabel: '',
+    toId: chip === 'Received' ? primary : restore && chip === 'Moved' ? loaded.toId : null,
+    outsideLabel: restore ? loaded.outsideLabel : '',
     // The prototype keeps digits and a pending sum on a chip change; only a number over the new cap is dropped.
     typed: state.typed.split('.')[0]!.length > typedDigitCap(amountChip(chip)) ? '' : state.typed,
     calcMessage: '',
@@ -252,7 +301,7 @@ function switchChip(state: AddState, chip: AddChip): AddState {
 export function addSheetReducer(state: AddState, action: AddAction): AddState {
   switch (action.type) {
     case 'key':
-      return pressKey(state, action.key);
+      return { ...pressKey(state, action.key), amountTouched: true };
     case 'chip':
       return switchChip(state, action.chip);
     case 'category':
@@ -273,7 +322,7 @@ export function addSheetReducer(state: AddState, action: AddAction): AddState {
         : state;
     case 'payee': {
       // G-33: picking a payee fills its usual category when none is chosen (the caller passes it only when the kind matches).
-      const fill = state.categoryId === null && state.chip !== 'Moved' && action.usualCategoryId != null;
+      const fill = state.categoryId === null && state.chip !== 'Moved' && !state.editing?.fixed && action.usualCategoryId != null;
       return { ...state, payeeName: action.name, categoryId: fill ? (action.usualCategoryId ?? null) : state.categoryId };
     }
     case 'note':
@@ -288,6 +337,8 @@ export function addSheetReducer(state: AddState, action: AddAction): AddState {
       return { ...state, moreOpen: action.open };
     case 'tried':
       return { ...state, tried: true };
+    case 'rebase':
+      return state.editing === null ? state : { ...state, editing: { ...state.editing, expectedUpdatedAt: action.expectedUpdatedAt } };
   }
 }
 
@@ -310,6 +361,12 @@ export function saveBlock(state: AddState): SaveBlock | null {
   const c = calc(state);
   if (c.kind === 'error') return 'calc_error';
   if (c.amount === ZERO_MONEY) return 'amount_zero';
+  const edit = state.editing;
+  if (edit !== null) {
+    if (edit.cameBack !== null && compareMoney(c.amount, edit.cameBack) < 0) return 'below_refunded';
+    if (edit.room !== null && compareMoney(c.amount, edit.room) > 0) return 'over_room';
+    if (edit.fixed !== null) return null;
+  }
   if (state.chip === 'Moved') {
     return state.fromId !== null && state.fromId === state.toId ? 'self_transfer' : null;
   }
@@ -336,7 +393,8 @@ export function isDirty(state: AddState, loaded: Baseline = state.baseline): boo
     state.toId !== loaded.toId ||
     state.date !== loaded.date ||
     state.time !== loaded.time ||
-    state.essential !== loaded.essential
+    state.essential !== loaded.essential ||
+    state.outsideLabel.trim() !== loaded.outsideLabel.trim()
   );
 }
 
@@ -370,20 +428,91 @@ export function toRecordCommand(state: AddState): RecordTransactionCommand | nul
 /** The edit command (D-22), or null outside edit mode or while Save is blocked. */
 export function toEditCommand(state: AddState): EditTransactionCommand | null {
   if (state.editing === null || saveBlock(state) !== null) return null;
-  const moved = state.chip === 'Moved';
-  return {
+  const common = {
     expectedUpdatedAt: state.editing.expectedUpdatedAt,
-    kind: state.chip === 'Spent' ? 'out' : state.chip === 'Received' ? 'in' : 'move',
     amount: amount(state),
     date: state.date,
     time: state.time,
+    payeeName: state.payeeName.trim() === '' ? null : state.payeeName.trim(),
+    note: state.note.trim() === '' ? null : state.note.trim(),
+  };
+  if (state.editing.fixed !== null) {
+    // The kind and the category stay on the row; only the account on the row's own side may change (doc 04, `applyEdit`).
+    return {
+      ...common,
+      kind: state.editing.fixed,
+      fromAccountId: state.chip === 'Received' ? null : state.fromId,
+      toAccountId: state.chip === 'Received' ? state.toId : null,
+    };
+  }
+  const moved = state.chip === 'Moved';
+  const label = state.outsideLabel.trim();
+  return {
+    ...common,
+    kind: state.chip === 'Spent' ? 'out' : state.chip === 'Received' ? 'in' : 'move',
     categoryId: moved ? null : state.categoryId,
     fromAccountId: state.chip === 'Received' ? null : state.fromId,
     toAccountId: state.chip === 'Spent' ? null : state.toId,
-    payeeName: state.payeeName.trim() === '' ? null : state.payeeName.trim(),
-    note: state.note.trim() === '' ? null : state.note.trim(),
     essential: state.chip === 'Spent' ? state.essential : null,
+    outsideLabel: moved && state.toId === SYSTEM_IDS.outside && label !== '' ? label : null,
   };
+}
+
+/** The edit sheet's input from a loaded detail (S-09). `parentBacks` are the parent's money-back rows, for a `back` row's room. */
+export function addEditingFromDetail(detail: TransactionDetail, parentBacks: readonly Transaction[] = []): AddEditing {
+  const t = detail.transaction;
+  const fixed = t.kind === 'back' || t.kind === 'correction' ? t.kind : null;
+  // A correction with a "from" side reads like Spent ("Paid from"); every other incoming row reads like Received.
+  const chip: AddChip = t.kind === 'out' || (t.kind === 'correction' && t.fromAccountId !== null) ? 'Spent' : t.kind === 'move' ? 'Moved' : 'Received';
+  return {
+    id: t.id,
+    expectedUpdatedAt: t.updatedAt,
+    chip,
+    amount: t.amount,
+    fromId: t.fromAccountId,
+    toId: t.toAccountId,
+    categoryId: t.categoryId,
+    payeeName: detail.payeeNames[t.id] ?? null,
+    note: t.note,
+    date: t.date,
+    time: t.time,
+    essential: t.essential,
+    outsideLabel: t.outsideLabel,
+    fixed,
+    cameBack: t.kind === 'out' && detail.backs.length > 0 ? refundSummary(t.amount, detail.backs).cameBack : null,
+    room:
+      t.kind === 'back' && detail.parent !== null
+        ? refundSummary(detail.parent.amount, parentBacks.filter((b) => b.id !== t.id)).stillCounted
+        : null,
+    linked: detail.parent !== null || detail.backs.length > 0 || detail.group.length > 0,
+  };
+}
+
+/** D-05c, D-05e: a masked row's amount stays hidden in the edit sheet until the user types a new one. */
+export function amountHidden(state: AddState): boolean {
+  return state.editing?.masked === true && !state.amountTouched;
+}
+
+/** True when an edit's amount differs from the loaded one: a linked row then asks first (prototype 2124). */
+export function amountChanged(state: AddState): boolean {
+  return state.editing !== null && amount(state) !== state.editing.amount;
+}
+
+/**
+ * S-09, NC-12: what a chip change clears, named for the user. Empty when the kind is as loaded or nothing the row holds
+ * is lost. A money-back or correction row has no chip change.
+ */
+export function chipChangeClears(state: AddState): string[] {
+  if (state.editing === null || state.editing.fixed !== null || state.chip === state.baseline.chip) return [];
+  const loaded = state.baseline;
+  const cleared: string[] = [];
+  if (loaded.categoryId !== null) cleared.push('category');
+  if (loaded.chip === 'Spent' && loaded.essential !== null) cleared.push('must-pay or flexible');
+  if (loaded.chip === 'Moved') {
+    if (loaded.outsideLabel.trim() !== '') cleared.push('what for');
+    if (loaded.toId !== null) cleared.push('To account');
+  }
+  return cleared;
 }
 
 /** The quick grid (BD-47): ranked categories for Spent or Received; none for Moved. */

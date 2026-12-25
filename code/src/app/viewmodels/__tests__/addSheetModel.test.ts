@@ -1,9 +1,15 @@
+import type { TransactionDetail } from '../../../application/transactionQueryService';
+import type { Transaction } from '../../../domain/entities';
 import { paise } from '../../../domain/money';
 import {
   CALC_BELOW_ZERO,
   CALC_DIVIDE_BY_ZERO,
+  addEditingFromDetail,
   addSheetReducer,
   amount,
+  amountChanged,
+  amountHidden,
+  chipChangeClears,
   initialAddState,
   isDirty,
   quickCategoryIds,
@@ -276,5 +282,141 @@ describe('commands', () => {
 describe('quickCategoryIds', () => {
   it('gives no grid for Moved', () => {
     expect(quickCategoryIds('Moved', [], [], '2026-12-25')).toEqual([]);
+  });
+});
+
+describe('edit mode (S-09, C-33)', () => {
+  const row = (over: Partial<Transaction>): Transaction => ({
+    id: 't1',
+    kind: 'out',
+    amount: paise(100000),
+    date: '2026-12-20',
+    time: '18:30',
+    fromAccountId: 'cash',
+    toAccountId: null,
+    categoryId: 'food',
+    payeeId: null,
+    note: null,
+    essential: true,
+    repeating: false,
+    backOfId: null,
+    commitmentId: null,
+    groupId: null,
+    outsideLabel: null,
+    excludeFromTypical: false,
+    createdAt: '2026-12-20T18:30:00.000Z',
+    updatedAt: 'u1',
+    ...over,
+  });
+  const detail = (t: Transaction, over: Partial<TransactionDetail> = {}): TransactionDetail => ({
+    transaction: t,
+    backs: [],
+    parent: null,
+    group: [],
+    cascade: [],
+    payeeNames: {},
+    ...over,
+  });
+  const back = (id: string, rupees: number) =>
+    row({ id, kind: 'back', amount: paise(rupees * 100), fromAccountId: null, toAccountId: 'cash', backOfId: 't1', essential: null, repeating: null });
+
+  it('maps a Spent row, with money back, to an edit that cannot go below it', () => {
+    const e = addEditingFromDetail(detail(row({}), { backs: [back('b1', 300), back('b2', 200)], cascade: [] }));
+    expect(e).toMatchObject({ chip: 'Spent', cameBack: paise(50000), room: null, linked: true, fixed: null, expectedUpdatedAt: 'u1' });
+    let s = initialAddState({ defaults, editing: e });
+    s = press(s, ['clear', '4', '9', '9']);
+    expect(saveBlock(s)).toBe('below_refunded');
+    expect(toEditCommand(s)).toBeNull();
+    s = press(s, ['clear', '5', '0', '0']);
+    expect(saveBlock(s)).toBeNull(); // equal passes
+  });
+
+  it('maps a money-back row: fixed kind, no category needed, room left on its purchase', () => {
+    const parent = row({ amount: paise(100000) });
+    const mine = back('b1', 300);
+    const e = addEditingFromDetail(detail(mine, { parent }), [mine, back('b2', 500)]);
+    expect(e).toMatchObject({ chip: 'Received', fixed: 'back', room: paise(50000), linked: true });
+    let s = initialAddState({ defaults, editing: e });
+    expect(addSheetReducer(s, { type: 'chip', chip: 'Spent' }).chip).toBe('Received'); // no chip change
+    s = press(s, ['clear', '5', '0', '1']);
+    expect(saveBlock(s)).toBe('over_room');
+    s = press(s, ['clear', '4', '0', '0']);
+    expect(toEditCommand(s)).toMatchObject({ kind: 'back', amount: paise(40000), fromAccountId: null, toAccountId: 'cash' });
+    expect(toEditCommand(s)).not.toHaveProperty('categoryId');
+  });
+
+  it('a correction keeps its kind and its own account side', () => {
+    const corr = row({ kind: 'correction', fromAccountId: 'bank', toAccountId: null, categoryId: null, essential: null, repeating: null });
+    const e = addEditingFromDetail(detail(corr));
+    expect(e).toMatchObject({ chip: 'Spent', fixed: 'correction', linked: false });
+    expect(toEditCommand(initialAddState({ defaults, editing: e }))).toMatchObject({ kind: 'correction', fromAccountId: 'bank', toAccountId: null });
+  });
+
+  it('a changed amount on a linked row is flagged; the same amount is not', () => {
+    const s = initialAddState({ defaults, editing: addEditingFromDetail(detail(row({}), { group: [row({ id: 'g' })] })) });
+    expect(amountChanged(s)).toBe(false);
+    expect(amountChanged(press(s, ['0']))).toBe(true);
+    expect(amountChanged(fresh())).toBe(false);
+  });
+
+  it('a chip change names the fields it clears (NC-12), and clears them (T-77)', () => {
+    let s = initialAddState({ defaults, editing: addEditingFromDetail(detail(row({}))) });
+    expect(chipChangeClears(s)).toEqual([]);
+    s = addSheetReducer(s, { type: 'chip', chip: 'Moved' });
+    expect(chipChangeClears(s)).toEqual(['category', 'must-pay or flexible']);
+    expect(s.categoryId).toBeNull();
+    expect(toEditCommand(addSheetReducer(s, { type: 'account', field: 'to', accountId: 'bank' }))).toMatchObject({
+      kind: 'move',
+      categoryId: null,
+      essential: null,
+    });
+    // Back to the loaded kind: nothing is named.
+    expect(chipChangeClears(addSheetReducer(s, { type: 'chip', chip: 'Spent' }))).toEqual([]);
+  });
+
+  it('a Moved row to Outside carries its label and names it when it is cleared', () => {
+    const move = row({ kind: 'move', fromAccountId: 'bank', toAccountId: 'outside', categoryId: null, essential: null, repeating: null, outsideLabel: 'Mutual fund' });
+    let s = initialAddState({ defaults, editing: addEditingFromDetail(detail(move)) });
+    expect(s.outsideLabel).toBe('Mutual fund');
+    expect(isDirty(s)).toBe(false);
+    expect(toEditCommand(s)).toMatchObject({ kind: 'move', outsideLabel: 'Mutual fund' });
+    s = addSheetReducer(s, { type: 'outsideLabel', label: 'Gold' });
+    expect(isDirty(s)).toBe(true);
+    s = addSheetReducer(initialAddState({ defaults, editing: addEditingFromDetail(detail(move)) }), { type: 'chip', chip: 'Spent' });
+    expect(chipChangeClears(s)).toEqual(['what for', 'To account']);
+  });
+
+  it('returning to the loaded kind before Save restores what the change cleared', () => {
+    const base = initialAddState({ defaults, editing: addEditingFromDetail(detail(row({}))) });
+    let s = addSheetReducer(base, { type: 'chip', chip: 'Moved' });
+    s = addSheetReducer(s, { type: 'chip', chip: 'Spent' });
+    expect(s).toMatchObject({ chip: 'Spent', categoryId: 'food', essential: true });
+    expect(isDirty(s)).toBe(false);
+    // Through a third kind and back, with a category picked on the way.
+    s = addSheetReducer(addSheetReducer(base, { type: 'chip', chip: 'Received' }), { type: 'category', categoryId: 'salary' });
+    expect(addSheetReducer(s, { type: 'chip', chip: 'Spent' })).toMatchObject({ categoryId: 'food', essential: true });
+    // A Moved row gets its destination and label back.
+    const move = row({ kind: 'move', fromAccountId: 'bank', toAccountId: 'outside', categoryId: null, essential: null, repeating: null, outsideLabel: 'Gold' });
+    const m = initialAddState({ defaults, editing: addEditingFromDetail(detail(move)) });
+    const there = addSheetReducer(addSheetReducer(m, { type: 'chip', chip: 'Spent' }), { type: 'chip', chip: 'Moved' });
+    expect(there).toMatchObject({ toId: 'outside', outsideLabel: 'Gold' });
+    expect(isDirty(there)).toBe(false);
+  });
+
+  it('a stale write can rebase the sheet onto the stored row and keep the typed edits', () => {
+    const s0 = press(initialAddState({ defaults, editing: addEditingFromDetail(detail(row({}))) }), ['5']);
+    const s1 = addSheetReducer(s0, { type: 'rebase', expectedUpdatedAt: 'u2' });
+    expect(toEditCommand(s1)).toMatchObject({ expectedUpdatedAt: 'u2', amount: paise(100000 * 10 + 500) });
+  });
+
+  it('a masked amount stays hidden until a key is pressed, and an untouched save keeps the stored amount', () => {
+    const received = row({ kind: 'in', fromAccountId: null, toAccountId: 'bank', categoryId: 'salary', essential: null, repeating: null, amount: paise(500000) });
+    const s0 = initialAddState({ defaults, editing: { ...addEditingFromDetail(detail(received)), masked: true } });
+    expect(amountHidden(s0)).toBe(true);
+    expect(toEditCommand(addSheetReducer(s0, { type: 'note', note: 'x' }))).toMatchObject({ amount: paise(500000) });
+    expect(amountHidden(addSheetReducer(s0, { type: 'note', note: 'x' }))).toBe(true);
+    expect(amountHidden(press(s0, ['1']))).toBe(false);
+    expect(amountHidden(initialAddState({ defaults, editing: addEditingFromDetail(detail(received)) }))).toBe(false);
+    expect(amountHidden(fresh())).toBe(false);
   });
 });

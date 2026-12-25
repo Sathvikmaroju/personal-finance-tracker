@@ -40,7 +40,8 @@ function Kit({ children }: { children?: React.ReactNode }) {
   );
 }
 
-const show = (message: string, undoable = false) => act(() => toastApi.show(message, { undoable }));
+const show = (message: string, undoable = false, onUndone?: () => void) =>
+  act(() => toastApi.show(message, onUndone === undefined ? { undoable } : { undoable, onUndone }));
 const advance = (ms: number) => act(() => jest.advanceTimersByTime(ms));
 
 beforeEach(() => {
@@ -109,6 +110,20 @@ describe('ToastHost and useToast (C-21)', () => {
     await fireEvent.press(button);
     expect(undo.apply).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Spent ₹340 on Food & Groceries')).toBeNull();
+  });
+
+  it('calls onUndone once after an Undo that worked, and not after a refused one (Task 43)', async () => {
+    const onUndone = jest.fn();
+    await render(<Kit />);
+    await show('Spent ₹340 on Food & Groceries', true, onUndone);
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndone).toHaveBeenCalledTimes(1);
+
+    undo.apply.mockResolvedValue(err(constraintViolation('stale_write')));
+    const refused = jest.fn();
+    await show('Again', true, refused);
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(refused).not.toHaveBeenCalled();
   });
 
   it('shows the message of a stale_write result as a plain toast', async () => {

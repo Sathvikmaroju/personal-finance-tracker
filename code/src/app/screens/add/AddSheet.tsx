@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
-import { SYSTEM_IDS, type AccountId, type CategoryId } from '../../../domain/entities';
+import type { TransactionDetail } from '../../../application/transactionQueryService';
+import { SYSTEM_IDS, type AccountId, type CategoryId, type Transaction } from '../../../domain/entities';
 import { ERROR_MESSAGES } from '../../../domain/errors';
 import { isIconKey } from '../../../domain/icons';
+import type { Money } from '../../../domain/money';
 import type { Payee } from '../../../domain/payees';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
@@ -15,18 +17,23 @@ import { PressOverlay } from '../../components/PressOverlay';
 import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
 import { formatDate, formatTime } from '../../format/dates';
-import { formatMoneyDetail, formatMoneyRow, formatTypedAmount } from '../../format/money';
+import { formatMoneyDetail, formatMoneyRow, formatTypedAmount, MASKED, MASKED_LABEL } from '../../format/money';
 import { timedMark, useOpenMark } from '../../perf/marks';
 import { usePrewarm, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radiusFull } from '../../theme/tokens';
 import {
+  addEditingFromDetail,
   addSheetReducer,
   amount,
+  amountChanged,
+  amountHidden,
+  chipChangeClears,
   initialAddState,
   isDirty,
   primaryAccountId,
   saveBlock,
+  toEditCommand,
   toRecordCommand,
   type AddAction,
   type AddChip,
@@ -38,6 +45,7 @@ import { AccountPickerSheet, OUTSIDE_NAME } from './AccountPickerSheet';
 import { CategoryPickerSheet } from './CategoryPickerSheet';
 import { CreateCategorySheet } from './CreateCategorySheet';
 import { DateSheet } from './DateSheet';
+import { LinkedAmountSheet, linkedRecordList } from './LinkedAmountSheet';
 import { OutsideLabelSheet } from './OutsideLabelSheet';
 import { PayeeField } from './PayeeField';
 import { QuickAccountSheet } from './QuickAccountSheet';
@@ -60,6 +68,9 @@ const SAVE_REASON: Record<SaveBlock, { label: string; spoken: string }> = {
   category_required: { label: 'Choose a category', spoken: 'choose a category' },
   self_transfer: { label: 'Pick two different accounts', spoken: 'pick two different accounts' },
   calc_error: { label: 'Change the amount', spoken: 'see the message above' },
+  // Prototype 2955: an edit that breaks a refund rule says "Change the amount" and the line above says why.
+  below_refunded: { label: 'Change the amount', spoken: 'change the amount' },
+  over_room: { label: 'Change the amount', spoken: 'change the amount' },
 };
 
 /** Prototype 2915: the line a blocked Save shows once it has been pressed. */
@@ -70,6 +81,19 @@ const TRIED_LINE: Partial<Record<SaveBlock, string>> = {
 
 /** New copy (not in the brief; for the owner's review): the pre-warm read failed and the sheet cannot show its data. */
 const PREWARM_FAILED = 'Accounts and categories could not be loaded. Close this sheet and open it again.';
+
+/** Prototype 2076 and 2080 (C-33): the line under an amount that breaks a refund rule. Amounts come from the formatter. */
+function editBlockLine(block: SaveBlock | null, editing: AddState['editing']): string | null {
+  if (editing === null) return null;
+  if (block === 'below_refunded' && editing.cameBack !== null) {
+    const came = formatMoneyRow(editing.cameBack, 'none');
+    return `${came} of this has already come back, so the amount cannot be less than ${came}.`;
+  }
+  if (block === 'over_room' && editing.room !== null) {
+    return `Money coming back can never exceed ${formatMoneyRow(editing.room, 'none')} on this purchase.`;
+  }
+  return null;
+}
 
 /** Prototype 2934: the spoken form of the open sum. */
 function spokenExpression(expr: string): string {
@@ -107,8 +131,21 @@ function sheetReducer(state: AddState, action: SheetAction): AddState {
   }
 }
 
-/** `onSaved` belongs to one open: it runs after that entry is saved. */
-export type AddSheetSession = { id: number; preset?: AddPreset; onSaved?: () => void };
+/** A loaded row to edit (S-09). The detail screen has already read all of it, so the sheet makes no read of its own. */
+export type EditSource = {
+  detail: TransactionDetail;
+  /** For a money-back row: the money-back rows of its purchase, which set the most it can be. */
+  parentBacks: readonly Transaction[];
+  /** The name of every account the row names, archived ones too (FX-50: the pre-warm cache holds open accounts only). */
+  accountNames: Readonly<Record<string, string>>;
+  /** The row's amount is masked on the detail screen (D-05c, D-05e): the sheet hides it until the user types a new one. */
+  masked: boolean;
+  /** Ids of the rows above whose amount is masked: the linked-amount sheet shows the mask for them. */
+  maskedRowIds: ReadonlySet<string>;
+};
+
+/** `onSaved` belongs to one open: it runs after that entry is saved. A session with `edit` opens the edit sheet. */
+export type AddSheetSession = { id: number; preset?: AddPreset; edit?: EditSource; onSaved?: () => void; onUndone?: () => void };
 
 type Props = {
   visible: boolean;
@@ -143,18 +180,23 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const dateField = useRef<HostInstance>(null);
   const timeField = useRef<HostInstance>(null);
 
-  const fresh = (preset: AddPreset | undefined): AddState =>
-    initialAddState({
-      preset,
-      defaults: {
-        today: services.clock.today(),
-        nowTime: services.clock.nowTime(),
-        assetAccountIds: prewarm.accounts.filter((a) => a.class === 'asset').map((a) => a.id),
-        lastUsedAccountId: prewarm.defaultAccountId,
-      },
-    });
+  const defaults = () => ({
+    today: services.clock.today(),
+    nowTime: services.clock.nowTime(),
+    assetAccountIds: prewarm.accounts.filter((a) => a.class === 'asset').map((a) => a.id),
+    lastUsedAccountId: prewarm.defaultAccountId,
+  });
+  const fresh = (preset: AddPreset | undefined): AddState => initialAddState({ preset, defaults: defaults() });
+  /** A new open: a fresh entry, or the row to edit (C-33). */
+  const start = (s: AddSheetSession): AddState =>
+    s.edit === undefined
+      ? fresh(s.preset)
+      : initialAddState({
+          defaults: defaults(),
+          editing: { ...addEditingFromDetail(s.edit.detail, s.edit.parentBacks), masked: s.edit.masked },
+        });
 
-  const [state, dispatchRaw] = useReducer(sheetReducer, undefined, () => fresh(session.preset));
+  const [state, dispatchRaw] = useReducer(sheetReducer, undefined, () => start(session));
   const [message, setMessage] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
   // S-04: the full category picker, and the inline create it opens (which starts from what was typed in search).
@@ -172,14 +214,18 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const [labelOpen, setLabelOpen] = useState(false);
   // S-06: the date and time sheets, opened from the When row in More.
   const [whenSheet, setWhenSheet] = useState<'closed' | 'date' | 'time'>('closed');
+  // S-09: the linked-amount sheet, asked before a linked row's amount changes.
+  const [linkedOpen, setLinkedOpen] = useState(false);
   // Whether the entry was seeded from a loaded cache. If not, it is seeded again when the cache loads.
-  const [seeded, setSeeded] = useState(prewarm.loaded);
+  // An edit holds every value it needs, so it never waits for the cache.
+  const [seeded, setSeeded] = useState(prewarm.loaded || session.edit !== undefined);
   const [seenSession, setSeenSession] = useState(session.id);
 
   // A new open: start a fresh entry in the same render, so the old entry never shows for a frame.
   if (session.id !== seenSession) {
     setSeenSession(session.id);
-    setSeeded(prewarm.loaded);
+    setSeeded(prewarm.loaded || session.edit !== undefined);
+    setLinkedOpen(false);
     setMessage(null);
     setDiscardOpen(false);
     setCatSheet('closed');
@@ -188,7 +234,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     setWhenSheet('closed');
     setJustAdded(null);
     setSaveAfter(null);
-    dispatchRaw({ type: 'reset', state: fresh(session.preset) });
+    dispatchRaw({ type: 'reset', state: start(session) });
   }
 
   useEffect(() => {
@@ -207,7 +253,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const chipKind = state.chip === 'Received' ? 'in' : 'out';
   const accountName = (id: AccountId | null): string | null =>
     (id === SYSTEM_IDS.outside ? OUTSIDE_NAME : null) ??
-    prewarm.accounts.find((a) => a.id === id)?.name ?? (justAdded !== null && justAdded.id === id ? justAdded.name : null);
+    prewarm.accounts.find((a) => a.id === id)?.name ??
+    (justAdded !== null && justAdded.id === id ? justAdded.name : null) ??
+    (id === null ? null : (session.edit?.accountNames[id] ?? null));
 
   const tiles = useMemo<CategoryTile[]>(() => {
     if (state.chip === 'Moved') return [];
@@ -223,8 +271,14 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const nowTime = services.clock.nowTime();
   const typedNothing = state.typed === '' && state.expr === '';
   const triedLine = state.tried && block !== null ? (TRIED_LINE[block] ?? null) : null;
-  // One alert: a refused write first, then a failed pre-warm, then what a pressed Save found missing.
-  const alertLine = message ?? (prewarm.error ? PREWARM_FAILED : triedLine);
+  // S-09: the refund rule an edit breaks (prototype 2912: the block line shows as soon as the amount breaks it).
+  const blockLine = editBlockLine(block, state.editing);
+  // One alert: a refused write first, then the refund rule, then a failed pre-warm, then what a pressed Save found missing.
+  const alertLine = message ?? blockLine ?? (prewarm.error ? PREWARM_FAILED : triedLine);
+  // S-09, NC-12: a kind change lists what it clears before Save. It warns; it does not block.
+  const cleared = chipChangeClears(state);
+  const clearsLine = cleared.length === 0 ? null : `Changing the kind clears: ${cleared.join(', ')}.`;
+  const fixedLabel = state.editing?.fixed === 'back' ? 'Came back' : 'Balance fix';
 
   /** G-33: a known payee's usual category fills an empty category when its kind fits the chip. */
   const choosePayee = (name: string, known: Payee | null) => {
@@ -241,7 +295,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   /** The account row was pressed: the picker, or the quick create when there is no account to pick (S-03). */
   const onAccountField = (field: 'from' | 'to') => {
     if (!prewarm.loaded) return; // the accounts are still being read
-    openAccountSheet(prewarm.accounts.length === 0 ? 'quick' : 'pick', field);
+    openAccountSheet(prewarm.accounts.length === 0 && state.editing === null ? 'quick' : 'pick', field);
   };
 
   // The quick sheet made the account Save was waiting for: the entry saves now that its state holds it.
@@ -258,14 +312,22 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     else onClose();
   };
 
-  const successMessage = (cmd: NonNullable<ReturnType<typeof toRecordCommand>>): string => {
-    const text = formatMoneyRow(cmd.amount, 'none');
-    if (cmd.chip === 'Moved') {
-      return `Moved ${text} from ${accountName(cmd.accountId) ?? ''} to ${accountName(cmd.destinationAccountId ?? null) ?? ''}`;
-    }
-    const category = prewarm.categories.find((c) => c.id === cmd.categoryId)?.name;
-    return `${cmd.chip} ${text}${category === undefined ? '' : ` on ${category}`}`;
+  /** Prototype 2180-2182: the toast after a save, the same words for a new entry and an edit. */
+  const savedMessage = (
+    chip: AddChip,
+    money: Money,
+    fromId: AccountId | null,
+    toId: AccountId | null,
+    categoryId: CategoryId | null,
+    hidden = false,
+  ): string => {
+    const text = hidden ? MASKED : formatMoneyRow(money, 'none');
+    if (chip === 'Moved') return `Moved ${text} from ${accountName(fromId) ?? ''} to ${accountName(toId) ?? ''}`;
+    const category = prewarm.categories.find((c) => c.id === categoryId)?.name;
+    return `${chip} ${text}${category === undefined ? '' : ` on ${category}`}`;
   };
+  const successMessage = (cmd: NonNullable<ReturnType<typeof toRecordCommand>>): string =>
+    savedMessage(cmd.chip, cmd.amount, cmd.accountId, cmd.destinationAccountId ?? null, cmd.categoryId ?? null);
 
   /** Prototype 2066: a blocked Save says what is missing and moves focus to it. */
   const onBlockedSave = (reason: SaveBlock) => {
@@ -277,10 +339,62 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     if (reason === 'category_required' && firstTile.current) AccessibilityInfo.sendAccessibilityEvent(firstTile.current, 'focus');
   };
 
-  const onSave = async (afterCreate = false) => {
+  /**
+   * S-09: Save in edit mode. A linked row whose amount changed asks first (D-22). The write goes through
+   * `transactions.edit` with the row's `updatedAt`; a refusal (`stale_write` among them) puts the sheet back as the user left it.
+   */
+  const onSaveEdit = async (linkConfirmed: boolean) => {
+    const editing = state.editing;
+    const cmd = toEditCommand(state);
+    if (editing === null || cmd === null) {
+      setMessage(ERROR_MESSAGES.account_required!);
+      return;
+    }
+    if (editing.linked && amountChanged(state) && !linkConfirmed) {
+      setLinkedOpen(true);
+      return;
+    }
+    saving.current = true;
+    setMessage(null);
+    const { onSaved, onUndone } = session;
+    // Prototype 2180: a money-back or correction row says "Updated to"; the other kinds read as when created (PC-7).
+    // A masked amount the user did not retype stays masked in the toast (D-05c).
+    const keepMasked = amountHidden(state);
+    const toastText =
+      editing.fixed !== null
+        ? `Updated to ${keepMasked ? MASKED : formatMoneyRow(amount(state), 'none')}`
+        : savedMessage(state.chip, amount(state), state.fromId, state.toId, state.categoryId, keepMasked);
+    onClose();
+    try {
+      const result = await services.transactions.edit(editing.id, cmd);
+      if (result.ok) {
+        toast.show(toastText, onUndone === undefined ? { undoable: true } : { undoable: true, onUndone });
+        onSaved?.();
+      } else {
+        // A stale write: keep the edits and take the stored row's new token, so the next Save can go through.
+        if (result.error.rule === 'stale_write') {
+          const stored = await services.transactions.get(editing.id).catch(() => null);
+          if (stored?.ok) dispatchRaw({ type: 'rebase', expectedUpdatedAt: stored.value.updatedAt });
+        }
+        setMessage(result.error.message);
+        onReopen();
+      }
+    } catch {
+      setMessage(ERROR_MESSAGES.write_failed!);
+      onReopen();
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  const onSave = async (afterCreate = false, linkConfirmed = false) => {
     if (saving.current) return;
     if (block !== null) {
       onBlockedSave(block);
+      return;
+    }
+    if (state.editing !== null) {
+      await onSaveEdit(linkConfirmed);
       return;
     }
     if (!prewarm.loaded) return; // the accounts are still being read; the alert already says so if that failed
@@ -317,9 +431,12 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     }
   };
 
-  const spoken = typedNothing
-    ? `Amount ${formatTypedAmount('')}`
-    : `Amount ${formatMoneyDetail(amount(state), 'none')}${state.expr === '' ? '' : `, sum so far ${spokenExpression(state.expr)}`}`;
+  const hidden = amountHidden(state);
+  const spoken = hidden
+    ? MASKED_LABEL
+    : typedNothing
+      ? `Amount ${formatTypedAmount('')}`
+      : `Amount ${formatMoneyDetail(amount(state), 'none')}${state.expr === '' ? '' : `, sum so far ${spokenExpression(state.expr)}`}`;
 
   const field = (key: 'from' | 'to', label: string, id: AccountId | null) => {
     const name = accountName(id);
@@ -361,7 +478,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     <>
       <BottomSheet
         visible={visible}
-        title="Record something"
+        title={state.editing === null ? 'Record something' : 'Edit transaction'}
         onRequestClose={requestClose}
         returnFocusTo={returnFocusTo}
         footer={
@@ -377,15 +494,22 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
           >
             <Keypad compact={compact} onKey={(k) => dispatch({ type: 'key', key: k })} />
             <Button
-              label={block === null ? 'Save' : SAVE_REASON[block].label}
-              accessibilityLabel={block === null ? 'Save' : `Save, ${SAVE_REASON[block].spoken}`}
+              label={block === null ? (state.editing === null ? 'Save' : 'Save changes') : SAVE_REASON[block].label}
+              accessibilityLabel={
+                block === null ? (state.editing === null ? 'Save' : 'Save changes') : `Save, ${SAVE_REASON[block].spoken}`
+              }
               softDisabled={block !== null}
               onPress={() => void onSave()}
             />
           </View>
         }
       >
-        <ChipGroup<AddChip> label="Kind" options={CHIPS} value={state.chip} onChange={(chip) => dispatch({ type: 'chip', chip })} />
+        {state.editing?.fixed ? (
+          // Prototype 2867: a money-back or correction row keeps its kind, so its one chip is fixed.
+          <ChipGroup<'fixed'> label="Kind" options={[{ value: 'fixed', label: fixedLabel }]} value="fixed" onChange={() => {}} />
+        ) : (
+          <ChipGroup<AddChip> label="Kind" options={CHIPS} value={state.chip} onChange={(chip) => dispatch({ type: 'chip', chip })} />
+        )}
 
         <View style={{ gap: space[2] }}>
           <View accessible accessibilityLabel={spoken} accessibilityLiveRegion="polite" style={styles.amountLine}>
@@ -401,13 +525,13 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
               style={{
                 flex: 1,
                 textAlign: 'right',
-                color: typedNothing ? colors.n600 : colors.n900,
+                color: typedNothing && !hidden ? colors.n600 : hidden ? colors.n500 : colors.n900,
                 fontSize: type.figureLg.size,
                 lineHeight: type.figureLg.lineHeight,
                 fontWeight: '600',
               }}
             >
-              {formatTypedAmount(state.typed)}
+              {hidden ? MASKED : formatTypedAmount(state.typed)}
             </Text>
           </View>
           {state.calcMessage !== '' ? (
@@ -419,7 +543,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
           ) : null}
         </View>
 
-        {state.chip === 'Moved' ? null : (
+        {state.chip === 'Moved' || state.editing?.fixed ? null : (
           <CategoryGrid
             categories={tiles}
             value={state.categoryId}
@@ -433,22 +557,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
 
         <View style={[styles.fields, { gap: space[8] }]}>{fields}</View>
 
-        {alertLine !== null ? (
-          <View
-            accessible
-            accessibilityRole="alert"
-            style={[styles.alert, { backgroundColor: colors.attBg, borderRadius: radius.md, padding: space[12], gap: space[8] }]}
-          >
-            <View
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={[styles.alertMark, { borderColor: colors.att }]}
-            >
-              <Text style={{ color: colors.att, fontSize: type.micro.size, fontWeight: '600' }}>!</Text>
-            </View>
-            <Text style={{ flex: 1, color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{alertLine}</Text>
-          </View>
-        ) : null}
+        {clearsLine !== null ? <Notice text={clearsLine} /> : null}
+        {alertLine !== null ? <Notice text={alertLine} alert /> : null}
 
         <Pressable
           accessibilityRole="button"
@@ -575,6 +685,16 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         }}
       />
 
+      <LinkedAmountSheet
+        visible={linkedOpen}
+        records={session.edit === undefined ? [] : linkedRecordList(session.edit.detail, { hidden: (id) => session.edit?.maskedRowIds.has(id) === true, account: accountName, category: (id) => prewarm.categories.find((c) => c.id === id)?.name ?? null })}
+        onSave={() => {
+          setLinkedOpen(false);
+          void onSave(false, true);
+        }}
+        onBack={() => setLinkedOpen(false)}
+      />
+
       <BottomSheet visible={discardOpen} title="Discard this entry?" onRequestClose={() => setDiscardOpen(false)}>
         <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
           What you typed has not been saved.
@@ -591,6 +711,27 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         />
       </BottomSheet>
     </>
+  );
+}
+
+/**
+ * The `attBg` line with the warning mark (brief S-02 "Error"). An alert is a refusal or a missing field (role `alert`);
+ * without `alert` it is a warning that announces politely (S-09: the fields a kind change clears).
+ */
+function Notice({ text, alert = false }: { text: string; alert?: boolean }) {
+  const { colors, type, space, radius } = useTheme();
+  return (
+    <View
+      accessible
+      accessibilityRole={alert ? 'alert' : undefined}
+      accessibilityLiveRegion={alert ? undefined : 'polite'}
+      style={[styles.alert, { backgroundColor: colors.attBg, borderRadius: radius.md, padding: space[12], gap: space[8] }]}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.alertMark, { borderColor: colors.att }]}>
+        <Text style={{ color: colors.att, fontSize: type.micro.size, fontWeight: '600' }}>!</Text>
+      </View>
+      <Text style={{ flex: 1, color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{text}</Text>
+    </View>
   );
 }
 
