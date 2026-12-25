@@ -126,10 +126,12 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
 - Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
 - Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
+- Q (P2-T32): approve new copy "+ Add an account" (account picker, Moved with fewer than two accounts) and the quick-sheet button "Add {name}" when it was not opened by Save (the prototype only has "Add {name} and save the entry").
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
 - P2-T33: the filter variant of the category picker ("Every category", spending list then money-in list, S-10) — T29 built the single-kind add-sheet picker only.
 - P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
 - P2-T38/T35: the add sheet "More" label says "date, time" (brief) before those fields exist.
