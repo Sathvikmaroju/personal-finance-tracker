@@ -54,7 +54,8 @@ export function accountName(id: AccountId | null, row: Transaction, accounts: Re
   return accounts.get(id)?.name ?? '';
 }
 
-const VERB: Record<Transaction['kind'], string> = {
+/** The word a spoken label says for each kind (doc 19 §4: the sign is doubled with a word). */
+export const VERB: Record<Transaction['kind'], string> = {
   out: 'spent',
   in: 'received',
   back: 'came back',

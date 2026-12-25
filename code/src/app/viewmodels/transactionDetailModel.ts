@@ -12,7 +12,7 @@ import { isMaskedAmount } from '../../domain/masking';
 import type { IsoDate } from '../../domain/time';
 import { formatDate, formatTime } from '../format/dates';
 import { formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL, rowSign } from '../format/money';
-import { accountName } from './transactionListModel';
+import { accountName, VERB } from './transactionListModel';
 
 /** What the model needs from the rest of the app, read once per load. */
 export interface DetailLookups {
@@ -123,7 +123,8 @@ export function buildDetailModel(detail: TransactionDetail, lookups: DetailLooku
             const title = nameOf(g, detail, lookups, accountName(g.toAccountId, g, lookups.accounts));
             const hidden = isMaskedAmount(g, lookups.accounts, lookups.hideAll);
             const figure = hidden ? MASKED : formatMoneyRow(g.amount, 'none');
-            return { id: g.id, title, amount: figure, label: `${title}, ${hidden ? MASKED_LABEL : figure}` };
+            // The spoken label names the direction like a list row does (doc 19 §4): "the amount, came back, Eating Out".
+            return { id: g.id, title, amount: figure, label: `${hidden ? MASKED_LABEL : figure} ${VERB[g.kind]}, ${title}` };
           }),
         };
 

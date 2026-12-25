@@ -176,7 +176,7 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     else expect(screen.queryByLabelText(/^Still counted as spending, /)).toBeNull();
     expect(screen.getByText('Money that came back')).toBeOnTheScreen();
     // A money-back row carries the name of the row it came back from, not its account (prototype 4566).
-    await fireEvent.press(screen.getByRole('button', { name: `${await nameOfRow(parent)}, ${formatMoneyRow(back.amount, 'none')}` }));
+    await fireEvent.press(screen.getByRole('button', { name: `${formatMoneyRow(back.amount, 'none')} came back, ${await nameOfRow(parent)}` }));
     expect(navigation.push).toHaveBeenCalledWith('TransactionDetail', { id: back.id });
   });
 
@@ -186,7 +186,7 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     expect(await screen.findByText(formatMoneyDetail(back.amount, '+'))).toBeOnTheScreen();
     expect(screen.getByText('This came back from')).toBeOnTheScreen();
     expect(row('Into')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: /^.*, ₹/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /^₹[\d,.]+ spent, / }));
     expect(navigation.push).toHaveBeenCalledWith('TransactionDetail', { id: back.backOfId });
   });
 
