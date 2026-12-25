@@ -44,7 +44,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [~] T10 Design brief (decide phase)
 - [x] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService (7955fca)
 - [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
-- [~] T13 Payees: normalised names, repository, PayeeService
+- [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
 - [~] T14 AccountService.update and starting-balance edit (EX-08)
 - [ ] T15 record() with payees; edit, delete and duplicate
 - [ ] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
 - 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
 - 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
 - 2026-12-25: `npm run check` → exit 0, 697 passed (T07 in tree; after T08, T09).
@@ -115,7 +116,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
-- Copy review: payee_name_length, start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
+- Copy review: start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
 - Add a scan rule to check.js: reject a BOM or control characters in source files (heredoc escapes corrupted two files in P2-T02/T04).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
