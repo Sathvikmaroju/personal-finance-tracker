@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group I: P2-T23 (category merge with Undo), P2-T24 (TransactionQueryService + doc 22 tests), P2-T25 (UI kit + shared primitives, OQ-9)
-- **Status:** [~] groups A-H done; 22/44 committed; owner asleep — unattended rule active
+- **Task:** Group J: P2-T26 (add sheet S-02 + pre-warm), P2-T27 (accounts list S-11), P2-T28 (categories screens S-20/S-21/S-47)
+- **Status:** [~] groups A-I done; 25/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group I (3 agents). Then J (26 add sheet, 27 accounts list, 28 categories screens), K, L, M, N, O, P, Q.
+Run group J (screens; frontend-design build phase; brief is the authority). Then K, L, M, N, O, P, Q.
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 1164 passed (after T23, T24, T25; group I done).
 - 2026-12-25: `npm run check` → exit 0, 1068 passed; expo-doctor 20/20 (after T21, T22; group H done).
 - 2026-12-25: `npm run check` → exit 0, 997 passed (after T18, T20; group G done).
 - 2026-12-25: `npm run check` → exit 0, 991 passed (after T19; T18 staged, T20 in tree).
@@ -118,10 +119,12 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- (none) — overnight rule (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
+- Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
+- (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- Phase 5 (limits): T-109 — a merge may move a limit onto a repeating category; enforce "no limit on a repeating category" when limits are built (P2-T23).
 - P2-T44 exit check: `grep -r PendingScreen code/src` returns nothing (Transactions/Settings roots are interim placeholders until Tasks 30/40).
 - Tab re-tap (PC-2): second re-tap should reset only when the screen is at the top (prototype 1954-1956); first re-tap scroll-to-top on child screens (list tasks).
 - Doc 09 §7: persist navigation state across Android process death ("restored on app resume").
