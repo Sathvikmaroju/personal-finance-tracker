@@ -15,6 +15,20 @@ jest.mock('../../harness/HarnessScreen', () => {
   return { HarnessScreen: () => <MockText>Harness screen</MockText> };
 });
 
+// The built screens are tested in their own suites; here only their route registration is under test.
+jest.mock('../../screens/accounts/AccountsScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { AccountsScreen: () => <MockText>Accounts screen</MockText> };
+});
+jest.mock('../../screens/settings/CategoriesScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { CategoriesScreen: () => <MockText>Categories screen</MockText> };
+});
+jest.mock('../../screens/settings/CategoryEditorScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { CategoryEditorScreen: () => <MockText>Category editor screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -118,6 +132,16 @@ describe('RootNavigator', () => {
     await fireEvent.press(tab('Home'));
     await waitFor(() => expect(screen.getByText('Harness screen')).toBeOnTheScreen());
     expect(screen.queryByRole('header', { name: 'Accounts' })).toBeNull();
+  });
+
+  it('routes Accounts, Categories and CategoryEditor to their built screens (Tasks 27, 28)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'Accounts' }));
+    expect(await screen.findByText('Accounts screen')).toBeOnTheScreen();
+    await act(async () => ref.navigate('SettingsTab', { screen: 'Categories', initial: false }));
+    expect(await screen.findByText('Categories screen')).toBeOnTheScreen();
+    await act(async () => ref.navigate('SettingsTab', { screen: 'CategoryEditor', params: {}, initial: false }));
+    expect(await screen.findByText('Category editor screen')).toBeOnTheScreen();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {
