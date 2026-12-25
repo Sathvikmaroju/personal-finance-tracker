@@ -52,8 +52,8 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T18 UndoService (D-02, C-21) (698dba5)
 - [x] T19 Add-sheet view model (f1206d4)
 - [x] T20 Add-sheet components: chip group, keypad, category grid (d699d28)
-- [ ] T21 CategoryService through the Writer: create, update, delete, usage
-- [ ] T22 Navigation shell with React Navigation (BD-29, BD-35)
+- [~] T21 CategoryService through the Writer: create, update, delete, usage
+- [~] T22 Navigation shell with React Navigation (BD-29, BD-35)
 - [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
 - [ ] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
 - [ ] T25 UI kit: bottom sheet, toast with Undo, FAB

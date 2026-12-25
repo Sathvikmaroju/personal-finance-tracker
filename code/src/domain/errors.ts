@@ -46,6 +46,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   start_row: 'A starting balance goes only with its account',  // P2-T15 (plan copy)
   account_archived: 'This account is archived. Bring it back to change it.',  // BD-48 (prototype 4079, 4091)
   undo_empty: 'There is nothing to undo',  // P2-T18 (plan copy)
+  category_name_used: 'That name is already used',  // P2-T21 (S-47)
+  category_name_length: 'Use a shorter category name',  // P2-T21 (BD-15 limit; no digits per the plain-message rule)
   startup_check_failed: 'Your data needs a check before the app can open',
   newer_schema: 'This data was created by a newer version of the app',
 };
