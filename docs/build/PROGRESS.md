@@ -125,6 +125,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
 - Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
 - Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
+- Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
