@@ -5,12 +5,13 @@
  */
 import type { RowChange } from '../domain/changeSet';
 import { transactionRepository } from '../data/repositories/transactionRepository';
-import { categoryRepository, categorySnapshot, type CategoryRepository } from '../data/repositories/categoryRepository';
+import { categoryRepository, categorySnapshot, type CategoryRepository, type CategoryUsage } from '../data/repositories/categoryRepository';
 import { rowSnapshotRepository, type RowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
 import type { Category, CategoryId, CategoryKind, Transaction } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse } from '../domain/errors';
+import { paise, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { validateCategoryUpdate, validateNewCategory } from '../domain/validation/categoryRules';
@@ -53,7 +54,13 @@ export type LimitFate = 'none' | 'moved' | 'dropped';
 /** What a merge would do, for the confirm sheet (prototype line 2462): the transactions that move and the limit's fate. */
 export interface MergePreview {
   transactions: number;
+  /** The commitments (regular bills) that move. */
+  bills: number;
   limit: LimitFate;
+  /** The amount of the source's active limit, when it has one. */
+  sourceLimit?: Money;
+  /** The amount of the target's active limit, when it has one. */
+  targetLimit?: Money;
 }
 
 /** The refusals shared by `merge` and `previewMerge`, in one order. */
@@ -83,17 +90,31 @@ async function planLimits(
   sourceId: CategoryId,
   targetId: CategoryId,
   at: string,
-): Promise<{ fate: LimitFate; moves: string[]; deletes: string[]; changes: RowChange[] }> {
+): Promise<{
+  fate: LimitFate;
+  moves: string[];
+  deletes: string[];
+  changes: RowChange[];
+  sourceLimit?: Money;
+  targetLimit?: Money;
+}> {
   let targetHasActive = false;
+  let targetLimit: Money | undefined;
   for (const id of await categories.limitIdsUsing(targetId)) {
-    if ((await snapshots.get('spending_limits', id))?.is_active === 1) targetHasActive = true;
+    const row = await snapshots.get('spending_limits', id);
+    if (row?.is_active === 1) {
+      targetHasActive = true;
+      targetLimit = paise(Number(row.amount_paise));
+    }
   }
+  let sourceLimit: Money | undefined;
   const moves: string[] = [];
   const deletes: string[] = [];
   const changes: RowChange[] = [];
   for (const id of await categories.limitIdsUsing(sourceId)) {
     const before = await snapshots.get('spending_limits', id);
     if (before === null) continue;
+    if (before.is_active === 1) sourceLimit = paise(Number(before.amount_paise));
     if (before.is_active === 1 && targetHasActive) {
       deletes.push(id);
       changes.push({ table: 'spending_limits', id, before, after: null });
@@ -103,7 +124,7 @@ async function planLimits(
     }
   }
   const fate: LimitFate = deletes.length > 0 ? 'dropped' : moves.length > 0 ? 'moved' : 'none';
-  return { fate, moves, deletes, changes };
+  return { fate, moves, deletes, changes, sourceLimit, targetLimit };
 }
 
 export interface CategoryService {
@@ -137,6 +158,8 @@ export interface CategoryService {
   merge(sourceId: CategoryId, targetId: CategoryId): Promise<Result<MergeOutcome>>;
   /** Read only: the transactions that would move and the limit's fate, or the error `merge` would give. */
   previewMerge(sourceId: CategoryId, targetId: CategoryId): Promise<Result<MergePreview>>;
+  /** What uses the category: transactions, commitments and limits (the delete rule counts all three). */
+  usage(id: CategoryId): Promise<CategoryUsage>;
 }
 
 export function createCategoryService(deps: {
@@ -254,6 +277,8 @@ export function createCategoryService(deps: {
       return written.ok ? ok(undefined) : written;
     },
 
+    usage: (id) => categoryRepository(db).usage(id),
+
     async mergeTargets(sourceId) {
       const categories = categoryRepository(db);
       const source = await categories.getById(sourceId);
@@ -266,7 +291,14 @@ export function createCategoryService(deps: {
       const pair = await checkMergePair(categories, sourceId, targetId);
       if (!pair.ok) return pair;
       const limits = await planLimits(categories, rowSnapshotRepository(db), sourceId, targetId, clock.nowTimestamp());
-      return ok({ transactions: (await categories.usage(sourceId)).transactions, limit: limits.fate });
+      const preview: MergePreview = {
+        transactions: (await categories.usage(sourceId)).transactions,
+        bills: (await categories.commitmentIdsUsing(sourceId)).length,
+        limit: limits.fate,
+      };
+      if (limits.sourceLimit !== undefined) preview.sourceLimit = limits.sourceLimit;
+      if (limits.targetLimit !== undefined) preview.targetLimit = limits.targetLimit;
+      return ok(preview);
     },
 
     async merge(sourceId, targetId) {

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CategoryWithUsage } from '../../../application/categoryService';
 import type { CategoryKind } from '../../../domain/entities';
 import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
 import { storageError } from '../../../domain/errors';
 import { ICON_KEYS, type IconKey } from '../../../domain/icons';
+import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { InlineAlert } from '../../components/InlineAlert';
 import { Icon } from '../../components/Icon';
 import { OptionList } from '../../components/OptionList';
 import { PressOverlay } from '../../components/PressOverlay';
@@ -20,6 +22,7 @@ import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from './settingsParts';
+import { MergeCategorySheet } from './MergeCategorySheet';
 import { RenameCategorySheet } from './RenameCategorySheet';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
@@ -33,6 +36,9 @@ const ICON_COLUMNS = 6;
  * The prototype gives every tile the same label, "Choose this icon" (534), which cannot tell tiles apart.
  */
 const iconLabel = (key: IconKey): string => DEFAULT_CATEGORIES.find((c) => c.icon === key)?.name ?? key;
+
+/** New copy: a category that only a bill or a limit uses (the service refuses the delete; NC-7 has no line for it). */
+const BLOCKED_BY_OTHER = 'A bill or limit still uses this category. Merge it instead.';
 
 const KIND_OPTIONS = [
   { key: 'out', label: 'Money out', sub: 'Something you spend on' },
@@ -83,7 +89,7 @@ function IconGrid({ value, onPick }: { value: string; onPick: (icon: IconKey) =>
 
 /**
  * S-20 "Create a category" and S-21 editor, one route: `CategoryEditor` with no `categoryId` creates (prototype
- * `scr_newcategory` 3831), with one edits (`scr_editcategory` 4106). Merge and delete join the editor in Task 34.
+ * `scr_newcategory` 3831), with one edits (`scr_editcategory` 4106). Merge and delete (Task 34) sit below the icon grid.
  */
 export function CategoryEditorScreen({ navigation, route }: Props) {
   const categoryId = route.params?.categoryId;
@@ -201,7 +207,13 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
   const [category, setCategory] = useState<CategoryWithUsage | null | undefined>(undefined);
   const [renaming, setRenaming] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [targets, setTargets] = useState<readonly { id: string; name: string }[]>([]);
+  const [mergeInto, setMergeInto] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // Bills and limits also block a delete (FKs RESTRICT), so the count of transactions alone is not enough.
+  const [usedElsewhere, setUsedElsewhere] = useState(false);
   const toast = useToast();
+  const { colors, type } = useTheme();
 
   const load = useCallback(async () => {
     // A system category is not editable (T-101) and not listed, so it is as good as missing here.
@@ -210,6 +222,12 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       const editable = found !== undefined && !found.isSystem ? found : null;
       setCategory(editable);
       setFailed(false);
+      // BD-10: every other category of the same kind, with no cap.
+      setTargets(editable === null ? [] : await categories.mergeTargets(editable.id));
+      if (editable !== null) {
+        const use = await categories.usage(editable.id);
+        setUsedElsewhere(use.commitments + use.spendingLimits > 0);
+      }
       if (editable !== null) navigation.setOptions({ title: editable.name });
     } catch {
       // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).
@@ -280,6 +298,45 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       <Section title="Icon">
         <IconGrid value={category.icon} onPick={(icon) => void change({ icon })} />
       </Section>
+      {targets.length > 0 ? (
+        <Section title="Merge">
+          <RowGroup>
+            {targets.map((t) => (
+              <Row
+                key={t.id}
+                title={`Merge into ${t.name}`}
+                sub={n === 1 ? 'Moves the 1 transaction' : `Moves all ${n} transactions`}
+                chevron
+                onPress={() => setMergeInto({ id: t.id, name: t.name })}
+              />
+            ))}
+          </RowGroup>
+        </Section>
+      ) : null}
+      <Section title="Delete">
+        {n > 0 || usedElsewhere ? (
+          // T-100, NC-7: a used category cannot be deleted; the count and the way out (merge). New copy when only a
+          // bill or limit uses it (no count to give).
+          <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
+            {n === 0 ? BLOCKED_BY_OTHER : `${n === 1 ? '1 transaction uses' : `${n} transactions use`} this category. Merge it instead.`}
+          </Text>
+        ) : (
+          <Button label={`Delete ${category.name}`} variant="secondary" onPress={() => setDeleting(true)} />
+        )}
+      </Section>
+      <MergeCategorySheet
+        visible={mergeInto !== null}
+        source={{ id: category.id, name: category.name }}
+        target={mergeInto}
+        onClose={() => setMergeInto(null)}
+        onMerged={() => navigation.goBack()}
+      />
+      <DeleteCategorySheet
+        visible={deleting}
+        category={category}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => navigation.goBack()}
+      />
       <RenameCategorySheet
         visible={renaming}
         category={category}
@@ -287,6 +344,78 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
         onRenamed={() => void load()}
       />
     </ScreenBody>
+  );
+}
+
+/**
+ * S-21 delete confirm (NC-7, T-100, BD-53): "Delete {name}" and "Keep it". Only an unused category gets here; the
+ * service still refuses one that a bill or limit names, and that refusal shows inline with the way out. A delete
+ * shows a plain toast, never Undo (BD-53).
+ */
+function DeleteCategorySheet({
+  visible,
+  category,
+  onClose,
+  onDeleted,
+}: {
+  visible: boolean;
+  category: { id: string; name: string };
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const { categories } = useServices();
+  const toast = useToast();
+  const { colors, type, space } = useTheme();
+  const [message, setMessage] = useState<string | undefined>();
+  const busy = useRef(false);
+
+  useEffect(() => {
+    if (visible) setMessage(undefined);
+  }, [visible]);
+
+  const remove = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setMessage(undefined);
+    try {
+      const result = await categories.delete(category.id);
+      if (!result.ok) {
+        setMessage(
+          result.error.type === 'ReferenceInUse'
+            ? BLOCKED_BY_OTHER
+            : result.error.message,
+        );
+        return;
+      }
+      onClose();
+      toast.show(`${category.name} deleted`);
+      onDeleted();
+    } catch {
+      setMessage(storageError('write_failed').message);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title={`Delete ${category.name}?`}
+      onRequestClose={onClose}
+      footer={
+        <View style={{ gap: space[8] }}>
+          <Button label={`Delete ${category.name}`} variant="destructive" onPress={() => void remove()} />
+          <Button label="Keep it" variant="secondary" onPress={onClose} />
+        </View>
+      }
+    >
+      <View style={{ gap: space[12] }}>
+        <Text style={{ color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
+          No transactions use it. Deleting cannot be undone.
+        </Text>
+        {message !== undefined ? <InlineAlert>{message}</InlineAlert> : null}
+      </View>
+    </BottomSheet>
   );
 }
 

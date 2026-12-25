@@ -350,16 +350,44 @@ describe('CategoryService.merge (T-99, Q-14, BD-10, BD-53)', () => {
     expect(await limitsOf(target)).toEqual([{ id: 'lim-src', amount_paise: 100000 }]);
   });
 
-  test('previewMerge and the outcome name the limit fate: none, moved, dropped (prototype confirm sheet)', async () => {
+  test('previewMerge names the entries, bills and the active limits that decide the limit line (prototype 4136)', async () => {
     const { source, target } = await seed();
-    expect(unwrap(await cats.previewMerge(source, target))).toEqual({ transactions: 12, limit: 'none' });
+    expect(unwrap(await cats.previewMerge(source, target))).toEqual({ transactions: 12, bills: 1, limit: 'none' });
     await addLimit('lim-src', source, 100000);
-    expect(unwrap(await cats.previewMerge(source, target))).toEqual({ transactions: 12, limit: 'moved' });
+    expect(unwrap(await cats.previewMerge(source, target))).toEqual({
+      transactions: 12,
+      bills: 1,
+      limit: 'moved',
+      sourceLimit: paise(100000),
+    });
     await addLimit('lim-tgt', target, 250000);
     const dump = await dataDump();
-    expect(unwrap(await cats.previewMerge(source, target))).toEqual({ transactions: 12, limit: 'dropped' });
+    expect(unwrap(await cats.previewMerge(source, target))).toEqual({
+      transactions: 12,
+      bills: 1,
+      limit: 'dropped',
+      sourceLimit: paise(100000),
+      targetLimit: paise(250000),
+    });
     expect(await dataDump()).toBe(dump); // a preview writes nothing
     expect(unwrap(await cats.merge(source, target))).toEqual({ reassignedTransactions: 12, reassignedBills: 1, limit: 'dropped' });
+  });
+
+  test('previewMerge with a limit on the target only gives targetLimit', async () => {
+    const { source, target } = await seed();
+    await addLimit('lim-tgt', target, 250000);
+    expect(unwrap(await cats.previewMerge(source, target))).toEqual({
+      transactions: 12,
+      bills: 1,
+      limit: 'none',
+      targetLimit: paise(250000),
+    });
+  });
+
+  test('usage reports transactions, bills and limits of a category', async () => {
+    const { source } = await seed();
+    await addLimit('lim-src', source, 100000);
+    expect(await cats.usage(source)).toEqual({ transactions: 12, commitments: 1, spendingLimits: 1 });
   });
 
   test('the outcome limit fate is none and moved for the other two cases', async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import { InlineAlert } from './InlineAlert';
 
 type Props = Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'value' | 'onChangeText'> & {
   /** The accessible name. The prototype pairs a placeholder with an `aria-label` and no visible label (771, 886). */
@@ -56,36 +57,11 @@ export function TextField({ label, value, onChangeText, error, onFocus, onBlur, 
           ]}
         />
       </View>
-      {error !== undefined ? (
-        <View
-          style={[
-            styles.errorBox,
-            { backgroundColor: colors.attBg, borderRadius: radius.md, paddingVertical: space[12], paddingHorizontal: space[12], gap: space[8] },
-          ]}
-        >
-          {/* The warning mark (prototype 640): a 16 dp ring with "!", always beside the text (doc 19 §11). */}
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={[styles.mark, { borderColor: colors.att }]}
-          >
-            <Text style={{ color: colors.att, fontSize: type.micro.size, lineHeight: type.micro.size + 1, fontWeight: '700' }}>!</Text>
-          </View>
-          <Text
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-            style={{ flex: 1, color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}
-          >
-            {error}
-          </Text>
-        </View>
-      ) : null}
+      {error !== undefined ? <InlineAlert>{error}</InlineAlert> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   input: { minHeight: 52, borderWidth: 1 },
-  errorBox: { flexDirection: 'row', alignItems: 'flex-start' },
-  mark: { width: 16, height: 16, marginTop: 2, borderRadius: 8, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
 });
