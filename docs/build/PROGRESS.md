@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Phase 2 planning: router decision (ask owner), then write plans/phase-2.md
-- **Status:** [~] Phase 1 signed off by owner 2026-12-25
+- **Task:** Group A: P2-T01 (writer run(prepare)), P2-T02 (theme tokens), P2-T03 (calculator)
+- **Status:** [~] Phase 2 plan approved 2026-12-25; group A starting
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Gaps decided (G-32, 33, 35, 43, 61, 65; BD-30, BD-31 in design doc 32; G-60 waits for the Preferences screen). Write plans/phase-2.md (draft by a planner agent, main thread reviews), then owner approves the plan.
+Group A running: T01 dispatched to the main worktree (opus, high; inline in the plan, dispatched to save main-thread context; still gets both reviews), T02 and T03 dispatched in their own git worktrees. When each reports: apply worktree diffs in task order, run `npm run check`, review, commit + push. If stopped: check `git worktree list` for leftover worktrees.
 
 ## Phases
 
@@ -28,23 +28,56 @@ Gaps decided (G-32, 33, 35, 43, 61, 65; BD-30, BD-31 in design doc 32; G-60 wait
 
 Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
-## Phase 1 tasks (plan: docs/build/plans/phase-1.md)
+## Phase 2 tasks (plan: docs/build/plans/phase-2.md, approved by owner 2026-12-25)
 
-- [x] T01 Schema v1 DDL in node:sqlite (85 schema tests; e03368d)
-- [x] T02 `npm run check` scans (15 tests; 9fe367e)
-- [x] T03 Money + T-94 (12 tests; 7e54d24)
-- [x] T04 Entities, Result, DomainError, time ports, default categories (5715750)
-- [x] T05 TransactionValidator, account rules, EX-08 start (f07b3c5)
-- [x] T06 BalanceCalculator + InvariantAsserter (52dcc97)
-- [x] T07 SqlDatabase port, node adapter, bootstrap (7d04d87)
-- [x] T08 Repositories + canonical dump (0332c5c)
-- [x] T09 Single writer, atomic write, post-write INV-01 (3f7ec40)
-- [x] T10 Application services (06b6ee4)
-- [x] T11 Generators D-01/D-02 + T-93 (802c684)
-- [x] T12 T-86 replay + startup checks (622ab93)
-- [x] T13 Money formatter (19 tests; 5319fe3)
-- [x] T14 expo-sqlite adapter + developer harness (9d67b49; device smoke test passed 2026-12-25)
-- [x] P1-SR (verdict: READY FOR DEVICE TEST; 2 high + 1 medium → Phase 2 first tasks; 3 low fixed + startup decode gap fixed) Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
+Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14 · F 15/16/17 · G 18/19/20 · H 21/22 · I 23/24/25 · J 26/27/28 · K 29/30/31 · L 32/33/34 · M 35/36/37 · N 38/39/40 · O 41/42 · P 43 · Q 44
+
+- [ ] T01 Writer run(prepare): preconditions and plans built inside the write slot
+- [ ] T02 Theme tokens, WCAG audit (D-04), theme provider
+- [ ] T03 Calculator in exact integers (Q-5, Q-5a, FX-30, BD-39)
+- [ ] T04 INV-01 from a lean read; read counts pinned
+- [ ] T05 Validator rules BD-31 and FX-50; message copy check
+- [ ] T06 Change sets: inversion and apply order (pure domain)
+- [ ] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row
+- [ ] T08 Edit rules and linked records (pure domain)
+- [ ] T09 Icon set, prototype category icons, account icon validation
+- [ ] T10 Design brief (decide phase)
+- [ ] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService
+- [ ] T12 Formatter: signs, owed, masked, row and detail forms; dates and times
+- [ ] T13 Payees: normalised names, repository, PayeeService
+- [ ] T14 AccountService.update and starting-balance edit (EX-08)
+- [ ] T15 record() with payees; edit, delete and duplicate
+- [ ] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
+- [ ] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03)
+- [ ] T18 UndoService (D-02, C-21)
+- [ ] T19 Add-sheet view model
+- [ ] T20 Add-sheet components: chip group, keypad, category grid
+- [ ] T21 CategoryService through the Writer: create, update, delete, usage
+- [ ] T22 Navigation shell with React Navigation (BD-29, BD-35)
+- [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
+- [ ] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
+- [ ] T25 UI kit: bottom sheet, toast with Undo, FAB
+- [ ] T26 Add sheet (S-02) with pre-warm and three-tap entry
+- [ ] T27 Accounts list under Home (S-11) with Hide all
+- [ ] T28 Categories list, new category, editor, rename (S-20, S-21, S-47)
+- [ ] T29 Category picker and inline create (S-04, G-32)
+- [ ] T30 Transaction row and Transactions list (S-07)
+- [ ] T31 Create and edit account (S-13); Account set-up
+- [ ] T32 Account picker and "Add an account first" (S-03)
+- [ ] T33 Filter and search (S-10, G-65, BD-40)
+- [ ] T34 Category merge and delete UI
+- [ ] T35 Payee and note in More (G-33)
+- [ ] T36 Transaction detail (S-08), delete, duplicate
+- [ ] T37 Account detail (S-12, G-61)
+- [ ] T38 Date and time sheets (S-06, C-09, FX-30 d)
+- [ ] T39 Home (S-01 partial, BD-38)
+- [ ] T40 Settings (S-19, BD-36)
+- [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
+- [ ] T42 Onboarding (S-31, BD-37) and Getting started
+- [ ] T43 Edit transaction (S-09, C-33)
+- [ ] T44 Polish and accessibility review
+
+Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
