@@ -10,6 +10,8 @@ import { accountRepository, accountSnapshot, mapAccountRow } from '../accountRep
 import { categoryRepository } from '../categoryRepository';
 import { diagnosticsRepository } from '../diagnosticsRepository';
 import { metaRepository } from '../metaRepository';
+import { RowDecodeError } from '../rowDecodeError';
+import { preferencesRepository } from '../preferencesRepository';
 import { mapTransactionRow, transactionRepository } from '../transactionRepository';
 
 const AT = '2026-08-16T12:00:00+05:30';
@@ -222,7 +224,7 @@ describe('categoryRepository', () => {
     expect(await categoryRepository(db).getById('interest')).toEqual({
       id: 'interest',
       name: 'Interest & charges',
-      icon: 'tag',
+      icon: 'interest',
       kind: 'out',
       essentialDefault: true,
       repeatingDefault: true,
@@ -552,5 +554,45 @@ describe('repositories run on a transaction executor', () => {
     ).rejects.toThrow('abort');
     expect(await transactionRepository(db).getById(spend3000.id)).toBeNull();
     expect(await metaRepository(db).canonicalVersion()).toBe(0);
+  });
+});
+
+describe('preferencesRepository (BD-34)', () => {
+  test('reads the defaults of a fresh database', async () => {
+    expect(await preferencesRepository(db).get()).toEqual({
+      hideAll: false,
+      theme: 'light',
+      palette: 'sage',
+      monthStartDay: 1,
+      yearStartMonth: 1,
+      showNotes: true,
+      decimals: 2,
+      onboardingDone: false,
+    });
+  });
+
+  test('setHideAll and setOnboardingDone write one row each and read back', async () => {
+    const repo = preferencesRepository(db);
+    await repo.setHideAll(true);
+    await repo.setOnboardingDone();
+    expect(await repo.get()).toMatchObject({ hideAll: true, onboardingDone: true });
+    await repo.setHideAll(false);
+    expect(await repo.get()).toMatchObject({ hideAll: false, onboardingDone: true });
+  });
+
+  test('a stored hide_all of 2 throws RowDecodeError that names the column, not the value', async () => {
+    await db.exec('PRAGMA ignore_check_constraints = ON');
+    await db.run('UPDATE preferences SET hide_all = 2 WHERE id = 1');
+    await db.exec('PRAGMA ignore_check_constraints = OFF');
+    const read = preferencesRepository(db).get();
+    await expect(read).rejects.toThrow(RowDecodeError);
+    await expect(read).rejects.toThrow(/preferences\.hide_all/);
+  });
+
+  test('a stored onboarding_done of 2 throws RowDecodeError', async () => {
+    await db.exec('PRAGMA ignore_check_constraints = ON');
+    await db.run('UPDATE preferences SET onboarding_done = 2 WHERE id = 1');
+    await db.exec('PRAGMA ignore_check_constraints = OFF');
+    await expect(preferencesRepository(db).get()).rejects.toThrow(/preferences\.onboarding_done/);
   });
 });

@@ -89,7 +89,7 @@ const categories = table('categories', [
   'created_at TEXT NOT NULL',
   'updated_at TEXT NOT NULL',
   idCheck('ck_categories_'),
-  check('ck_categories_name', 'name = trim(name) AND length(name) BETWEEN 1 AND 30'),
+  check('ck_categories_name', 'name = trim(name) AND length(name) BETWEEN 1 AND 40'),
   check('ck_categories_icon', 'length(icon) > 0'),
   check('ck_categories_kind', `kind IN ('in', 'out')`),
   boolCheck('ck_categories_', 'essential_default'),
@@ -301,6 +301,7 @@ const preferences = table('preferences', [
   'app_lock_enabled INTEGER NOT NULL DEFAULT 0',
   'show_notes INTEGER NOT NULL DEFAULT 1',
   'hide_all INTEGER NOT NULL DEFAULT 0',
+  'onboarding_done INTEGER NOT NULL DEFAULT 0',
   'lock_delay_seconds INTEGER NOT NULL DEFAULT 60',
   `notification_settings TEXT NOT NULL DEFAULT '{"notifyBills":false,"notifyCheck":false,"notifyReview":false}'`,
   check('ck_prefs_id', 'id = 1'),
@@ -319,6 +320,7 @@ const preferences = table('preferences', [
   boolCheck('ck_prefs_', 'app_lock_enabled'),
   boolCheck('ck_prefs_', 'show_notes'),
   boolCheck('ck_prefs_', 'hide_all'),
+  boolCheck('ck_prefs_', 'onboarding_done'),
   check('ck_prefs_lock_delay_seconds', 'lock_delay_seconds IN (0, 60, 300, 900)'),
   check('ck_prefs_notification_settings', 'json_valid(notification_settings)'),
 ]);
@@ -433,11 +435,11 @@ export function systemSeedStatements(at: string): readonly SeedStatement[] {
     },
     {
       sql: CATEGORY_SEED_SQL,
-      params: ['interest', 'Interest & charges', 'tag', 'out', 1, 1, 1, 0, at, at],
+      params: ['interest', 'Interest & charges', 'interest', 'out', 1, 1, 1, 0, at, at],
     },
     {
       sql: CATEGORY_SEED_SQL,
-      params: ['not_recorded', 'Not recorded', 'tag', 'out', 0, 0, 1, 0, at, at],
+      params: ['not_recorded', 'Not recorded', 'not_recorded', 'out', 0, 0, 1, 0, at, at],
     },
   ];
 }

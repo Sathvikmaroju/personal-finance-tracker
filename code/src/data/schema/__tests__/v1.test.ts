@@ -157,7 +157,7 @@ const REJECT_CASES: [string, Run, RegExp][] = [
   ['accounts: created_at 16/08/2026', (db) => insertAccount(db, { id: 'a2', name: 'P', created_at: '16/08/2026' }), /ck_accounts_created_at_ts/],
   ['accounts: active bank beside active Bank', (db) => insertAccount(db, { id: 'a2', name: 'bank' }), /UNIQUE constraint failed/],
   // categories
-  ['categories: name of 31 chars', (db) => insertCategory(db, { id: 'c2', name: 'x'.repeat(31) }), /ck_categories_name/],
+  ['categories: name of 41 chars (BD-34)', (db) => insertCategory(db, { id: 'c2', name: 'x'.repeat(41) }), /ck_categories_name/],
   ['categories: kind x', (db) => insertCategory(db, { id: 'c2', name: 'K', kind: 'x' }), /ck_categories_kind/],
   ['categories: in with essential_default 1', (db) => insertCategory(db, { id: 'c2', name: 'K', kind: 'in', essential_default: 1 }), /ck_categories_essential_default/],
   ['categories: in with repeating_default 1', (db) => insertCategory(db, { id: 'c2', name: 'K', kind: 'in', repeating_default: 1 }), /ck_categories_repeating_default/],
@@ -248,6 +248,7 @@ const REJECT_CASES: [string, Run, RegExp][] = [
   ['preferences: palette red', (db) => insertPrefs(db, { palette: 'red' }), /ck_prefs_palette/],
   ['preferences: year_start_month 2', (db) => insertPrefs(db, { year_start_month: 2 }), /ck_prefs_year_start_month/],
   ['preferences: lock_delay_seconds 30', (db) => insertPrefs(db, { lock_delay_seconds: 30 }), /ck_prefs_lock_delay_seconds/],
+  ['preferences: onboarding_done 2 (BD-34)', (db) => insertPrefs(db, { onboarding_done: 2 }), /ck_prefs_onboarding_done_bool/],
   ['preferences: notification_settings {bad', (db) => insertPrefs(db, { notification_settings: '{bad' }), /ck_prefs_notification_settings/],
   // app_meta
   ['app_meta: install_id of 35 chars', (db) => insertMeta(db, { install_id: 'a'.repeat(35) }), /ck_meta_install_id/],
@@ -281,6 +282,8 @@ const ACCEPT_CASES: [string, Run][] = [
   ['move bank to outside with outside_label (T-28)', (db) =>
     insertTx(db, { ...MOVE, to_account_id: 'outside', outside_label: 'Mutual fund' })],
   ['subtype loan on an owed account (D-03c)', (db) => insertCard(db, { id: 'acc-loan', name: 'Loan', subtype: 'loan' })],
+  ['categories: name of 40 chars (BD-34)', (db) => insertCategory(db, { id: 'c2', name: 'x'.repeat(40) })],
+  ['preferences: onboarding_done 1 (BD-34)', (db) => insertPrefs(db, { onboarding_done: 1 })],
   ['archived BANK beside active Bank', (db) => insertAccount(db, { id: 'a2', name: 'BANK', is_archived: 1 })],
   ['delete a payee: transactions.payee_id becomes NULL (SET NULL)', (db) => {
     insertPayee(db);
@@ -313,8 +316,8 @@ test('system seed rows match doc 03 §14', () => {
   ]);
   expect(db.prepare(`SELECT id, name, icon, kind, essential_default, repeating_default, is_system, sort_order
     FROM categories ORDER BY id`).all()).toEqual([
-    { id: 'interest', name: 'Interest & charges', icon: 'tag', kind: 'out', essential_default: 1, repeating_default: 1, is_system: 1, sort_order: 0 },
-    { id: 'not_recorded', name: 'Not recorded', icon: 'tag', kind: 'out', essential_default: 0, repeating_default: 0, is_system: 1, sort_order: 0 },
+    { id: 'interest', name: 'Interest & charges', icon: 'interest', kind: 'out', essential_default: 1, repeating_default: 1, is_system: 1, sort_order: 0 },
+    { id: 'not_recorded', name: 'Not recorded', icon: 'not_recorded', kind: 'out', essential_default: 0, repeating_default: 0, is_system: 1, sort_order: 0 },
   ]);
   expect(db.prepare(`SELECT COUNT(*) AS n FROM accounts WHERE created_at = ? AND updated_at = ?`).get(AT, AT)).toEqual({ n: 2 });
   expect(db.prepare(`SELECT COUNT(*) AS n FROM categories WHERE created_at = ? AND updated_at = ?`).get(AT, AT)).toEqual({ n: 2 });

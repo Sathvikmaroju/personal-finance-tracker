@@ -1,8 +1,8 @@
 import type { AccountSubtype } from './entities';
 
 /**
- * The icon set: the prototype `iconPath` keys (lines 1355-1378) plus `tag`, the system-category
- * seed icon (doc 03 §14), drawn as `other`.
+ * The icon set: the prototype `iconPath` keys (lines 1355-1378) plus `tag` (doc 03 §14), drawn as
+ * `other`. The system categories interest and not_recorded use their own glyphs (BD-45).
  */
 export const ICON_KEYS = [
   'food',

@@ -60,11 +60,12 @@ A card without a due day is valid in the database; `TransactionValidator`/`Accou
 ## 2. `categories`
 
 > Amended 2026-11-15 per D-18a, EX-08.
+> Amended 2026-12-25 per BD-15, BD-34.
 
 | Field | Type | Null | Default | Validation |
 |---|---|---|---|---|
 | `id` | TEXT PK | No | uuid | `CHECK (length(id) > 0)`. UUIDv4 for user rows. Fixed IDs `interest` and `not_recorded` for the two system rows (§14) |
-| `name` | TEXT | No | — | `CHECK (name = trim(name) AND length(name) BETWEEN 1 AND 30)`; unique case-insensitively |
+| `name` | TEXT | No | — | `CHECK (name = trim(name) AND length(name) BETWEEN 1 AND 40)` (40 per BD-15, BD-34; was 30); unique case-insensitively |
 | `icon` | TEXT | No | `'tag'` | `CHECK (length(icon) > 0)`; from icon set |
 | `kind` | TEXT | No | — | `CHECK (kind IN ('in', 'out'))` |
 | `essential_default` | INTEGER(bool) | No | 0 | Only meaningful when `kind='out'`; `CHECK (kind = 'out' OR essential_default = 0)` |
@@ -278,6 +279,7 @@ Appended whenever `expected_amount_paise` changes; drives the price-change alert
 ## 10. `preferences`
 
 > Amended 2026-11-15 per D-05a, D-15, D-16, D-16a, D-28, D-30a, D-30b, P0-17a, G-60.
+> Amended 2026-12-25 per BD-34.
 
 Single row, `id = 1`. All columns, including the ones carried over from the earlier spec:
 
@@ -295,6 +297,7 @@ Single row, `id = 1`. All columns, including the ones carried over from the earl
 | `app_lock_enabled` | INTEGER(bool) | No | 0 | `CHECK (app_lock_enabled IN (0, 1))`. Renamed from `biometric_enabled` (assistant's call, matches D-10a "app lock"). App lock is off until the user turns it on (prototype line 1025, `lockOn`) |
 | `show_notes` | INTEGER(bool) | No | 1 | `CHECK (show_notes IN (0, 1))`. Shows the note in transaction rows (doc 11 S-30; prototype lines 1025, 3881) |
 | `hide_all` | INTEGER(bool) | No | 0 | `CHECK (hide_all IN (0, 1))`. Global "Hide all" switch (D-05a). 1 masks every account as if each were private. Display only. Totals stay visible (D-05e) |
+| `onboarding_done` | INTEGER(bool) | No | 0 | `CHECK (onboarding_done IN (0, 1))`. 1 once first-run onboarding is done. Added 2026-12-25 per BD-34 |
 | `lock_delay_seconds` | INTEGER | No | 60 | `CHECK (lock_delay_seconds IN (0, 60, 300, 900))`: Immediately, 1, 5, 15 minutes; default 1 minute (P0-17a; prototype lines 1025, 1253) |
 | `notification_settings` | TEXT (JSON) | No | `'{"notifyBills":false,"notifyCheck":false,"notifyReview":false}'` | `CHECK (json_valid(notification_settings))`. One boolean per reminder; key names from prototype lines 3888-3890. Every reminder is off until the user turns it on (D-28) |
 
@@ -394,6 +397,7 @@ Schema version is stored in `app_meta` and mirrored in every backup and CSV expo
 ## 14. System rows seeded in schema v1
 
 > Amended 2026-11-15 per EX-08, D-18a, D-29 (prototype lines 1054, 1065 for the IDs and names).
+> Amended 2026-12-25 per BD-45.
 
 Schema v1 inserts these four rows. Their IDs are fixed text, not UUIDs. The same four IDs exist in every install, so a CSV import that resolves references by ID alone works across installs (doc 16 §2). User rows keep UUIDv4. Timestamps are set at first launch.
 
@@ -410,7 +414,7 @@ Schema v1 inserts these four rows. Their IDs are fixed text, not UUIDs. The same
 
 | id | name | icon | kind | essential_default | repeating_default | is_system | sort_order |
 |---|---|---|---|---|---|---|---|
-| `interest` | `Interest & charges` | `tag` | `out` | 1 | 1 | 1 | 0 |
-| `not_recorded` | `Not recorded` | `tag` | `out` | 0 | 0 | 1 | 0 |
+| `interest` | `Interest & charges` | `interest` | `out` | 1 | 1 | 1 | 0 |
+| `not_recorded` | `Not recorded` | `not_recorded` | `out` | 0 | 0 | 1 | 0 |
 
 Flags: essential and repeating, as in the prototype (line 1065; BD-20). `not_recorded` is the category of every `correction`, in both directions, from side or to side. System rows are never deleted, renamed or archived by the user.

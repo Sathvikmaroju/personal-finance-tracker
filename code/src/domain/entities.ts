@@ -66,6 +66,21 @@ export interface Transaction {
   readonly updatedAt: IsoTimestamp;
 }
 
+export type Theme = 'system' | 'light' | 'dark';
+export type Palette = 'sage' | 'warm' | 'sophisticated' | 'emerald' | 'midnight' | 'berry' | 'ink' | 'slate';
+
+/** The preferences row (doc 03 §10): only the columns Phase 2 reads. Show paise and follow-system wait for G-60. */
+export interface Preferences {
+  readonly hideAll: boolean;
+  readonly theme: Theme;
+  readonly palette: Palette;
+  readonly monthStartDay: number;
+  readonly yearStartMonth: number;
+  readonly showNotes: boolean;
+  readonly decimals: number;
+  readonly onboardingDone: boolean;
+}
+
 /** Fixed IDs of the system rows seeded in schema v1 (doc 03 §14). */
 export const SYSTEM_IDS = {
   startingBalance: 'starting_balance',
