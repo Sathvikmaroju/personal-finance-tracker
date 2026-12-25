@@ -184,6 +184,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-41 | Default account (Q9) | **Last used** (account of the most recent entry of that chip), else the first asset account in display order. No new storage. | [Certain] Owner, 2026-12-25 (Phase 2 plan questions). |
 | BD-42 | Builds (Q10a) | **No local Android toolchain setup for now.** Day-to-day device testing stays in Expo Go. The BD-25 APK size check uses a local release build only if a toolchain is already set up; otherwise **one EAS cloud build** at Phase 2 close. No `expo-dev-client`. | [Certain] Owner, 2026-12-25; supersedes the same-day "local setup" answer. |
 | BD-43 | Owner's device (Q10b) | **Owner's phone is the reference phone:** 3-4 GB RAM class, Android 14+. Note: newer than BD-26's Android 10 floor, so older-Android behaviour is not device-tested. | [Certain] Owner, 2026-12-25 (Phase 2 plan questions). |
+| BD-44 | Savings account icon | **Reuse the bank glyph** (`accountIconForSubtype('savings')` → `bank`). The prototype draws no Savings glyph. | [Certain] Owner, 2026-12-25 (P2-T09). |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through

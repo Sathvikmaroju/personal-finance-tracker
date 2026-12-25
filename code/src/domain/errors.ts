@@ -37,6 +37,9 @@ export const ERROR_MESSAGES: Record<string, string> = {
   write_failed: 'This could not be saved. Nothing was changed',
   stale_write: 'This changed while you were looking at it. Nothing was saved. Try again.',
   not_recorded_correction_only: 'Not recorded is only for balance fixes. Choose another category',  // BD-31; copy from plan Task 5, queued for copy review
+  below_refunded: 'The amount cannot be less than what already came back',  // P2-T08 (plan copy)
+  duplicate_not_allowed: 'This kind of entry cannot be copied',  // P2-T08 (plan copy)
+  icon_unknown: 'Choose an icon from the list',  // P2-T09 (plan copy)
   startup_check_failed: 'Your data needs a check before the app can open',
   newer_schema: 'This data was created by a newer version of the app',
 };
