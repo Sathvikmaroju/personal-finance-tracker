@@ -65,13 +65,13 @@ function TimeForm({ time, later, onSet, onClose }: { time: HhMm; later: HhMm | n
   const hint = parsed === null ? RANGE_HINT : tooLate ? FUTURE_TIME_MESSAGE : HINT;
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: space[16] }}>
       <View style={[styles.fieldsRow, { gap: space[8] }]}>
         <ClockField label="Hour" accessibilityLabel="Hour, 1 to 12" value={fields.hh} onChange={(hh) => set({ hh })} />
         <Text
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={{ color: colors.n600, fontSize: type.figureLg.size, lineHeight: 64, fontWeight: '600' }}
+          style={{ color: colors.n600, fontSize: type.figureLg.size, lineHeight: type.figureLg.lineHeight, fontWeight: '600' }}
         >
           :
         </Text>

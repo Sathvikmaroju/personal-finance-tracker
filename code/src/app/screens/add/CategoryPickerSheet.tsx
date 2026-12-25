@@ -60,7 +60,7 @@ export function CategoryPickerSheet({ visible, kind, selectedId, onPick, onCreat
   return (
     <BottomSheet visible={visible} title="Category" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
       {loadFailed ? (
-        <EmptyState variant="plain" message={LOAD_FAILED} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={prewarm.retry} />
       ) : (
         <>
           {showSearch ? (

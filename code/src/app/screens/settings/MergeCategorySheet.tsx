@@ -59,6 +59,8 @@ export function MergeCategorySheet({ visible, source, target, onClose, onMerged 
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [message, setMessage] = useState<string | undefined>();
   const busy = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Each opening reads the preview afresh with no old error.
   useEffect(() => {
@@ -66,6 +68,7 @@ export function MergeCategorySheet({ visible, source, target, onClose, onMerged 
     let active = true;
     setPreview(null);
     setMessage(undefined);
+    setLoadFailed(false);
     categories
       .previewMerge(source.id, target.id)
       .then((result) => {
@@ -74,12 +77,15 @@ export function MergeCategorySheet({ visible, source, target, onClose, onMerged 
         else setMessage(result.error.message);
       })
       .catch(() => {
-        if (active) setMessage(LOAD_FAILED);
+        if (active) {
+          setMessage(LOAD_FAILED);
+          setLoadFailed(true);
+        }
       });
     return () => {
       active = false;
     };
-  }, [visible, categories, source.id, target]);
+  }, [visible, categories, source.id, target, attempt]);
 
   const merge = async () => {
     if (target === null || preview === null || busy.current) return;
@@ -121,6 +127,7 @@ export function MergeCategorySheet({ visible, source, target, onClose, onMerged 
           </Text>
         ) : null}
         {message !== undefined ? <InlineAlert>{message}</InlineAlert> : null}
+        {loadFailed && preview === null ? <Button label="Retry" variant="secondary" onPress={() => setAttempt((n) => n + 1)} /> : null}
       </View>
     </BottomSheet>
   );

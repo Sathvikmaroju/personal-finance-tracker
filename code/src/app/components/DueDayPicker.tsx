@@ -10,9 +10,11 @@ type Props = {
   label?: string;
 };
 
-const COLUMNS = 7;
+/** 5 columns: a cell is at least 48 dp wide down to a 320 dp screen (19_Accessibility §1). */
+export const DUE_DAY_COLUMNS = 5;
+const COLUMNS = DUE_DAY_COLUMNS;
 const DAYS = 31;
-const CELL_HEIGHT = 44;
+const CELL_HEIGHT = 48;
 
 /**
  * The payment due day of a card (S-13, FX-17): a grid of the days 1 to 31, one choice, always required. A cell is read

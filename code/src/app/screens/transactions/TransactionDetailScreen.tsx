@@ -212,16 +212,16 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
               key={r.key}
               accessible
               accessibilityLabel={`${r.key}, ${r.value}`}
-              style={[styles.detailRow, { paddingVertical: space[12], paddingHorizontal: 14, gap: space[16] }]}
+              style={[styles.detailRow, { paddingVertical: space[12], paddingHorizontal: space[16], gap: space[16] }]}
             >
-              <Text style={{ flexShrink: 0, color: colors.n600, fontSize: type.caption.size, lineHeight: 20 }}>{r.key}</Text>
-              <Text style={{ flex: 1, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: 20 }}>{r.value}</Text>
+              <Text style={{ flexShrink: 0, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>
+              <Text style={{ flex: 1, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{r.value}</Text>
             </View>
           ))}
         </RowGroup>
 
         {model.linked !== null ? (
-          <View style={{ backgroundColor: colors.infoBg, borderRadius: radius.md, padding: 14, gap: space[8] }}>
+          <View style={{ backgroundColor: colors.infoBg, borderRadius: radius.md, padding: space[16], gap: space[8] }}>
             <Text style={{ color: colors.info, fontSize: type.caption.size, lineHeight: type.caption.lineHeight, fontWeight: '600' }}>{model.linked.title}</Text>
             {model.linked.rows.map((l) => (
               <Pressable

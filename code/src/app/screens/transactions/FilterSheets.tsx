@@ -33,7 +33,7 @@ export function MonthSheet({
 }: Opener & { visible: boolean; today: string; selected: string | null; onPick: (month: string) => void; onClose: () => void }) {
   const choices = useMemo(() => monthChoices(today, selected), [today, selected]);
   return (
-    <BottomSheet visible={visible} title="Choose month" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
+    <BottomSheet visible={visible} title="Choose a month" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
       <OptionList
         options={choices.map((c) => ({ key: c.key, label: c.label }))}
         selectedKey={selected ?? ''}
@@ -88,7 +88,7 @@ export function CategoryFilterSheet({
   return (
     <BottomSheet visible={visible} title="Filter by category" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
       {loadFailed ? (
-        <EmptyState variant="plain" message={LOAD_FAILED} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={prewarm.retry} />
       ) : (
         <>
           {showSearch ? <TextField label="Search categories" placeholder="Search categories" value={query} onChangeText={setQuery} /> : null}
@@ -151,6 +151,7 @@ export function PayeeFilterSheet({
   const { payees } = useServices();
   const [list, setList] = useState<readonly Payee[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Read when the sheet opens: the pre-warm cache holds only the six used last.
   useEffect(() => {
@@ -168,7 +169,7 @@ export function PayeeFilterSheet({
     return () => {
       active = false;
     };
-  }, [visible, payees]);
+  }, [visible, payees, attempt]);
 
   const options: Option[] = [
     { key: ALL_KEY, label: 'Everyone' },
@@ -177,7 +178,7 @@ export function PayeeFilterSheet({
   return (
     <BottomSheet visible={visible} title="Filter by payee" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
       {failed && list === null ? (
-        <EmptyState variant="plain" message={LOAD_FAILED} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => setAttempt((n) => n + 1)} />
       ) : (
         <OptionList
           options={options}

@@ -45,6 +45,7 @@ export function AccountPickerSheet({ visible, field, selectedId, allowOutside = 
   const { accounts, preferences } = useServices();
   const [balances, setBalances] = useState<Balances | null>(null);
   const [balancesFailed, setBalancesFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Each opening reads the balances again, so a figure is never older than the last write.
   useEffect(() => {
@@ -62,7 +63,7 @@ export function AccountPickerSheet({ visible, field, selectedId, allowOutside = 
     return () => {
       active = false;
     };
-  }, [visible, accounts, preferences]);
+  }, [visible, accounts, preferences, attempt]);
 
   const have = useMemo(() => prewarm.accounts.filter((a) => a.class === 'asset'), [prewarm.accounts]);
   const owe = useMemo(() => prewarm.accounts.filter((a) => a.class === 'owed'), [prewarm.accounts]);
@@ -100,7 +101,7 @@ export function AccountPickerSheet({ visible, field, selectedId, allowOutside = 
   return (
     <BottomSheet visible={visible} title={field === 'to' ? 'Into which account?' : 'Paid from'} onRequestClose={onClose} returnFocusTo={returnFocusTo}>
       {loadFailed ? (
-        <EmptyState variant="plain" message={LOAD_FAILED} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={prewarm.retry} />
       ) : (
         <>
           <View accessibilityRole="radiogroup" accessibilityLabel="Account" style={{ gap: space[16] }}>
@@ -123,7 +124,12 @@ export function AccountPickerSheet({ visible, field, selectedId, allowOutside = 
             ) : null}
           </View>
           {balancesFailed ? (
-            <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{LOAD_FAILED}</Text>
+            <View style={{ gap: space[4] }}>
+              <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{LOAD_FAILED}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setAttempt((n) => n + 1)} style={{ minHeight: 48, justifyContent: 'center' }}>
+                <Text style={{ color: colors.acc600, fontSize: type.bodyStrong.size, lineHeight: type.bodyStrong.lineHeight, fontWeight: '600' }}>Retry</Text>
+              </Pressable>
+            </View>
           ) : null}
           {onAdd ? (
             <Pressable accessibilityRole="button" onPress={onAdd} style={{ minHeight: 48, justifyContent: 'center' }}>

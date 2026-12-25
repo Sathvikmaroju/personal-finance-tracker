@@ -253,7 +253,7 @@ function CategoryRow({
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: type.body.size - 1, color: chosen ? colors.n800 : colors.n600 }}>
+          <Text style={{ flexShrink: 1, fontSize: type.body.size, lineHeight: type.body.lineHeight, color: chosen ? colors.n800 : colors.n600 }}>
             {label}
           </Text>
           <Icon name="chevron_right" size={14} color={colors.n400} strokeWidth={2} />
@@ -317,13 +317,12 @@ function Chip({
 }
 
 const styles = StyleSheet.create({
-  searchRow: { flexDirection: 'row' },
-  search: { flex: 1, minWidth: 0 },
+  searchRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  search: { flex: 1, minWidth: 160 },
   clear: { position: 'absolute', top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
   category: {
     flex: 0,
     flexShrink: 0,
-    maxWidth: 140,
     minHeight: 48,
     borderWidth: 1,
     flexDirection: 'row',

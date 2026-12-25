@@ -369,7 +369,7 @@ const CASES: Case[] = [
     options: { hidden: PRIVATE_FIGURES },
   },
   ...[
-    ['Choose month', 'Choose month'],
+    ['Choose month', 'Choose a month'],
     ['Category filter, all categories', 'Filter by category'],
     ['Filter by account', 'Filter by account'],
     ['Filter by payee', 'Filter by payee'],
