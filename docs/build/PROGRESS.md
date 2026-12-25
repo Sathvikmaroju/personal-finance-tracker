@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group D: P2-T10 (design brief), P2-T11 (schema v1 amendment + preferences, BD-34, BD-45), P2-T12 (formatter)
-- **Status:** [~] groups A-C done (T01-T09)
+- **Task:** Group D finishing (T10 design brief) + group E (P2-T13 payees, P2-T14 account update)
+- **Status:** [~] T11 7955fca, T12 88b73de committed
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Start group D. T10 design brief is inline in the plan (decide phase, ui-ux-pro-max per global F9). T11 sonnet (schema amendment: category names 40, preferences.onboarding_done, BD-45 system icons; prove the D-02 dump diff before re-pin; amend doc 03 §14). T12 sonnet (formatter).
+T10 brief still writing; group E started early (independent of the brief). When each reports: check, review, commit + push separately. Then group F (T15 record/edit/delete/duplicate high-risk, T16, T17).
 
 ## Phases
 
@@ -42,10 +42,10 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T08 Edit rules and linked records (pure domain) (68848a5)
 - [x] T09 Icon set, prototype category icons, account icon validation (66d2cee)
 - [~] T10 Design brief (decide phase)
-- [~] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService
-- [~] T12 Formatter: signs, owed, masked, row and detail forms; dates and times
-- [ ] T13 Payees: normalised names, repository, PayeeService
-- [ ] T14 AccountService.update and starting-balance edit (EX-08)
+- [x] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService (7955fca)
+- [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
+- [~] T13 Payees: normalised names, repository, PayeeService
+- [~] T14 AccountService.update and starting-balance edit (EX-08)
 - [ ] T15 record() with payees; edit, delete and duplicate
 - [ ] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
 - [ ] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03)
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
 - 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
 - 2026-12-25: `npm run check` → exit 0, 697 passed (T07 in tree; after T08, T09).
 - 2026-12-25: `npm run check` → exit 0, 634 passed (after T04; group B done).
@@ -114,7 +115,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
-- P2-T11: apply BD-45 (seed interest/not_recorded with their own icons), amend doc 03 §14, re-pin D-02 after proving the diff.
+- Copy review: payee_name_length, start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
+- Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
 - Add a scan rule to check.js: reject a BOM or control characters in source files (heredoc escapes corrupted two files in P2-T02/T04).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
 - Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
