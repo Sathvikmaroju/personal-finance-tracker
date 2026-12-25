@@ -49,3 +49,13 @@ Status markers, used everywhere: `[ ]` todo · `[~]` in progress · `[x]` done a
 - Project rules: `.claude/CLAUDE.md` (source precedence, boundaries, undecided gaps G-xx).
 - Ask the owner when a task touches an undecided gap or an open decision. Do not guess.
 - Scope: the P0 release, which is engineering doc 28 phases 1-5, 7 and 8, preceded by Phase 0 (spec amendments).
+
+## Worktree agents (learned 2026-12-25)
+
+A parallel agent may run in its own git worktree (Agent isolation "worktree"). Rules:
+
+1. The worktree may start from `main`. The agent's first step is `git merge --ff-only feat/app-build` (or reset to it) so it builds on the branch.
+2. `node_modules` is not in a worktree. The agent may link it with `cmd /c mklink /J code\node_modules <main>\code\node_modules`, and **must remove that link with `cmd /c rmdir code\node_modules` before it reports** (rmdir without /s removes only the link).
+3. The main thread never runs `git worktree remove --force` on a worktree that still holds a link. Check first: `Get-Item <wt>\code\node_modules` must not exist or must not be a Junction. A forced remove follows the junction and deletes the real `node_modules` (this happened once; repaired with `npm ci`).
+4. The main thread copies or applies the agent's diff, runs `npm run check` in the main tree, then removes the worktree and its branch.
+

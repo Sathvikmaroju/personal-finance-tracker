@@ -2,3 +2,6 @@
 *.zip
 .playwright-mcp/
 _archive/
+
+# Agent worktrees (temporary; never committed)
+.claude/worktrees/
