@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-26: `npm run check` → exit 0, 1683 passed + perf 13 (senior-review HIGH fixed: ecadc9b).
 - 2026-12-26: `npm run check` → exit 0, 1671 passed + perf 13 passed (all 44 Phase 2 tasks committed).
 - 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route). Note: commit 8872e42 (Settings route) was pushed while one test was red (filtersNavigation still expected the Settings placeholder); fixed forward in the next commit.
 - 2026-12-25: `npm run check` → exit 0, 1399 passed (group L done).
@@ -136,10 +137,14 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T43): Edit is hidden on start rows (service refuses start_row; start balances change in the account editor, EX-08) while the prototype (4437) shows Edit on every row. Keep hidden?
 - Q (P2-T43): money-back and correction rows — the prototype (2127-2128) lets their account change; C-33 says they keep their accounts. Built per C-33 (spec). Confirm.
 - Q (P2-T44 review): the date sheet calendar has 7 columns (prototype, brief ND-6 "7 columns, 48 dp cells"); cells are 46.9 dp at 360 dp and 39 dp at 320 dp, below the 48 dp target (doc 19 §1). Options: keep 7 columns (prototype) and accept smaller cells on narrow phones, or shrink gaps / allow horizontal scroll. Kept as built.
+- Q (Phase 2 senior review): the phone cannot time a save at 10k rows — no loader exists in the app (D-14 runs on node:sqlite only; the harness is gone). Options: (a) a __DEV__-only "load test data" action (scaffolding; G-67/G-68 spirit says no scaffolding in the app) or (b) re-defer the 10k phone timing to Phase 8 and time saves on real-size data now. Recommend (b).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- Phase 8 (from the Phase 2 senior review): cold start decodes every transaction in startupChecks listAll (267 ms for 10k on desktop vs doc 21 §4 150 ms) — Phase 1 code; category merge and its Undo read one row at a time (~3N reads, writer.ts) — batch reads by ID; timestamps are whole seconds, so a no-change edit in the same second as the last write logs plan_mismatch instead of a no-op (systemClock.ts, writer.ts sameRow); add eslint-plugin-react-hooks.
+- PHASE CLOSE device check additions (senior review): clear Expo Go storage first (schema v1 was amended in place, BD-34 — an old database fails startup); Android back closes only the top sheet (picker over add sheet, then the discard prompt); no double gap above the navigation bar in sheets; list scroll frame rate while pages append; Home Money available updates after a save without leaving Home.
+- EAS build note (senior review): app.json has no android.package and no EAS projectId — the first `eas build` asks for both and a keystore and writes app.json; the owner runs it interactively and the change is committed after.
 - PHASE CLOSE device check (from P2-T44 review, "needs the phone"): category tile labels at 360 dp ("Subscriptions", "Entertainment" mid-word breaks, FX-38); add sheet at 200 % text on 360×640 (footer crowding the body); keyboard over sheet inputs (no KeyboardAvoidingView); Home hero digits at 200 %; row amounts at 200 %; native-stack transitions with Remove animations on; toast appears instantly (brief wants a 200 ms fade).
 - PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
