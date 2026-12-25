@@ -14,6 +14,7 @@ import { OptionList } from '../../components/OptionList';
 import { PressOverlay } from '../../components/PressOverlay';
 import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
+import { formatDate, formatTime } from '../../format/dates';
 import { formatMoneyDetail, formatMoneyRow, formatTypedAmount } from '../../format/money';
 import { usePrewarm, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -35,9 +36,11 @@ import {
 import { AccountPickerSheet, OUTSIDE_NAME } from './AccountPickerSheet';
 import { CategoryPickerSheet } from './CategoryPickerSheet';
 import { CreateCategorySheet } from './CreateCategorySheet';
+import { DateSheet } from './DateSheet';
 import { OutsideLabelSheet } from './OutsideLabelSheet';
 import { PayeeField } from './PayeeField';
 import { QuickAccountSheet } from './QuickAccountSheet';
+import { TimeSheet } from './TimeSheet';
 
 const CHIPS: readonly ChipOption<AddChip>[] = [
   { value: 'Spent', label: 'Spent' },
@@ -134,6 +137,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const fromField = useRef<HostInstance>(null);
   const toField = useRef<HostInstance>(null);
   const labelField = useRef<HostInstance>(null);
+  const dateField = useRef<HostInstance>(null);
+  const timeField = useRef<HostInstance>(null);
 
   const fresh = (preset: AddPreset | undefined): AddState =>
     initialAddState({
@@ -162,6 +167,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const [saveAfter, setSaveAfter] = useState<AccountId | null>(null);
   // S-03 `outlabel`: the "What is it for?" sheet of a move to Somewhere else.
   const [labelOpen, setLabelOpen] = useState(false);
+  // S-06: the date and time sheets, opened from the When row in More.
+  const [whenSheet, setWhenSheet] = useState<'closed' | 'date' | 'time'>('closed');
   // Whether the entry was seeded from a loaded cache. If not, it is seeded again when the cache loads.
   const [seeded, setSeeded] = useState(prewarm.loaded);
   const [seenSession, setSeenSession] = useState(session.id);
@@ -175,6 +182,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     setCatSheet('closed');
     setAccSheet('closed');
     setLabelOpen(false);
+    setWhenSheet('closed');
     setJustAdded(null);
     setSaveAfter(null);
     dispatchRaw({ type: 'reset', state: fresh(session.preset) });
@@ -208,6 +216,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   }, [prewarm.quick, prewarm.categories, state.chip, chipKind, compact, state.categoryId]);
 
   const block = saveBlock(state);
+  const today = services.clock.today();
+  const nowTime = services.clock.nowTime();
   const typedNothing = state.typed === '' && state.expr === '';
   const triedLine = state.tried && block !== null ? (TRIED_LINE[block] ?? null) : null;
   // One alert: a refused write first, then a failed pre-warm, then what a pressed Save found missing.
@@ -442,9 +452,22 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
           style={styles.more}
         >
           <Text style={{ color: colors.acc600, fontSize: type.bodyStrong.size, lineHeight: type.bodyStrong.lineHeight, fontWeight: '600' }}>
-            {state.moreOpen ? 'Hide payee, note, date and time' : 'More: payee, note, date, time'}
+            {state.moreOpen
+              ? 'Hide payee, note, date and time'
+              : `More: payee, note, date, time${state.date === today ? '' : ` (${formatDate(state.date, today, { relative: true })})`}`}
           </Text>
         </Pressable>
+
+        {state.moreOpen ? (
+          <WhenRow
+            date={formatDate(state.date, today, { relative: true })}
+            time={formatTime(state.time ?? nowTime)}
+            dateRef={dateField}
+            timeRef={timeField}
+            onDate={() => setWhenSheet('date')}
+            onTime={() => setWhenSheet('time')}
+          />
+        ) : null}
 
         {state.moreOpen ? (
           <PayeeField value={state.payeeName} recent={prewarm.recentPayees} onChange={choosePayee}>
@@ -498,6 +521,31 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
           setAccSheet('closed');
         }}
         onAdd={state.chip === 'Moved' && prewarm.accounts.length < 2 ? () => openAccountSheet('quick', accField) : undefined}
+      />
+
+      <DateSheet
+        visible={whenSheet === 'date'}
+        selected={state.date}
+        today={today}
+        returnFocusTo={dateField}
+        onPick={(date) => {
+          dispatch({ type: 'date', date });
+          // FX-30 d: today takes no time later than now, so a later time moves back to now.
+          if (date === today && state.time !== null && state.time > nowTime) dispatch({ type: 'time', time: nowTime });
+          setWhenSheet('closed');
+        }}
+        onClose={() => setWhenSheet('closed')}
+      />
+
+      <TimeSheet
+        visible={whenSheet === 'time'}
+        time={state.time ?? nowTime}
+        date={state.date}
+        today={today}
+        nowTime={nowTime}
+        returnFocusTo={timeField}
+        onSet={(time) => dispatch({ type: 'time', time })}
+        onClose={() => setWhenSheet('closed')}
       />
 
       <OutsideLabelSheet
@@ -599,7 +647,62 @@ function FieldRow({ label, value, placeholder, wide, onPress, buttonRef }: Field
   );
 }
 
+type WhenRowProps = {
+  /** The date and time as text (`Today`, `9:07 pm`). */
+  date: string;
+  time: string;
+  dateRef: RefObject<HostInstance | null>;
+  timeRef: RefObject<HostInstance | null>;
+  onDate: () => void;
+  onTime: () => void;
+};
+
+/**
+ * S-06 entry (prototype 649-662): one bordered row, "When", a date button and a time button split by a divider.
+ * Each button opens its sheet and takes focus back when the sheet closes.
+ */
+function WhenRow({ date, time, dateRef, timeRef, onDate, onTime }: WhenRowProps) {
+  const { colors, type, space, radius } = useTheme();
+  const button = (ref: RefObject<HostInstance | null>, label: string, glyph: 'calendar' | 'clock', text: string, onPress: () => void, grow: boolean) => (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={[styles.whenButton, grow ? { flex: 1 } : { paddingLeft: space[4] }, { gap: space[8], borderRadius: radius.sm }]}
+    >
+      {({ pressed }) => (
+        <>
+          <PressOverlay pressed={pressed} radius={radius.sm} />
+          <Icon name={glyph} size={17} color={colors.n600} />
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontVariant: ['tabular-nums'] }}
+          >
+            {text}
+          </Text>
+        </>
+      )}
+    </Pressable>
+  );
+  return (
+    <View
+      style={[
+        styles.when,
+        { borderColor: colors.border, backgroundColor: colors.bg, borderRadius: radius.md, paddingHorizontal: space[16], gap: space[12] },
+      ]}
+    >
+      <Text style={{ width: 52, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>When</Text>
+      {button(dateRef, `Date, ${date}. Change`, 'calendar', date, onDate, true)}
+      <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
+      {button(timeRef, `Time, ${time}. Change`, 'clock', time, onTime, false)}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  when: { minHeight: 48, borderWidth: 1, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  whenButton: { minHeight: 48, minWidth: 0, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
   amountLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minWidth: 0 },
   fields: { flexDirection: 'row', flexWrap: 'wrap' },
   field: { flexGrow: 1, minWidth: 0, minHeight: 48, borderWidth: 1, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },

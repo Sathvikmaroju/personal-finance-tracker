@@ -37,7 +37,7 @@ const ICON_PATHS = {
  * 3030 and 3033 (Home is the `home_rent` path); `all` is the "All categories" tile (2882);
  * `chevron_back` is the header back arrow, drawn as a path because the prototype draws it with borders (89);
  * `chevron_right`, `plus`, `close` and `check` are the row chevron, FAB "+", sheet "x" and option check the prototype
- * also draws with borders or text (133, 560, 572, 705).
+ * also draws with borders or text (133, 560, 572, 705); `calendar` and `clock` are the When row glyphs (655, 660).
  */
 const EXTRA_PATHS = {
   tab_home: ICON_PATHS.home_rent,
@@ -50,6 +50,8 @@ const EXTRA_PATHS = {
   plus: 'M12 5v14 M5 12h14',
   close: 'M6 6l12 12 M18 6L6 18',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  calendar: 'M4.6 6.4h14.8v13H4.6z M8.4 4v4 M15.6 4v4 M4.6 10.4h14.8',
+  clock: 'M12 4.4a7.6 7.6 0 1 1 0 15.2 7.6 7.6 0 0 1 0-15.2z M12 8.2V12l2.8 2',
 } as const;
 
 export type ExtraGlyph = keyof typeof EXTRA_PATHS;

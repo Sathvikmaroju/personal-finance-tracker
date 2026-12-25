@@ -16,12 +16,22 @@ export interface Clock {
 
 export type IdGenerator = () => string;
 
-function daysInMonth(year: number, month: number): number {
+/** Days in `month` (1-12) of `year`. */
+export function daysInMonth(year: number, month: number): number {
   if (month === 2) {
     const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
     return leap ? 29 : 28;
   }
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+/** ISO weekday of a valid date: 1 is Monday, 7 is Sunday (Sakamoto's method; integer work only). */
+export function weekdayOf(date: IsoDate): number {
+  const [y0, m, d] = date.split('-').map(Number) as [number, number, number];
+  const offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+  const y = m < 3 ? y0 - 1 : y0;
+  const sunday0 = (y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + offsets[m - 1]! + d) % 7;
+  return sunday0 === 0 ? 7 : sunday0;
 }
 
 /** A real calendar date, years 1900-2999. */
