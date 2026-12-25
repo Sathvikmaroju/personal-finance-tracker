@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T12 (next) and P1-T14 (running, worker)
-- **Status:** [~] T14 worker running; T12 starting
+- **Task:** P1-T14 (finishing): BD-24 package update, then review + commit
+- **Status:** [~]
 - **Updated:** 2026-12-25
 
 ## Next action
@@ -41,7 +41,7 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T09 Single writer, atomic write, post-write INV-01 (3f7ec40)
 - [x] T10 Application services (06b6ee4)
 - [x] T11 Generators D-01/D-02 + T-93 (802c684)
-- [~] T12 T-86 replay + startup checks
+- [x] T12 T-86 replay + startup checks (622ab93)
 - [x] T13 Money formatter (19 tests; 5319fe3)
 - [~] T14 expo-sqlite adapter + developer harness
 - [ ] P1-SR Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
