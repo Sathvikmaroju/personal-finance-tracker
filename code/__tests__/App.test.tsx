@@ -7,11 +7,16 @@ import { err, ok } from '../src/domain/result';
 // A factory, so Jest does not load the real module (it imports the native expo-sqlite).
 jest.mock('../src/application/deviceServices', () => ({ createDeviceServices: jest.fn() }));
 
+// The documented Jest mock for safe-area-context (it has no native module under Jest).
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
 // The harness screen is not under test here; it would need real services.
 jest.mock('../src/app/harness/HarnessScreen', () => ({ HarnessScreen: () => null }));
 
 const mockedCreate = jest.mocked(createDeviceServices);
-const readyServices = (close: () => Promise<void>) => ok({ close } as never);
+const preferences = { theme: 'light', palette: 'sage' };
+const readyServices = (close: () => Promise<void>, get: () => Promise<unknown> = async () => preferences) =>
+  ok({ close, preferences: { get } } as never);
 
 describe('App', () => {
   it('shows the heading and the loading line while the database opens', async () => {
@@ -30,11 +35,28 @@ describe('App', () => {
     expect(screen.queryByText('Opening the database…')).toBeNull();
   });
 
+  it('shows the three tabs once the services are ready, without the startup line', async () => {
+    mockedCreate.mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+    await render(<App />);
+    expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Settings']);
+    expect(screen.queryByText('Opening the database…')).toBeNull();
+  });
+
+  it('shows the startup error and closes the database when the preferences cannot be read', async () => {
+    const close = jest.fn().mockResolvedValue(undefined);
+    mockedCreate.mockResolvedValue(readyServices(close, () => Promise.reject(new Error('boom'))));
+    await render(<App />);
+    expect(await screen.findByRole('alert')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Sections')).toBeNull();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the database once when the app unmounts after the services are ready', async () => {
     const close = jest.fn().mockResolvedValue(undefined);
     mockedCreate.mockResolvedValue(readyServices(close));
     const view = await render(<App />);
-    await waitFor(() => expect(screen.queryByText('Opening the database�')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Opening the database…')).toBeNull());
     expect(close).not.toHaveBeenCalled();
     await view.unmount();
     expect(close).toHaveBeenCalledTimes(1);

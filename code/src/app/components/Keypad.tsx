@@ -27,7 +27,7 @@ type KeyDef = { key: KeypadKey; label: string; a11y: string; tone: 'digit' | 'op
 
 const digit = (k: KeypadKey, a11y: string = k): KeyDef => ({ key: k, label: k, a11y, tone: 'digit' });
 const op = (k: KeypadKey, a11y: string): KeyDef => ({ key: k, label: k, a11y, tone: 'operator' });
-// The prototype label; Task 22 replaces this text glyph with an SVG.
+// The prototype label (lines 2399, 2906); the prototype has no delete SVG, so the text glyph stays.
 const DEL: KeyDef = { key: 'del', label: '⌫', a11y: 'Delete last digit', tone: 'utility' };
 const CLEAR: KeyDef = { key: 'clear', label: 'C', a11y: 'Clear amount', tone: 'utility' };
 const EQUALS = op('=', 'Equals');

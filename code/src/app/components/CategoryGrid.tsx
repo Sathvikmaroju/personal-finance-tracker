@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { IconKey } from '../../domain/icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { Icon } from './Icon';
 
 export type CategoryTile = { id: string; name: string; icon: IconKey };
 
@@ -9,11 +10,13 @@ export type CategoryTile = { id: string; name: string; icon: IconKey };
 export type GridIconKey = IconKey | 'all';
 
 /**
- * Draws one glyph. Task 22 supplies the `react-native-svg` renderer (BD-32); until then the grid is
- * given none and shows the label alone. The grid hides whatever this returns from the accessibility
- * tree, because a glyph beside text is decorative (brief §4).
+ * Draws one glyph. The grid hides whatever this returns from the accessibility tree, because a glyph
+ * beside text is decorative (brief §4).
  */
 export type RenderIcon = (icon: GridIconKey, props: { size: number; color: string }) => ReactNode;
+
+/** The default renderer: the `react-native-svg` glyph (Task 22, BD-32). */
+const drawIcon: RenderIcon = (icon, { size, color }) => <Icon name={icon} size={size} color={color} />;
 
 type Props = {
   categories: readonly CategoryTile[];
@@ -22,6 +25,7 @@ type Props = {
   onPick: (categoryId: string) => void;
   /** The "All categories" tile (opens the full picker, S-04). */
   onAll: () => void;
+  /** Replaces the default SVG glyph renderer (tests use it to see which key is drawn). */
   renderIcon?: RenderIcon;
   /** The short-viewport tier (brief §2.4): tiles at least 52 dp high instead of 58. */
   compact?: boolean;
@@ -39,7 +43,7 @@ type Cell = { key: string; name: string; icon: GridIconKey; selected: boolean; o
  * A label wraps to two lines and is never cut (FX-38). Selection shows as fill, border and weight.
  * Each tile's label carries its position, for example "Food & Groceries, 1 of 8" (the All tile counts).
  */
-export function CategoryGrid({ categories, value, onPick, onAll, renderIcon, compact = false, label = 'Category' }: Props) {
+export function CategoryGrid({ categories, value, onPick, onAll, renderIcon = drawIcon, compact = false, label = 'Category' }: Props) {
   const { colors, type, radius, space } = useTheme();
   const total = categories.length + 1;
 
@@ -91,11 +95,9 @@ export function CategoryGrid({ categories, value, onPick, onAll, renderIcon, com
                         style={[StyleSheet.absoluteFill, { backgroundColor: colors.n900, opacity: 0.04, borderRadius: radius.md }]}
                       />
                     ) : null}
-                    {renderIcon ? (
-                      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                        {renderIcon(cell.icon, { size: ICON_SIZE, color: fg })}
-                      </View>
-                    ) : null}
+                    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                      {renderIcon(cell.icon, { size: ICON_SIZE, color: fg })}
+                    </View>
                     <Text
                       style={{
                         fontSize: type.caption.size,

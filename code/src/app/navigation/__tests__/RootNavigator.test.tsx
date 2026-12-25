@@ -1,0 +1,128 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { createNavigationContainerRef } from '@react-navigation/native';
+import type { AppServices } from '../../../application/createServices';
+import { ServicesProvider } from '../../ServicesContext';
+import { ThemeProvider } from '../../theme/ThemeProvider';
+import { RootNavigator } from '../RootNavigator';
+import type { RootTabParamList } from '../routes';
+
+// The documented Jest mock for safe-area-context (it has no native module under Jest).
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+// The Phase 1 harness is not under test here; it needs real services.
+jest.mock('../../harness/HarnessScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { HarnessScreen: () => <MockText>Harness screen</MockText> };
+});
+
+// Records the props the app gives the container, to prove it passes no `linking`.
+const mockContainerProps: Record<string, unknown>[] = [];
+jest.mock('@react-navigation/native', () => {
+  const actual = jest.requireActual('@react-navigation/native');
+  const { forwardRef, createElement } = jest.requireActual('react');
+  const Wrapped = actual.NavigationContainer;
+  const Recording = forwardRef((props: Record<string, unknown>, ref: unknown) => {
+    mockContainerProps.push(props);
+    return createElement(Wrapped, { ...props, ref });
+  });
+  return { ...actual, NavigationContainer: Recording };
+});
+
+const services = {} as AppServices;
+const ref = createNavigationContainerRef<RootTabParamList>();
+
+async function renderApp() {
+  return render(
+    <ThemeProvider>
+      <ServicesProvider services={services}>
+        <RootNavigator navigationRef={ref} />
+      </ServicesProvider>
+    </ThemeProvider>,
+  );
+}
+
+const tab = (name: string) => screen.getByRole('tab', { name });
+
+describe('RootNavigator', () => {
+  beforeEach(() => {
+    mockContainerProps.length = 0;
+  });
+
+  it('shows exactly three tabs, Home, Transactions and Settings, in a tab list (C-01, BD-35)', async () => {
+    await renderApp();
+    // A tab list is a group, not one accessible element, so it is found by its label.
+    expect(screen.getByLabelText('Sections').props.accessibilityRole).toBe('tablist');
+    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Settings']);
+    expect(screen.queryByRole('tab', { name: 'Reports' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull();
+  });
+
+  it('starts on Home with the harness screen and no header', async () => {
+    await renderApp();
+    expect(tab('Home')).toBeSelected();
+    expect(tab('Transactions')).not.toBeSelected();
+    expect(screen.getByText('Harness screen')).toBeOnTheScreen();
+    expect(screen.queryByRole('header')).toBeNull();
+  });
+
+  it('selects a tab when it is pressed and shows that stack with its own header title', async () => {
+    await renderApp();
+    await fireEvent.press(tab('Transactions'));
+    expect(tab('Transactions')).toBeSelected();
+    expect(tab('Home')).not.toBeSelected();
+    expect(screen.getByRole('header', { name: 'Transactions' })).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Settings'));
+    expect(tab('Settings')).toBeSelected();
+    expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen();
+  });
+
+  it('keeps a screen pushed on Home when the user switches to Settings and back', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'Accounts' }));
+    expect(await screen.findByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Settings'));
+    expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen();
+    await fireEvent.press(tab('Home'));
+
+    expect(screen.getByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
+    expect(screen.queryByText('Harness screen')).toBeNull();
+  });
+
+  it('gives each tab its own back stack: Back from a pushed screen returns to that stack root', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('SettingsTab', { screen: 'Categories', initial: false }));
+    expect(await screen.findByRole('header', { name: 'Categories' })).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Home'));
+    expect(screen.getByText('Harness screen')).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Settings'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen());
+  });
+
+  it('first re-tap of the active tab keeps its stack; a second re-tap within 1.5 s resets it (PC-2)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'Accounts' }));
+    expect(await screen.findByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Home'));
+    // The default stack behaviour pops on the next frame, so wait past it before asserting the stack stayed.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
+
+    await fireEvent.press(tab('Home'));
+    await waitFor(() => expect(screen.getByText('Harness screen')).toBeOnTheScreen());
+    expect(screen.queryByRole('header', { name: 'Accounts' })).toBeNull();
+  });
+
+  it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {
+    await renderApp();
+    expect(mockContainerProps.length).toBeGreaterThan(0);
+    for (const props of mockContainerProps) expect(props).not.toHaveProperty('linking');
+  });
+});

@@ -162,6 +162,14 @@ describe('CategoryGrid (C-07, G-32)', () => {
     expect(screen.getByText('glyph:all', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
+  it('draws the SVG glyph of each tile, and of the All tile, when no renderIcon is given', async () => {
+    await render(
+      inTheme(<CategoryGrid categories={categories.slice(0, 1)} value={null} onPick={() => {}} onAll={() => {}} />),
+    );
+    expect(screen.getByTestId('icon-food', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('icon-all', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
   it('shows only the All tile when there are no categories', async () => {
     const onAll = jest.fn();
     await render(inTheme(<CategoryGrid categories={[]} value={null} onPick={() => {}} onAll={onAll} />));
