@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group Q: P2-T44 (44a Home count, 44c a11y test running; then 44b cleanup, 44d review)
-- **Status:** [~] groups A-P done; 43/44 committed; owner asleep — unattended rule active
+- **Task:** Phase 2 close: whole-phase review, then owner Expo Go device check, one EAS build (owner runs), owner sign-off
+- **Status:** [~] all 44 tasks committed; phase close in progress; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group P (T43). Then Q (T44), then phase close (whole-phase review, owner Expo Go check, one EAS build, sign-off).
+Run the whole-phase review (fresh reviewer, opus). Then hand the owner: the device-check list (PROGRESS Deferred, PHASE CLOSE items), the EAS build command (docs/build/README.md Build size check), the Awaiting owner questions, and ask for sign-off. Do not merge to main.
 
 ## Phases
 
@@ -75,7 +75,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
 - [ ] T42 Onboarding (S-31, BD-37) and Getting started
 - [x] T43 Edit transaction (S-09, C-33) (10401ae)
-- [~] T44 Polish and accessibility review
+- [x] T44 Polish and accessibility review (4ca4241, 012e506, a1953c2, f4a088f, 29b33fb)
 
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-26: `npm run check` → exit 0, 1671 passed + perf 13 passed (all 44 Phase 2 tasks committed).
 - 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route). Note: commit 8872e42 (Settings route) was pushed while one test was red (filtersNavigation still expected the Settings placeholder); fixed forward in the next commit.
 - 2026-12-25: `npm run check` → exit 0, 1399 passed (group L done).
 - 2026-12-25: `npm run check` → exit 0, 1331 passed (group K done; routes 8d24361).
