@@ -8,6 +8,7 @@ import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator } from '../domain/time';
 import { createAccountService, type AccountService } from './accountService';
 import { createCategoryService, type CategoryService } from './categoryService';
+import { createPayeeService, type PayeeService } from './payeeService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
 import { createTransactionService, type TransactionService } from './transactionService';
 
@@ -18,6 +19,7 @@ export interface AppServices {
   accounts: AccountService;
   categories: CategoryService;
   preferences: PreferencesService;
+  payees: PayeeService;
 }
 
 /**
@@ -49,5 +51,6 @@ export async function createServices(deps: {
     accounts: createAccountService({ db, clock, newId, writer }),
     categories: createCategoryService(db),
     preferences: createPreferencesService({ db, writer }),
+    payees: createPayeeService(db),
   });
 }

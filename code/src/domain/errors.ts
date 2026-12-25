@@ -40,7 +40,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   below_refunded: 'The amount cannot be less than what already came back',  // P2-T08 (plan copy)
   duplicate_not_allowed: 'This kind of entry cannot be copied',  // P2-T08 (plan copy)
   icon_unknown: 'Choose an icon from the list',  // P2-T09 (plan copy)
-  payee_name_length: 'Use a payee name of 60 characters or fewer',  // P2-T13 (plan copy)
+  payee_name_length: 'Use a shorter payee name',  // P2-T13 (matches name_length / note_length; no digits per the plain-message rule)
   start_locked: 'The starting balance can only change before other entries exist. Use a balance check instead',  // P2-T14 (plan copy; balance check ships in Phase 3)
   class_change: 'An account cannot change between money you have and money you owe',  // P2-T14 (plan copy)
   startup_check_failed: 'Your data needs a check before the app can open',
