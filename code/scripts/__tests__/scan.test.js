@@ -24,7 +24,7 @@ test.each([
   ['B-FIXTURES', 'src/application/x.ts', "import { load } from '../testfixtures/load';"],
   ['B-FIXTURES', 'src/data/sqlite/x.ts', "import { d } from '../../testfixtures/dataset';"],
   ['B-FIXTURES', 'App.tsx', "import { d } from './src/testfixtures/dataset';"],
-  ['B-FORMAT', 'src/app/harness/X.tsx', 'const s = n.toFixed(2);'],
+  ['B-FORMAT', 'src/app/screens/X.tsx', 'const s = n.toFixed(2);'],
   ['NET', 'src/data/x.ts', "await fetch('https://example.com');"],
   ['NET', 'src/app/x.ts', 'new WebSocket(url);'],
   ['NET', 'src/domain/__tests__/x.test.ts', "import https from 'https';"],

@@ -17,7 +17,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { radiusFull } from '../../theme/tokens';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { NameField, Notice, nameProblem, parseBalance, placeError, useTakenNames, type FormErrors } from '../accounts/accountFormParts';
-import { Section } from '../settings/settingsParts';
+import { Section } from '../../components/ScreenParts';
 
 /** Prototype 2366: the four types the quick sheet offers. Savings and the rest are made on the full screen (G-35). */
 const TYPES: readonly AccountSubtype[] = ['bank', 'cash', 'upi_wallet', 'card'];

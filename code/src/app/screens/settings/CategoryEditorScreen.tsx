@@ -21,7 +21,7 @@ import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
-import { Intro, LOAD_FAILED, ScreenBody, Section } from './settingsParts';
+import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { MergeCategorySheet } from './MergeCategorySheet';
 import { RenameCategorySheet } from './RenameCategorySheet';
 

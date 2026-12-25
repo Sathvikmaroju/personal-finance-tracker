@@ -10,7 +10,7 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { usePrewarm, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { balanceText, SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
-import { LOAD_FAILED, Section } from '../settings/settingsParts';
+import { LOAD_FAILED, Section } from '../../components/ScreenParts';
 
 /** The seeded system account's name (schema v1): Moved money that leaves the tracked accounts goes here (S-03). */
 export const OUTSIDE_NAME = 'Somewhere else (not tracked)';

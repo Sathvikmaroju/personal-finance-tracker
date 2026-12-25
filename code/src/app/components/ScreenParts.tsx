@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../theme/ThemeProvider';
+import { useTheme } from '../theme/ThemeProvider';
 
 /** Shown when a read rejects (doc 20 §3: plain words, no cause). New copy. */
 export const LOAD_FAILED = 'This could not be loaded. Try again.';

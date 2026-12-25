@@ -14,12 +14,6 @@ import { ThemeProvider } from '../../../theme/ThemeProvider';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-// The Phase 1 harness is not under test here.
-jest.mock('../../../harness/HarnessScreen', () => {
-  const { Text: MockText } = jest.requireActual('react-native');
-  return { HarnessScreen: () => <MockText>Harness screen</MockText> };
-});
-
 function unwrap<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
   return r.value;

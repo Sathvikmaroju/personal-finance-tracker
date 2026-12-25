@@ -7,7 +7,7 @@ import { OptionList, type Option } from '../../components/OptionList';
 import { TextField } from '../../components/TextField';
 import { usePrewarm } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
-import { LOAD_FAILED } from '../settings/settingsParts';
+import { LOAD_FAILED } from '../../components/ScreenParts';
 
 /** G-32 and S-04 (PC-13): the search field shows only above this many categories. */
 export const SEARCH_ABOVE = 12;

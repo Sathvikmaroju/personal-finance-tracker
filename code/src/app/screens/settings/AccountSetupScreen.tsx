@@ -12,7 +12,7 @@ import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
-import { LOAD_FAILED, ScreenBody, Section } from './settingsParts';
+import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'AccountSetup'>;
 

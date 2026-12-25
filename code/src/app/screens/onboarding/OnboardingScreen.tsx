@@ -12,7 +12,7 @@ import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { balanceText, SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { useAddSheet } from '../add/AddSheetHost';
-import { Intro, ScreenBody, Section } from '../settings/settingsParts';
+import { Intro, ScreenBody, Section } from '../../components/ScreenParts';
 
 type Step = 1 | 2 | 3;
 

@@ -14,12 +14,6 @@ import { ThemeProvider } from '../../../theme/ThemeProvider';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-// The Phase 1 harness needs its own services and is not under test here.
-jest.mock('../../../harness/HarnessScreen', () => {
-  const { Text: MockText } = jest.requireActual('react-native');
-  return { HarnessScreen: () => <MockText>Harness screen</MockText> };
-});
-
 jest.setTimeout(120000);
 
 describe('the tab filter in the real navigator (doc 09 §7, doc 17 §2)', () => {

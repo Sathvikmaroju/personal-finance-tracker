@@ -4,12 +4,11 @@ import {
   DefaultTheme,
   NavigationContainer,
   type NavigationContainerRefWithCurrent,
-  type RouteProp,
   type Theme as NavigationTheme,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useMemo, type ComponentProps } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fab } from '../components/Fab';
 import { ToastHost } from '../components/ToastHost';
@@ -44,21 +43,6 @@ function HomeRoot({ navigation }: { navigation: ComponentProps<typeof HomeScreen
   return (
     <View style={[styles.fill, { paddingTop: insets.top }]}>
       <HomeScreen navigation={navigation} />
-    </View>
-  );
-}
-
-/**
- * Stand-in for a screen a later task builds. It shows the route name so navigation is visible and testable.
- * Each later task replaces its route's `component`; the title comes from the stack's `options`.
- */
-function PendingScreen({ route }: { route: RouteProp<Record<string, object | undefined>> }) {
-  const { colors, type } = useTheme();
-  return (
-    <View style={[styles.fill, styles.center, { backgroundColor: colors.bg }]}>
-      <Text style={{ fontSize: type.body.size, lineHeight: type.body.lineHeight, color: colors.n600 }}>
-        {`${route.name} screen is not built yet`}
-      </Text>
     </View>
   );
 }
@@ -178,5 +162,4 @@ export function RootNavigator({ navigationRef, startWithOnboarding = false }: Pr
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  center: { alignItems: 'center', justifyContent: 'center' },
 });

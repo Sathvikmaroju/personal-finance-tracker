@@ -10,7 +10,7 @@ import { useServices, usePrewarm } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryGroups, monthChoices, paymentsLabel } from '../../viewmodels/filterModel';
 import { SEARCH_ABOVE } from '../add/CategoryPickerSheet';
-import { LOAD_FAILED } from '../settings/settingsParts';
+import { LOAD_FAILED } from '../../components/ScreenParts';
 
 /**
  * The sheets of the filter bar (S-10): Choose month, Filter by category, Filter by account and Filter by payee. All use

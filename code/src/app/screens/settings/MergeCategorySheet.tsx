@@ -10,7 +10,7 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { useToast } from '../../components/ToastHost';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
-import { LOAD_FAILED } from './settingsParts';
+import { LOAD_FAILED } from '../../components/ScreenParts';
 
 type Named = { id: string; name: string };
 

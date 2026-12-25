@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Row, RowGroup } from '../../components/RowGroup';
 import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
-import { Intro, LOAD_FAILED, ScreenBody, Section } from './settingsParts';
+import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Categories'>;
 

@@ -22,7 +22,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { typedFromMoney } from '../../viewmodels/addSheetModel';
 import { useAddSheet } from '../add/AddSheetHost';
-import { Intro, LOAD_FAILED, ScreenBody, Section } from '../settings/settingsParts';
+import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import {
   BalanceField,
   NameField,

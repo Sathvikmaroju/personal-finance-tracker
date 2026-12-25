@@ -10,14 +10,9 @@ import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { RootNavigator } from '../../../navigation/RootNavigator';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
-import { LOAD_FAILED } from '../../settings/settingsParts';
+import { LOAD_FAILED } from '../../../components/ScreenParts';
 
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
-jest.mock('../../../harness/HarnessScreen', () => {
-  const { Text: MockText } = jest.requireActual('react-native');
-  return { HarnessScreen: () => <MockText>Harness screen</MockText> };
-});
-
 function unwrap<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
   return r.value;

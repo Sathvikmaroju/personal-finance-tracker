@@ -15,7 +15,7 @@ import { createTransactionService, type TransactionService } from './transaction
 import { createUndoService, type UndoService } from './undoService';
 
 export interface AppServices {
-  /** The clock the services use, so a caller dates its commands by the same "today" (the harness does). */
+  /** The clock the services use, so a caller dates its commands by the same "today". */
   clock: Clock;
   transactions: TransactionService;
   /** Read side of the Transactions list and the add sheet's pre-warm reads (phase-2 Task 24). */

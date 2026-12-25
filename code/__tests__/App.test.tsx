@@ -10,8 +10,8 @@ jest.mock('../src/application/deviceServices', () => ({ createDeviceServices: je
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-// The harness screen is not under test here; it would need real services.
-jest.mock('../src/app/harness/HarnessScreen', () => ({ HarnessScreen: () => null }));
+// The Home screen is not under test here; it would need real services.
+jest.mock('../src/app/screens/home/HomeScreen', () => ({ HomeScreen: () => null }));
 
 const mockedCreate = jest.mocked(createDeviceServices);
 const preferences = { theme: 'light', palette: 'sage' };

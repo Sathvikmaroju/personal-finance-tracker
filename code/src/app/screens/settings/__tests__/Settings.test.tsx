@@ -8,7 +8,7 @@ import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { SettingsScreen } from '../SettingsScreen';
-import { LOAD_FAILED } from '../settingsParts';
+import { LOAD_FAILED } from '../../../components/ScreenParts';
 
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
