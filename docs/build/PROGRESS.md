@@ -57,9 +57,9 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [~] T23 Category merge with Undo (T-99, Q-14, BD-10)
 - [~] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
 - [~] T25 UI kit: bottom sheet, toast with Undo, FAB
-- [ ] T26 Add sheet (S-02) with pre-warm and three-tap entry
-- [ ] T27 Accounts list under Home (S-11) with Hide all
-- [ ] T28 Categories list, new category, editor, rename (S-20, S-21, S-47)
+- [~] T26 Add sheet (S-02) with pre-warm and three-tap entry
+- [~] T27 Accounts list under Home (S-11) with Hide all
+- [~] T28 Categories list, new category, editor, rename (S-20, S-21, S-47)
 - [ ] T29 Category picker and inline create (S-04, G-32)
 - [ ] T30 Transaction row and Transactions list (S-07)
 - [ ] T31 Create and edit account (S-13); Account set-up
