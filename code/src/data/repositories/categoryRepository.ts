@@ -80,6 +80,17 @@ export interface CategoryRepository {
   usage(id: CategoryId): Promise<CategoryUsage>;
   /** IDs of the payees whose `usual_category_id` is `id` (the foreign key sets them NULL on delete). */
   payeeIdsUsing(id: CategoryId): Promise<string[]>;
+  /** IDs of the commitments, spending limits and transactions whose `category_id` is `id`, ordered by id (merge, Q-14). */
+  commitmentIdsUsing(id: CategoryId): Promise<string[]>;
+  limitIdsUsing(id: CategoryId): Promise<string[]>;
+  transactionIdsUsing(id: CategoryId): Promise<string[]>;
+  /** The merge statements. Each re-points every row that names `from`; `at` is the new `updated_at` where the table has one. */
+  reassignTransactions(from: CategoryId, to: CategoryId, at: string): Promise<void>;
+  reassignPayeeUsual(from: CategoryId, to: CategoryId): Promise<void>;
+  reassignCommitments(from: CategoryId, to: CategoryId, at: string): Promise<void>;
+  /** Moves one spending limit to category `to`. */
+  moveLimit(limitId: string, to: CategoryId, at: string): Promise<void>;
+  deleteLimit(limitId: string): Promise<void>;
 }
 
 /** Every column but `id`, then the id in the WHERE clause. */
@@ -156,6 +167,30 @@ export function categoryRepository(ex: SqlExecutor): CategoryRepository {
     async payeeIdsUsing(id) {
       const rows = await ex.all<{ id: string }>('SELECT id FROM payees WHERE usual_category_id = ? ORDER BY id', [id]);
       return rows.map((r) => r.id);
+    },
+    async commitmentIdsUsing(id) {
+      return (await ex.all<{ id: string }>('SELECT id FROM commitments WHERE category_id = ? ORDER BY id', [id])).map((r) => r.id);
+    },
+    async limitIdsUsing(id) {
+      return (await ex.all<{ id: string }>('SELECT id FROM spending_limits WHERE category_id = ? ORDER BY id', [id])).map((r) => r.id);
+    },
+    async transactionIdsUsing(id) {
+      return (await ex.all<{ id: string }>('SELECT id FROM transactions WHERE category_id = ? ORDER BY id', [id])).map((r) => r.id);
+    },
+    async reassignTransactions(from, to, at) {
+      await ex.run('UPDATE transactions SET category_id = ?, updated_at = ? WHERE category_id = ?', [to, at, from]);
+    },
+    async reassignPayeeUsual(from, to) {
+      await ex.run('UPDATE payees SET usual_category_id = ? WHERE usual_category_id = ?', [to, from]);
+    },
+    async reassignCommitments(from, to, at) {
+      await ex.run('UPDATE commitments SET category_id = ?, updated_at = ? WHERE category_id = ?', [to, at, from]);
+    },
+    async moveLimit(limitId, to, at) {
+      await ex.run('UPDATE spending_limits SET category_id = ?, updated_at = ? WHERE id = ?', [to, at, limitId]);
+    },
+    async deleteLimit(limitId) {
+      await ex.run('DELETE FROM spending_limits WHERE id = ?', [limitId]);
     },
   };
   return repo;

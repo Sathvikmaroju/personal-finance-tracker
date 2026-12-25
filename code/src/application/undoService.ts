@@ -29,7 +29,7 @@ import { err, ok, type Result } from '../domain/result';
 import { sidesOf } from './transactionService';
 
 /** What the undone action was, as a code; the UI picks its copy. */
-export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate';
+export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate' | 'merge';
 
 export interface UndoService {
   /** Called by a service after its write returned `ok`, with that `WriteOutcome`'s change set and version. */

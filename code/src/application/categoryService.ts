@@ -4,15 +4,17 @@
  * row a foreign-key action changes) in `otherRows`, so the Writer checks the change count and reads each row back.
  */
 import type { RowChange } from '../domain/changeSet';
-import { categoryRepository, categorySnapshot } from '../data/repositories/categoryRepository';
-import { rowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
+import { transactionRepository } from '../data/repositories/transactionRepository';
+import { categoryRepository, categorySnapshot, type CategoryRepository } from '../data/repositories/categoryRepository';
+import { rowSnapshotRepository, type RowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
-import type { Category, CategoryId, CategoryKind } from '../domain/entities';
+import type { Category, CategoryId, CategoryKind, Transaction } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse } from '../domain/errors';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { validateCategoryUpdate, validateNewCategory } from '../domain/validation/categoryRules';
+import type { UndoService } from './undoService';
 
 export interface CategoryWithUsage extends Category {
   /** How many transactions use the category (S-20 "N transactions"). */
@@ -37,6 +39,73 @@ export interface UpdateCategoryCommand {
   repeatingDefault?: boolean;
 }
 
+export interface MergeOutcome {
+  reassignedTransactions: number;
+  /** Commitments (bills) that moved to the target. */
+  reassignedBills: number;
+  /** What happened to the source's spending limit (Q-14). */
+  limit: LimitFate;
+}
+
+/** `none`: the source has no limit. `moved`: it now belongs to the target. `dropped`: the target keeps its own (Q-14). */
+export type LimitFate = 'none' | 'moved' | 'dropped';
+
+/** What a merge would do, for the confirm sheet (prototype line 2462): the transactions that move and the limit's fate. */
+export interface MergePreview {
+  transactions: number;
+  limit: LimitFate;
+}
+
+/** The refusals shared by `merge` and `previewMerge`, in one order. */
+async function checkMergePair(
+  categories: CategoryRepository,
+  sourceId: CategoryId,
+  targetId: CategoryId,
+): Promise<Result<{ source: Category; target: Category }>> {
+  const source = await categories.getById(sourceId);
+  if (source === null) return err(notFound('category', sourceId));
+  if (source.isSystem) return err(constraintViolation('system_category'));
+  const target = await categories.getById(targetId);
+  if (target === null) return err(notFound('category', targetId));
+  if (target.isSystem) return err(constraintViolation('merge_into_system'));
+  if (target.kind !== source.kind) return err(constraintViolation('merge_kind_mismatch'));
+  if (target.id === source.id) return err(constraintViolation('shape'));
+  return ok({ source, target });
+}
+
+/**
+ * Q-14. One active limit per category (uq_limit_active): the source's active limit moves only when the target has no
+ * active one; otherwise it is deleted. An inactive limit never conflicts, so it moves.
+ */
+async function planLimits(
+  categories: CategoryRepository,
+  snapshots: RowSnapshotRepository,
+  sourceId: CategoryId,
+  targetId: CategoryId,
+  at: string,
+): Promise<{ fate: LimitFate; moves: string[]; deletes: string[]; changes: RowChange[] }> {
+  let targetHasActive = false;
+  for (const id of await categories.limitIdsUsing(targetId)) {
+    if ((await snapshots.get('spending_limits', id))?.is_active === 1) targetHasActive = true;
+  }
+  const moves: string[] = [];
+  const deletes: string[] = [];
+  const changes: RowChange[] = [];
+  for (const id of await categories.limitIdsUsing(sourceId)) {
+    const before = await snapshots.get('spending_limits', id);
+    if (before === null) continue;
+    if (before.is_active === 1 && targetHasActive) {
+      deletes.push(id);
+      changes.push({ table: 'spending_limits', id, before, after: null });
+    } else {
+      moves.push(id);
+      changes.push({ table: 'spending_limits', id, before, after: { ...before, category_id: targetId, updated_at: at } });
+    }
+  }
+  const fate: LimitFate = deletes.length > 0 ? 'dropped' : moves.length > 0 ? 'moved' : 'none';
+  return { fate, moves, deletes, changes };
+}
+
 export interface CategoryService {
   /** By display order, each with its transaction count. System categories are hidden unless `includeSystem` is true. */
   list(f?: { kind?: CategoryKind; includeSystem?: boolean }): Promise<CategoryWithUsage[]>;
@@ -56,6 +125,18 @@ export interface CategoryService {
    * `system_category` (T-101).
    */
   delete(id: CategoryId): Promise<Result<void>>;
+  /** Every other non-system category of the same kind as `sourceId` (BD-10), by display order. A system or unknown source has none. */
+  mergeTargets(sourceId: CategoryId): Promise<Category[]>;
+  /**
+   * One write (T-99): every transaction, payee usual category and commitment of the source moves to the target, the
+   * limit follows Q-14 (the target keeps its limit; the source's moves when the target has none; with two, the
+   * source's is deleted), then the source is deleted. Offers Undo (BD-53; Q-14 overrides doc 26 "not undoable").
+   * A system source is `system_category`; a system target `merge_into_system`; a target of the other kind
+   * `merge_kind_mismatch`; the same ID twice `shape`.
+   */
+  merge(sourceId: CategoryId, targetId: CategoryId): Promise<Result<MergeOutcome>>;
+  /** Read only: the transactions that would move and the limit's fate, or the error `merge` would give. */
+  previewMerge(sourceId: CategoryId, targetId: CategoryId): Promise<Result<MergePreview>>;
 }
 
 export function createCategoryService(deps: {
@@ -63,8 +144,10 @@ export function createCategoryService(deps: {
   writer: Writer;
   clock: Clock;
   newId: IdGenerator;
+  /** The undo slot a merge registers into after commit (BD-53: every merge offers Undo). */
+  undo: UndoService;
 }): CategoryService {
-  const { db, writer, clock, newId } = deps;
+  const { db, writer, clock, newId, undo } = deps;
 
   return {
     list: (f) => categoryRepository(db).listWithUsage(f),
@@ -169,6 +252,77 @@ export function createCategoryService(deps: {
         });
       });
       return written.ok ? ok(undefined) : written;
+    },
+
+    async mergeTargets(sourceId) {
+      const categories = categoryRepository(db);
+      const source = await categories.getById(sourceId);
+      if (source === null || source.isSystem) return [];
+      return (await categories.list({ kind: source.kind })).filter((c) => c.id !== sourceId);
+    },
+
+    async previewMerge(sourceId, targetId) {
+      const categories = categoryRepository(db);
+      const pair = await checkMergePair(categories, sourceId, targetId);
+      if (!pair.ok) return pair;
+      const limits = await planLimits(categories, rowSnapshotRepository(db), sourceId, targetId, clock.nowTimestamp());
+      return ok({ transactions: (await categories.usage(sourceId)).transactions, limit: limits.fate });
+    },
+
+    async merge(sourceId, targetId) {
+      const written = await writer.run(async (tx) => {
+        const categories = categoryRepository(tx);
+        const pair = await checkMergePair(categories, sourceId, targetId);
+        if (!pair.ok) return pair;
+        const { source } = pair.value;
+
+        const at = clock.nowTimestamp();
+        const txRepo = transactionRepository(tx);
+        const snapshots = rowSnapshotRepository(tx);
+
+        const transactions: { before: Transaction; after: Transaction }[] = [];
+        for (const id of await categories.transactionIdsUsing(sourceId)) {
+          const before = await txRepo.getById(id);
+          if (before !== null) transactions.push({ before, after: { ...before, categoryId: targetId, updatedAt: at } });
+        }
+
+        const rowChanges: RowChange[] = [];
+        for (const id of await categories.payeeIdsUsing(sourceId)) {
+          const before = await snapshots.get('payees', id);
+          if (before !== null) rowChanges.push({ table: 'payees', id, before, after: { ...before, usual_category_id: targetId } });
+        }
+        const commitmentIds = await categories.commitmentIdsUsing(sourceId);
+        for (const id of commitmentIds) {
+          const before = await snapshots.get('commitments', id);
+          if (before !== null) rowChanges.push({ table: 'commitments', id, before, after: { ...before, category_id: targetId, updated_at: at } });
+        }
+
+        const limits = await planLimits(categories, snapshots, sourceId, targetId, at);
+        rowChanges.push(...limits.changes);
+        rowChanges.push({ table: 'categories', id: sourceId, before: categorySnapshot(source), after: null });
+
+        return ok({
+          plan: {
+            touchedAccountIds: [],
+            insertedTransactions: [],
+            updatedTransactions: transactions,
+            otherRows: rowChanges,
+          },
+          run: async (ex: SqlExecutor): Promise<MergeOutcome> => {
+            const repo = categoryRepository(ex);
+            await repo.reassignTransactions(sourceId, targetId, at);
+            await repo.reassignPayeeUsual(sourceId, targetId);
+            await repo.reassignCommitments(sourceId, targetId, at);
+            for (const id of limits.moves) await repo.moveLimit(id, targetId, at);
+            for (const id of limits.deletes) await repo.deleteLimit(id);
+            await repo.deleteById(sourceId);
+            return { reassignedTransactions: transactions.length, reassignedBills: commitmentIds.length, limit: limits.fate };
+          },
+        });
+      });
+      if (!written.ok) return written;
+      undo.register('merge', written.value.changeSet, written.value.canonicalVersion);
+      return ok(written.value.value);
     },
   };
 }
