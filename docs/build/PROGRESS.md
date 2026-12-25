@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group M/N: running P2-T36 (review fixes), P2-T40 (Settings), P2-T39 review; P2-T38 (date/time) built, check green, REVIEW PENDING — start when a slot frees (max 3 agents incl. reviewers)
-- **Status:** [~] groups A-L done; 36/44 committed; owner asleep — unattended rule active
+- **Task:** Group O: P2-T41 (cost gate + APK size script), P2-T42 (onboarding)
+- **Status:** [~] groups A-N done; 40/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group M. Then N, O, P, Q.
+Run group O. Then P, Q, then phase close (whole-phase review, owner Expo Go check, one EAS build, sign-off).
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route).
 - 2026-12-25: `npm run check` → exit 0, 1399 passed (group L done).
 - 2026-12-25: `npm run check` → exit 0, 1331 passed (group K done; routes 8d24361).
 - 2026-12-25: `npm run check` → exit 0, 1230 passed (group J done; routes registered fc0ba5d).
@@ -134,6 +135,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
+- P2-T44: delete the Phase 1 harness (src/app/harness) now that Home is the real screen; drop its jest.mock lines in the add/filters suites.
 - P2-T41: Home calls transactionQuery.summary({ period: 'all' }) only to read the count for the first-use state — a full scan on every focus; replace with a cheap existence/count read if it misses the budget.
 - When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
 - (done in P2-T33) filter variant of the category picker.
