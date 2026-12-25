@@ -29,6 +29,15 @@ jest.mock('../../screens/settings/CategoryEditorScreen', () => {
   return { CategoryEditorScreen: () => <MockText>Category editor screen</MockText> };
 });
 
+jest.mock('../../screens/accounts/AccountEditorScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { AccountEditorScreen: () => <MockText>Account editor screen</MockText> };
+});
+jest.mock('../../screens/settings/AccountSetupScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { AccountSetupScreen: () => <MockText>Account set-up screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -142,6 +151,16 @@ describe('RootNavigator', () => {
     expect(await screen.findByText('Categories screen')).toBeOnTheScreen();
     await act(async () => ref.navigate('SettingsTab', { screen: 'CategoryEditor', params: {}, initial: false }));
     expect(await screen.findByText('Category editor screen')).toBeOnTheScreen();
+  });
+
+  it('routes AccountEditor (Home and Settings) and AccountSetup to their built screens (Task 31)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'AccountEditor', params: {} }));
+    expect(await screen.findByText('Account editor screen')).toBeOnTheScreen();
+    await act(async () => ref.navigate('SettingsTab', { screen: 'AccountSetup', initial: false }));
+    expect(await screen.findByText('Account set-up screen')).toBeOnTheScreen();
+    await act(async () => ref.navigate('SettingsTab', { screen: 'AccountEditor', params: {}, initial: false }));
+    expect(await screen.findByText('Account editor screen')).toBeOnTheScreen();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {

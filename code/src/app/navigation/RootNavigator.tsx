@@ -13,8 +13,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fab } from '../components/Fab';
 import { ToastHost } from '../components/ToastHost';
 import { HarnessScreen } from '../harness/HarnessScreen';
+import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
+import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
 import { useServices } from '../ServicesContext';
@@ -65,7 +67,7 @@ function HomeStackScreens() {
       <HomeStack.Screen name="AccountDetail" component={PendingScreen} options={{ title: 'Account' }} />
       <HomeStack.Screen
         name="AccountEditor"
-        component={PendingScreen}
+        component={AccountEditorScreen}
         options={({ route }) => ({ title: route.params?.accountId ? 'Account' : 'Add an account' })}
       />
       <HomeStack.Screen name="TransactionList" component={PendingScreen} options={{ title: 'Transactions' }} />
@@ -87,10 +89,10 @@ function SettingsStackScreens() {
   return (
     <SettingsStack.Navigator initialRouteName="Settings" screenOptions={stackScreenOptions}>
       <SettingsStack.Screen name="Settings" component={PendingScreen} options={{ title: 'Settings' }} />
-      <SettingsStack.Screen name="AccountSetup" component={PendingScreen} options={{ title: 'Account set-up' }} />
+      <SettingsStack.Screen name="AccountSetup" component={AccountSetupScreen} options={{ title: 'Account set-up' }} />
       <SettingsStack.Screen
         name="AccountEditor"
-        component={PendingScreen}
+        component={AccountEditorScreen}
         options={({ route }) => ({ title: route.params?.accountId ? 'Account' : 'Add an account' })}
       />
       <SettingsStack.Screen name="Categories" component={CategoriesScreen} options={{ title: 'Categories' }} />
