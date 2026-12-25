@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group A: P2-T01 (writer run(prepare)), P2-T02 (theme tokens), P2-T03 (calculator)
-- **Status:** [~] Phase 2 plan approved 2026-12-25; group A starting
+- **Task:** Group B: P2-T04 (INV-01 lean read), P2-T05 (validator BD-31/FX-50), P2-T06 (change sets)
+- **Status:** [~] group A done (e13c504, f213516, 93fb645); group B running
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Group A running: T01 dispatched to the main worktree (opus, high; inline in the plan, dispatched to save main-thread context; still gets both reviews), T02 and T03 dispatched in their own git worktrees. When each reports: apply worktree diffs in task order, run `npm run check`, review, commit + push. If stopped: check `git worktree list` for leftover worktrees.
+Group B running, all three in the main tree (single-file domain tasks T05, T06 do not need worktrees; avoids the node_modules junction risk): T04 opus high (two reviews), T05 + T06 sonnet. errors.ts already has not_recorded_correction_only. When each reports: npm run check, review, commit + push separately.
 
 ## Phases
 
@@ -32,12 +32,12 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14 · F 15/16/17 · G 18/19/20 · H 21/22 · I 23/24/25 · J 26/27/28 · K 29/30/31 · L 32/33/34 · M 35/36/37 · N 38/39/40 · O 41/42 · P 43 · Q 44
 
-- [ ] T01 Writer run(prepare): preconditions and plans built inside the write slot
-- [ ] T02 Theme tokens, WCAG audit (D-04), theme provider
-- [ ] T03 Calculator in exact integers (Q-5, Q-5a, FX-30, BD-39)
-- [ ] T04 INV-01 from a lean read; read counts pinned
-- [ ] T05 Validator rules BD-31 and FX-50; message copy check
-- [ ] T06 Change sets: inversion and apply order (pure domain)
+- [x] T01 Writer run(prepare): preconditions and plans built inside the write slot (e13c504)
+- [x] T02 Theme tokens, WCAG audit (D-04), theme provider (f213516)
+- [x] T03 Calculator in exact integers (Q-5, Q-5a, FX-30, BD-39) (93fb645)
+- [~] T04 INV-01 from a lean read; read counts pinned
+- [~] T05 Validator rules BD-31 and FX-50; message copy check
+- [~] T06 Change sets: inversion and apply order (pure domain)
 - [ ] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row
 - [ ] T08 Edit rules and linked records (pure domain)
 - [ ] T09 Icon set, prototype category icons, account icon validation
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 609 passed (T01-T03 in tree).
 - 2026-12-25: owner device smoke test in Expo Go passed (₹660 → ₹320 → −₹20 after restart).
 - 2026-12-25: `npm run check` → exit 0, 543 passed; expo-doctor 20/20.
 - 2026-12-25: `npm run check` → exit 0, 528 passed; expo-doctor 20/20 (after T12, T14, BD-24).
@@ -108,6 +109,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
+- Copy review: stale_write message "This changed while you were looking at it. Nothing was saved. Try again." (no spec copy exists; written in P2-T01).
 - Phase 2: add the BD-25 APK size check (≤25 MB arm64) to the build steps and the add-sheet/save timing gate measured on the BD-26 reference phone profile.
 - PHASE 2 FIRST TASKS (from P1-SR fable senior review, 2026-12-25):
   - HIGH: validation context is loaded outside the write slot (transactionService.ts:56-72, accountService.ts:58-103). Load context and validate through `tx` inside the queued write (e.g. a `validate(tx)` hook on WritePlan) before archive/edit exist.
