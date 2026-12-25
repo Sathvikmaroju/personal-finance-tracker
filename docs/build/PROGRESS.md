@@ -54,9 +54,9 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T20 Add-sheet components: chip group, keypad, category grid (d699d28)
 - [x] T21 CategoryService through the Writer: create, update, delete, usage (e54e8ea)
 - [x] T22 Navigation shell with React Navigation (BD-29, BD-35) (b91b050)
-- [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
-- [ ] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
-- [ ] T25 UI kit: bottom sheet, toast with Undo, FAB
+- [~] T23 Category merge with Undo (T-99, Q-14, BD-10)
+- [~] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
+- [~] T25 UI kit: bottom sheet, toast with Undo, FAB
 - [ ] T26 Add sheet (S-02) with pre-warm and three-tap entry
 - [ ] T27 Accounts list under Home (S-11) with Hide all
 - [ ] T28 Categories list, new category, editor, rename (S-20, S-21, S-47)
@@ -128,7 +128,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Writer: compare each declared otherRows `before` with the stored row before fn (extra defence; today canonical_version guards undo since every data write goes through writer.run). Any restore/import that lowers canonical_version must call undo.clear() (P2-T18 reviews).
 - Phase 3 (balance checks): deleting a correction must revert its balance check to `ignored` (doc 04 §5); today only the FK SET NULL runs (P2-T15 review).
 - Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
-- Copy review: start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
+- Copy review: merge_kind_mismatch, merge_into_system, start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
 - Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
