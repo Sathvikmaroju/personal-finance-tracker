@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fab } from '../components/Fab';
 import { ToastHost } from '../components/ToastHost';
 import { HarnessScreen } from '../harness/HarnessScreen';
+import { AccountDetailScreen } from '../screens/accounts/AccountDetailScreen';
 import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
@@ -65,7 +66,7 @@ function HomeStackScreens() {
     <HomeStack.Navigator initialRouteName="Home" screenOptions={stackScreenOptions}>
       <HomeStack.Screen name="Home" component={HomeRoot} options={{ headerShown: false }} />
       <HomeStack.Screen name="Accounts" component={AccountsScreen} options={{ title: 'Accounts' }} />
-      <HomeStack.Screen name="AccountDetail" component={PendingScreen} options={{ title: 'Account' }} />
+      <HomeStack.Screen name="AccountDetail" component={AccountDetailScreen} options={{ title: 'Account' }} />
       <HomeStack.Screen
         name="AccountEditor"
         component={AccountEditorScreen}

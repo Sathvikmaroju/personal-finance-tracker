@@ -43,6 +43,11 @@ jest.mock('../../screens/transactions/TransactionsScreen', () => {
   return { TransactionsScreen: () => <MockText>Transactions list screen</MockText> };
 });
 
+jest.mock('../../screens/accounts/AccountDetailScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { AccountDetailScreen: () => <MockText>Account detail screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -175,6 +180,12 @@ describe('RootNavigator', () => {
     await fireEvent.press(tab('Home'));
     await act(async () => ref.navigate('HomeTab', { screen: 'TransactionList', params: { filter: { period: 'this' } } }));
     expect(await screen.findByText('Transactions list screen')).toBeOnTheScreen();
+  });
+
+  it('routes AccountDetail to its built screen (Task 37)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'AccountDetail', params: { accountId: 'a1' } }));
+    expect(await screen.findByText('Account detail screen')).toBeOnTheScreen();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {
