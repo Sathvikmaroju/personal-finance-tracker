@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group K: P2-T29 (category picker, BD-47), P2-T30 (transactions list), P2-T31 (account editor)
-- **Status:** [~] groups A-J done; 28/44 committed; owner asleep — unattended rule active
+- **Task:** Group L: P2-T32 (account picker), P2-T33 (filters), P2-T34 (merge and delete UI)
+- **Status:** [~] groups A-K done; 31/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group K. Then L, M, N, O, P, Q.
+Run group L. Then M, N, O, P, Q.
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 1331 passed (group K done; routes 8d24361).
 - 2026-12-25: `npm run check` → exit 0, 1230 passed (group J done; routes registered fc0ba5d).
 - 2026-12-25: `npm run check` → exit 0, 1164 passed (after T23, T24, T25; group I done).
 - 2026-12-25: `npm run check` → exit 0, 1068 passed; expo-doctor 20/20 (after T21, T22; group H done).
