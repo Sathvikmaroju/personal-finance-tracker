@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group M: P2-T35 (payee and note), P2-T36 (transaction detail), P2-T37 (account detail)
-- **Status:** [~] groups A-L done; 34/44 committed; owner asleep — unattended rule active
+- **Task:** Group M/N: running P2-T36 (review fixes), P2-T40 (Settings), P2-T39 review; P2-T38 (date/time) built, check green, REVIEW PENDING — start when a slot frees (max 3 agents incl. reviewers)
+- **Status:** [~] groups A-L done; 36/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
@@ -123,7 +123,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 ## Awaiting owner
 
 - Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
-- Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
+- Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T39 adds "Home could not be loaded." (brief S-01 says reuse the Phase 1 recovery screen instead). P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
 - Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
 - Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
 - Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
@@ -134,6 +134,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- P2-T41: Home calls transactionQuery.summary({ period: 'all' }) only to read the count for the first-use state — a full scan on every focus; replace with a cheap existence/count read if it misses the budget.
 - When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
 - (done in P2-T33) filter variant of the category picker.
 - P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
