@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Phase 2 close: whole-phase review, then owner Expo Go device check, one EAS build (owner runs), owner sign-off
-- **Status:** [~] all 44 tasks committed; phase close in progress; owner asleep — unattended rule active
+- **Task:** Phase 2 close — WAITING FOR OWNER: Expo Go device check, one EAS build, Awaiting-owner answers, sign-off
+- **Status:** [~] all 44 tasks + senior-review fixes committed; build work for Phase 2 is complete
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run the whole-phase review (fresh reviewer, opus). Then hand the owner: the device-check list (PROGRESS Deferred, PHASE CLOSE items), the EAS build command (docs/build/README.md Build size check), the Awaiting owner questions, and ask for sign-off. Do not merge to main.
+Owner: run the device check (PROGRESS Deferred: PHASE CLOSE items), run the EAS build (docs/build/README.md Build size check), answer Awaiting owner, then sign off. Do not merge to main without approval.
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-26: `npm run check` → exit 0, 1691 passed + perf 19 (account-names perf fix 93bc641; Phase 2 ready for the owner's device check).
 - 2026-12-26: `npm run check` → exit 0, 1683 passed + perf 13 (senior-review HIGH fixed: ecadc9b).
 - 2026-12-26: `npm run check` → exit 0, 1671 passed + perf 13 passed (all 44 Phase 2 tasks committed).
 - 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route). Note: commit 8872e42 (Settings route) was pushed while one test was red (filtersNavigation still expected the Settings placeholder); fixed forward in the next commit.
