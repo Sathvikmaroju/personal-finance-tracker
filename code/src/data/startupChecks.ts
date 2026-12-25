@@ -17,6 +17,7 @@ import { MoneyIntegrityError } from '../domain/money';
 import type { Clock } from '../domain/time';
 import { accountRepository } from './repositories/accountRepository';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
+import { RowDecodeError } from './repositories/rowDecodeError';
 import { transactionRepository } from './repositories/transactionRepository';
 import type { SqlDatabase } from './sqlite/sqlDatabase';
 
@@ -82,7 +83,7 @@ async function foreignKeyFinding(db: SqlDatabase): Promise<ForeignKeyFinding | n
 
 /** A stored value that cannot become a domain value: a bad amount, or a flag that is not 0 or 1 (`boolFromInt`). */
 function isDecodeError(e: unknown): boolean {
-  return e instanceof MoneyIntegrityError || (e instanceof Error && /^Stored value in \S+ is not 0 or 1$/.test(e.message));
+  return e instanceof MoneyIntegrityError || e instanceof RowDecodeError;
 }
 
 function tableFor(check: StartupCheckId): string | null {

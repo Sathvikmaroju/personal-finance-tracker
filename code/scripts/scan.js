@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+const { builtinModules } = require('module');
 
 const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const SQL_RE = /\b(SELECT\b[\s\S]+?\bFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|UNIQUE)|PRAGMA)\b/i;
@@ -10,6 +11,10 @@ const SPEC_RES = [
   /\b(?:require|import)\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
 ];
 const DOMAIN_FORBIDDEN_DIRS = ['app', 'application', 'data', 'portability', 'testfixtures'];
+// Node's own list, bare names only: `node:`-prefixed entries are matched by prefix.
+const NODE_BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('node:')));
+const isNodeBuiltin = (spec) => spec.startsWith('node:') || NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0]);
+const NODE_ADAPTER = 'src/data/sqlite/nodeSqliteDatabase.ts';
 const NET_MODULES = ['http', 'https', 'net', 'tls', 'dgram', 'http2', 'axios', 'expo-updates', 'expo-network', '@react-native-community/netinfo'];
 const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-community/netinfo'];
 const NET_PATTERNS = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/];
@@ -53,6 +58,8 @@ function scanSources(files) {
           (target && DOMAIN_FORBIDDEN_DIRS.some((d) => inDir(target, 'src/' + d))) ||
           spec.startsWith('node:') ||
           /^(react|react-native|expo)$/.test(spec) ||
+          spec.startsWith('react-native-') ||
+          spec.startsWith('@react-native/') ||
           spec.startsWith('expo-') ||
           spec.startsWith('@expo/');
         if (bad) add('B-DOMAIN', index, spec);
@@ -60,8 +67,12 @@ function scanSources(files) {
       if (!test && (inDir(p, 'src/app') || p === 'App.tsx') && target && inDir(target, 'src/data')) {
         add('B-APP-DATA', index, spec);
       }
-      if (!test && spec.startsWith('node:') && p !== 'src/data/sqlite/nodeSqliteDatabase.ts' && !inDir(p, 'src/testfixtures')) {
+      if (!test && isNodeBuiltin(spec) && p !== NODE_ADAPTER && !inDir(p, 'src/testfixtures')) {
         add('B-NODE', index, spec);
+      }
+      // testfixtures reaches node:sqlite through load.ts, so production code must not import it.
+      if (!test && !inDir(p, 'src/testfixtures') && target && inDir(target, 'src/testfixtures')) {
+        add('B-FIXTURES', index, spec);
       }
       if (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p)) {
         if (NET_MODULES.includes(spec.replace(/^node:/, ''))) add('NET', index, spec);

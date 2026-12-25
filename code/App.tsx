@@ -1,23 +1,30 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { createDeviceServices } from './src/application/deviceServices';
-import type { AppServices } from './src/application/createServices';
+import { createDeviceServices, type DeviceServices } from './src/application/deviceServices';
 import { HarnessScreen } from './src/app/harness/HarnessScreen';
 
-type Startup = { state: 'opening' } | { state: 'failed'; message: string } | { state: 'ready'; services: AppServices };
+type Startup = { state: 'opening' } | { state: 'failed'; message: string } | { state: 'ready'; services: DeviceServices };
 
 export default function App() {
   const [startup, setStartup] = useState<Startup>({ state: 'opening' });
 
   useEffect(() => {
     let active = true;
+    let opened: DeviceServices | undefined;
     void createDeviceServices().then((result) => {
-      if (!active) return;
+      if (result.ok) opened = result.value;
+      if (!active) {
+        // Unmounted while opening: nothing will use this handle, so release it now.
+        void opened?.close();
+        return;
+      }
       setStartup(result.ok ? { state: 'ready', services: result.value } : { state: 'failed', message: result.error.message });
     });
     return () => {
       active = false;
+      // Fast Refresh remounts App; release the connection so each remount does not leak one.
+      void opened?.close();
     };
   }, []);
 

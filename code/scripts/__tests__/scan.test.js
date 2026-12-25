@@ -13,7 +13,17 @@ test.each([
   ['B-SQL', 'src/application/x.ts', "const q = 'SELECT id FROM accounts';"],
   ['B-APP-DATA', 'src/app/x.tsx', "import { accountRepository } from '../data/repositories/accountRepository';"],
   ['B-APP-DATA', 'App.tsx', "import { openExpoSqliteDatabase } from './src/data/sqlite/expoSqliteDatabase';"],
+  ['B-DOMAIN', 'src/domain/x.ts', "import { x } from 'react-native-svg';"],
+  ['B-DOMAIN', 'src/domain/x.ts', "import { x } from '@react-native/assets-registry';"],
   ['B-NODE', 'src/application/x.ts', "import fs from 'node:fs';"],
+  ['B-NODE', 'src/application/x.ts', "import fs from 'fs';"],
+  ['B-NODE', 'src/application/x.ts', "const { join } = require('path');"],
+  ['B-NODE', 'src/data/x.ts', "import { x } from 'child_process';"],
+  ['B-NODE', 'src/app/x.ts', "import { x } from 'worker_threads';"],
+  ['B-NODE', 'src/app/x.ts', "import { readFile } from 'fs/promises';"],
+  ['B-FIXTURES', 'src/application/x.ts', "import { load } from '../testfixtures/load';"],
+  ['B-FIXTURES', 'src/data/sqlite/x.ts', "import { d } from '../../testfixtures/dataset';"],
+  ['B-FIXTURES', 'App.tsx', "import { d } from './src/testfixtures/dataset';"],
   ['B-FORMAT', 'src/app/harness/X.tsx', 'const s = n.toFixed(2);'],
   ['NET', 'src/data/x.ts', "await fetch('https://example.com');"],
   ['NET', 'src/app/x.ts', 'new WebSocket(url);'],
@@ -29,6 +39,10 @@ test('clean files pass', () => {
     { path: 'src/data/x.ts', source: "const q = 'SELECT id FROM accounts';" },
     { path: 'src/data/__tests__/x.test.ts', source: "import { DatabaseSync } from 'node:sqlite';" },
     { path: 'src/app/x.ts', source: 'prefetch(); const fetchCount = 1;' },
+    { path: 'src/data/sqlite/nodeSqliteDatabase.ts', source: "import { DatabaseSync } from 'node:sqlite'; import fs from 'fs';" },
+    { path: 'src/testfixtures/load.ts', source: "import fs from 'fs'; import { x } from './dataset'; import { DatabaseSync } from 'node:sqlite';" },
+    { path: 'src/data/__tests__/x.test.ts', source: "import fs from 'fs'; import { d } from '../../testfixtures/dataset';" },
+    { path: 'src/app/y.ts', source: "import { path } from './path'; import { x } from 'react-native-svg'; import { u } from 'buffer-xor';" },
   ])).toEqual([]);
 });
 

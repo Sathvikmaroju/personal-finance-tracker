@@ -250,6 +250,15 @@ describe('startup checks detect corruption', () => {
     });
   });
 
+  test('a stored transaction kind that cannot be decoded is reported as integrity_check, not thrown', async () => {
+    await s.db.exec('PRAGMA ignore_check_constraints = ON');
+    await s.db.run("UPDATE transactions SET kind = 'refund' WHERE kind = 'in'");
+    expect(await runStartupChecks(s.db, { clock })).toEqual({
+      ok: false,
+      failures: [{ check: 'integrity_check', recordIds: [] }],
+    });
+  });
+
   test('a foreign-key violation in each of two tables is logged with its own table and no extra queries per row', async () => {
     await s.db.exec('PRAGMA foreign_keys = OFF');
     await s.db.run("UPDATE transactions SET to_account_id = 'ghost' WHERE kind = 'in'");

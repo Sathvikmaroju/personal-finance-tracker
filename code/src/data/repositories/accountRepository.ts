@@ -1,5 +1,6 @@
 import type { Account, AccountId } from '../../domain/entities';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
+import { RowDecodeError } from './rowDecodeError';
 
 /** Raw `accounts` row, columns as stored (doc 03 §1). Never leaves `data/` (doc 25 §5). */
 export interface AccountRow {
@@ -22,7 +23,7 @@ export interface AccountRow {
 export function boolFromInt(value: unknown, column: string): boolean {
   if (value === 0) return false;
   if (value === 1) return true;
-  throw new Error(`Stored value in ${column} is not 0 or 1`);
+  throw new RowDecodeError(`Stored value in ${column} is not 0 or 1`);
 }
 
 export function mapAccountRow(r: AccountRow): Account {

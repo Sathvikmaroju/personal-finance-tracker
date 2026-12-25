@@ -45,6 +45,19 @@ describe('createDeviceServices', () => {
     expect(db.close).not.toHaveBeenCalled();
   });
 
+  it('returns a close that releases the database once the services are built', async () => {
+    const db = fakeDb();
+    mockedOpen.mockResolvedValue(db);
+    mockedCreate.mockResolvedValue(ok({ clock: {} } as never));
+    const result = await createDeviceServices();
+    expect(result.ok && typeof result.value.close).toBe('function');
+    if (!result.ok) return;
+    expect(result.value.clock).toEqual({});
+    expect(db.close).not.toHaveBeenCalled();
+    await result.value.close();
+    expect(db.close).toHaveBeenCalledTimes(1);
+  });
+
   it('returns startup_check_failed when the database cannot be opened', async () => {
     mockedOpen.mockRejectedValue(new Error('cannot open'));
     const result = await createDeviceServices();

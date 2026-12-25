@@ -1,7 +1,8 @@
-import type { AccountId, Transaction, TransactionId } from '../../domain/entities';
+import type { AccountId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
+import { RowDecodeError } from './rowDecodeError';
 
 /** Raw `transactions` row (doc 03 §4). Never leaves `data/` (doc 25 §5). */
 export interface TransactionRow {
@@ -26,6 +27,15 @@ export interface TransactionRow {
   updated_at: string;
 }
 
+// A Record keyed by the union, so adding a kind to `TransactionKind` fails to compile until it is listed here.
+const KINDS: Record<TransactionKind, true> = { out: true, in: true, move: true, back: true, correction: true, start: true };
+
+/** Stored kind to domain kind. Anything else is corruption: fail loudly, naming the column and never the value. */
+function kindFromText(value: string): TransactionKind {
+  if (Object.prototype.hasOwnProperty.call(KINDS, value)) return value as TransactionKind;
+  throw new RowDecodeError('Stored value in transactions.kind is not a known transaction kind');
+}
+
 const nullableBool = (value: number | null, column: string): boolean | null =>
   value === null ? null : boolFromInt(value, column);
 
@@ -36,7 +46,7 @@ const nullableBool = (value: number | null, column: string): boolean | null =>
 export function mapTransactionRow(r: TransactionRow): Transaction {
   return {
     id: r.id,
-    kind: r.kind as Transaction['kind'],
+    kind: kindFromText(r.kind),
     amount: paise(r.amount_paise),
     date: r.date,
     time: r.time,

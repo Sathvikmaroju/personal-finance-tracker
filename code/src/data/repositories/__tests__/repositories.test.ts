@@ -413,6 +413,20 @@ describe('transactionRepository', () => {
     test('a stored non-0/1 flag fails loudly instead of becoming true', () => {
       expect(() => mapTransactionRow(txRow({ essential: 7 }) as never)).toThrow();
     });
+
+    test('a stored kind outside the TransactionKind set fails loudly, naming the column and never the value', async () => {
+      expect(() => mapTransactionRow(txRow({ kind: 'bogus-secret' }) as never)).toThrow(
+        /^Stored value in transactions\.kind is not a known transaction kind$/,
+      );
+      const repo = transactionRepository(db);
+      await repo.insert(spend3000);
+      await db.exec('PRAGMA ignore_check_constraints = ON');
+      await db.run("UPDATE transactions SET kind = 'bogus-secret' WHERE id = ?", [spend3000.id]);
+      await db.exec('PRAGMA ignore_check_constraints = OFF');
+      await expect(repo.getById(spend3000.id)).rejects.toThrow(/transactions\.kind/);
+      await expect(repo.listAll()).rejects.toThrow(/transactions\.kind/);
+      await expect(repo.getById(spend3000.id)).rejects.not.toThrow(/bogus-secret/);
+    });
   });
 });
 

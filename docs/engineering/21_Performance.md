@@ -45,6 +45,15 @@ Most users will never exceed 10,000. The 50k and 100k figures exist to prove the
 
 **The two figures that matter most** are add-sheet open and save. Capture is the product's survival constraint (doc 01 §7); if recording an expense ever feels slow, nothing downstream matters. These carry a hard budget and a CI regression gate.
 
+## 2a. Light and smooth (owner decisions)
+
+> Amended 2026-12-25 per BD-25, BD-26, BD-27, BD-28.
+
+- **Reference phone.** Every target in §2 is measured on a modest Android phone: 3-4 GB RAM, Android 10 or later, not a flagship (BD-26).
+- **Smooth motion.** Sheets, tab switches, charts and list scroll run at 60 fps on the reference phone; reduce-motion is honoured (doc 19) (BD-27).
+- **App size.** The release APK for one ABI (arm64) is at most 25 MB, checked on every local or EAS build from Phase 2 (BD-25).
+- **Enforcement.** Add-sheet open and save timing are gated from Phase 2; the full benchmark suite runs in Phase 8 (BD-28, doc 28).
+
 ## 3. What needs optimisation, and what does not
 
 **Optimise now**

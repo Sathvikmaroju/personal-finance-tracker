@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T14 (finishing): BD-24 package update, then review + commit
-- **Status:** [~]
+- **Task:** P1-SR, senior-engineer review (fable) of the whole Phase 1 build
+- **Status:** [~] reviewer running
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Wait for the T12 fix worker (it must keep T14's `clock` in createServices.ts). Then: commit T12; run `npx expo install --fix` (BD-24) + expo-doctor + npm run check; review + commit T14; then P1-SR (fable senior review); then owner phone test.
+When the fable senior review reports: verify findings, fix confirmed ones (test-first), re-run check + expo-doctor, commit + push; then ask the owner for the Expo Go device smoke test (T14 step 7); then the Phase 1 phase review and sign-off.
 
 ## Phases
 
@@ -43,13 +43,14 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T11 Generators D-01/D-02 + T-93 (802c684)
 - [x] T12 T-86 replay + startup checks (622ab93)
 - [x] T13 Money formatter (19 tests; 5319fe3)
-- [~] T14 expo-sqlite adapter + developer harness
-- [ ] P1-SR Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
+- [x] T14 expo-sqlite adapter + developer harness (9d67b49; device smoke test pending P1-SR)
+- [x] P1-SR (verdict: READY FOR DEVICE TEST; 2 high + 1 medium → Phase 2 first tasks; 3 low fixed + startup decode gap fixed) Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 528 passed; expo-doctor 20/20 (after T12, T14, BD-24).
 - 2026-12-25: `npm run check` → exit 0, 484 passed (after T11, T13).
 - 2026-11-29: `npm run check` → exit 0, 448 passed (after T10).
 - 2026-11-29: `npm run check` → exit 0, 398 passed (after T09).
@@ -72,7 +73,11 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
-- Give the repository flag-decode failure a typed error (accountRepository boolFromInt) so startupChecks need not match message text.
+- Phase 2: add the BD-25 APK size check (≤25 MB arm64) to the build steps and the add-sheet/save timing gate measured on the BD-26 reference phone profile.
+- PHASE 2 FIRST TASKS (from P1-SR fable senior review, 2026-12-25):
+  - HIGH: validation context is loaded outside the write slot (transactionService.ts:56-72, accountService.ts:58-103). Load context and validate through `tx` inside the queued write (e.g. a `validate(tx)` hook on WritePlan) before archive/edit exist.
+  - HIGH: writer.ts:86-89 and accountService.balance scan every row of touched accounts twice per save; breaks the doc 21 save budget at 10k-100k rows. Assert INV-01 from declared deltas + bounded data-layer sums; never skip the assertion (doc 30).
+  - MEDIUM: WritePlan covers inserts only; add updated {before, after}[] and deleted[] checked by ID (replaces the rowid-mark limit noted below).
 - Phase 4: add doc 23 requirement 3 metrics (Received, Kept, typical, top-3 share) to the dataset manifests.
 - Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
 - Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).
