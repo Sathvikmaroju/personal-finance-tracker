@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group J: P2-T26 (add sheet S-02 + pre-warm), P2-T27 (accounts list S-11), P2-T28 (categories screens S-20/S-21/S-47)
-- **Status:** [~] groups A-I done; 25/44 committed; owner asleep — unattended rule active
+- **Task:** Group K: P2-T29 (category picker, BD-47), P2-T30 (transactions list), P2-T31 (account editor)
+- **Status:** [~] groups A-J done; 28/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group J (screens; frontend-design build phase; brief is the authority). Then K, L, M, N, O, P, Q.
+Run group K. Then L, M, N, O, P, Q.
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 1230 passed (group J done; routes registered fc0ba5d).
 - 2026-12-25: `npm run check` → exit 0, 1164 passed (after T23, T24, T25; group I done).
 - 2026-12-25: `npm run check` → exit 0, 1068 passed; expo-doctor 20/20 (after T21, T22; group H done).
 - 2026-12-25: `npm run check` → exit 0, 997 passed (after T18, T20; group G done).
