@@ -11,7 +11,7 @@ import { isNegative, type Money } from '../../domain/money';
 import { formatBalance, formatMoneyRow, MASKED, MASKED_LABEL } from '../format/money';
 
 /** G-35 labels (brief S-03, S-13). `loan` and `system` never appear in P0. */
-const SUBTYPE_LABEL: Record<AccountSubtype, string> = {
+export const SUBTYPE_LABEL: Record<AccountSubtype, string> = {
   bank: 'Bank account',
   cash: 'Cash',
   upi_wallet: 'Wallet',

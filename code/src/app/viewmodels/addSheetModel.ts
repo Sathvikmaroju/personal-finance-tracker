@@ -108,7 +108,7 @@ function amountChip(chip: AddChip): AmountChip {
 }
 
 /** Text form of a paise amount ("580", "12.5"), by string slicing only. */
-function typedFromMoney(value: Money): string {
+export function typedFromMoney(value: Money): string {
   const s = String(value).padStart(3, '0');
   const whole = s.slice(0, -2);
   const fraction = s.slice(-2).replace(/0+$/, '');
