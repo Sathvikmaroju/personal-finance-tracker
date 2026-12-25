@@ -4,21 +4,21 @@
 
 ## Current position
 
-- **Phase:** 1 (Foundation)
-- **Task:** Phase 1 close: owner sign-off
-- **Status:** [~] all 14 tasks + P1-SR + device test done; waiting for owner sign-off
+- **Phase:** 2 (Accounts and capture)
+- **Task:** Phase 2 planning: router decision (ask owner), then write plans/phase-2.md
+- **Status:** [~] Phase 1 signed off by owner 2026-12-25
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Ask the owner to sign off Phase 1. On sign-off: mark Phase 1 signed off, then plan Phase 2 (first: router decision, then the P1-SR high/medium items as the first Phase 2 tasks).
+Ask the owner the router question (Expo Router vs React Navigation; no router choice without the owner per CLAUDE.md). Record it in design doc 32, then write plans/phase-2.md: first tasks = the P1-SR high/medium items, then doc 28 Phase 2 scope; ask owner on any G-xx gap it touches.
 
 ## Phases
 
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Spec amendments + workflow | signed off 2026-11-29 |
-| 1 | Foundation | in progress |
+| 1 | Foundation | signed off 2026-12-25 |
 | 2 | Accounts and capture | not started |
 | 3 | Financial correctness (no loans: EX-07) | not started |
 | 4 | Reporting foundation | not started |
@@ -71,7 +71,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- Phase 1 sign-off.
+- Router choice for Phase 2.
 
 ## Deferred
 
