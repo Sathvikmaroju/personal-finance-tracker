@@ -140,7 +140,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
-- P2-T44: delete the Phase 1 harness (src/app/harness) now that Home is the real screen; drop its jest.mock lines in the add/filters suites.
+- (done P2-T44b a1953c2) Phase 1 harness deleted.
 - (done P2-T44a 4ca4241) Home first-use count is one EXISTS read.
 - When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
 - (done in P2-T33) filter variant of the category picker.
@@ -148,8 +148,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - P2-T38/T35: the add sheet "More" label says "date, time" (brief) before those fields exist.
 - P2-T44 exit check: no screen throws a service failure (there is no error boundary after startup); every screen renders an inline error state with Retry (found in the P2-T27 review). Consider one app-level error boundary as a last resort.
 - Phase 5 (limits): T-109 — a merge may move a limit onto a repeating category; enforce "no limit on a repeating category" when limits are built (P2-T23).
-- P2-T44: move settingsParts Section/ScreenBody/Intro to components/ (shared with AccountsScreen section heading).
-- P2-T44 exit check: `grep -r PendingScreen code/src` returns nothing (Transactions/Settings roots are interim placeholders until Tasks 30/40).
+- (done P2-T44b a1953c2) settingsParts moved to components/ScreenParts.
+- (done P2-T44b a1953c2) PendingScreen removed; grep empty.
 - Tab re-tap (PC-2): second re-tap should reset only when the screen is at the top (prototype 1954-1956); first re-tap scroll-to-top on child screens (list tasks).
 - Doc 09 §7: persist navigation state across Android process death ("restored on app resume").
 - Writer: compare each declared otherRows `before` with the stored row before fn (extra defence; today canonical_version guards undo since every data write goes through writer.run). Any restore/import that lowers canonical_version must call undo.clear() (P2-T18 reviews).
