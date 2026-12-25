@@ -9,10 +9,10 @@ import type { RootTabParamList } from '../routes';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-// The Phase 1 harness is not under test here; it needs real services.
-jest.mock('../../harness/HarnessScreen', () => {
+// The Home screen is tested in its own suite; it needs real services.
+jest.mock('../../screens/home/HomeScreen', () => {
   const { Text: MockText } = jest.requireActual('react-native');
-  return { HarnessScreen: () => <MockText>Harness screen</MockText> };
+  return { HomeScreen: () => <MockText>Home screen</MockText> };
 });
 
 // The built screens are tested in their own suites; here only their route registration is under test.
@@ -95,11 +95,11 @@ describe('RootNavigator', () => {
     expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull();
   });
 
-  it('starts on Home with the harness screen and no header', async () => {
+  it('starts on Home with the Home screen (Task 39) and no header', async () => {
     await renderApp();
     expect(tab('Home')).toBeSelected();
     expect(tab('Transactions')).not.toBeSelected();
-    expect(screen.getByText('Harness screen')).toBeOnTheScreen();
+    expect(screen.getByText('Home screen')).toBeOnTheScreen();
     expect(screen.queryByRole('header')).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('RootNavigator', () => {
     await fireEvent.press(tab('Home'));
 
     expect(screen.getByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
-    expect(screen.queryByText('Harness screen')).toBeNull();
+    expect(screen.queryByText('Home screen')).toBeNull();
   });
 
   it('gives each tab its own back stack: Back from a pushed screen returns to that stack root', async () => {
@@ -134,7 +134,7 @@ describe('RootNavigator', () => {
     expect(await screen.findByRole('header', { name: 'Categories' })).toBeOnTheScreen();
 
     await fireEvent.press(tab('Home'));
-    expect(screen.getByText('Harness screen')).toBeOnTheScreen();
+    expect(screen.getByText('Home screen')).toBeOnTheScreen();
 
     await fireEvent.press(tab('Settings'));
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
@@ -154,7 +154,7 @@ describe('RootNavigator', () => {
     expect(screen.getByRole('header', { name: 'Accounts' })).toBeOnTheScreen();
 
     await fireEvent.press(tab('Home'));
-    await waitFor(() => expect(screen.getByText('Harness screen')).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByText('Home screen')).toBeOnTheScreen());
     expect(screen.queryByRole('header', { name: 'Accounts' })).toBeNull();
   });
 

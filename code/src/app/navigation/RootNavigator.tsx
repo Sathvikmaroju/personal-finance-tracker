@@ -7,16 +7,16 @@ import {
   type Theme as NavigationTheme,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fab } from '../components/Fab';
 import { ToastHost } from '../components/ToastHost';
-import { HarnessScreen } from '../harness/HarnessScreen';
 import { AccountDetailScreen } from '../screens/accounts/AccountDetailScreen';
 import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
+import { HomeScreen } from '../screens/home/HomeScreen';
 import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
@@ -35,13 +35,12 @@ const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 
 const stackScreenOptions = { header: StackHeader, animation: 'default' } as const;
 
-/** Until Task 39 the Home stack root is the Phase 1 harness. */
-function HomeRoot() {
-  const services = useServices();
+/** The Home stack root (Task 39): the Home screen below the status bar; it has no stack header. */
+function HomeRoot({ navigation }: { navigation: ComponentProps<typeof HomeScreen>['navigation'] }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.fill, { paddingTop: insets.top }]}>
-      <HarnessScreen services={services} />
+      <HomeScreen navigation={navigation} />
     </View>
   );
 }
