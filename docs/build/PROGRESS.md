@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group G: P2-T18 (UndoService, high risk), P2-T19 (add-sheet view model), P2-T20 (add-sheet components + formatTypedAmount)
+- **Task:** Group G: P2-T18 (UndoService), P2-T19 (add-sheet model), P2-T20 (add-sheet components)
 - **Status:** [~] groups A-F done; 17/44 committed
 - **Updated:** 2026-12-25
 
@@ -49,9 +49,9 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T15 record() with payees; edit, delete and duplicate (c55162d)
 - [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
 - [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
-- [ ] T18 UndoService (D-02, C-21)
-- [ ] T19 Add-sheet view model
-- [ ] T20 Add-sheet components: chip group, keypad, category grid
+- [~] T18 UndoService (D-02, C-21)
+- [~] T19 Add-sheet view model
+- [~] T20 Add-sheet components: chip group, keypad, category grid
 - [ ] T21 CategoryService through the Writer: create, update, delete, usage
 - [ ] T22 Navigation shell with React Navigation (BD-29, BD-35)
 - [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
