@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group H: P2-T21 (CategoryService through the Writer), P2-T22 (navigation shell, React Navigation + react-native-svg; inline in plan)
-- **Status:** [~] groups A-G done; 20/44 committed; owner asleep — unattended rule active
+- **Task:** Group I: P2-T23 (category merge with Undo), P2-T24 (TransactionQueryService + doc 22 tests), P2-T25 (UI kit + shared primitives, OQ-9)
+- **Status:** [~] groups A-H done; 22/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Start group H: T21 (sonnet) and T22 (navigation shell: npx expo install React Navigation + peers + react-native-svg per BD-29/BD-32; 3 tabs BD-35; AccountEditor route OQ-8; SVG icon renderer for CategoryGrid; swap the keypad delete glyph for an SVG). Then groups I..Q one by one.
+Run group I (3 agents). Then J (26 add sheet, 27 accounts list, 28 categories screens), K, L, M, N, O, P, Q.
 
 ## Phases
 
@@ -53,7 +53,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T19 Add-sheet view model (f1206d4)
 - [x] T20 Add-sheet components: chip group, keypad, category grid (d699d28)
 - [x] T21 CategoryService through the Writer: create, update, delete, usage (e54e8ea)
-- [~] T22 Navigation shell with React Navigation (BD-29, BD-35)
+- [x] T22 Navigation shell with React Navigation (BD-29, BD-35) (b91b050)
 - [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
 - [ ] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
 - [ ] T25 UI kit: bottom sheet, toast with Undo, FAB
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 1068 passed; expo-doctor 20/20 (after T21, T22; group H done).
 - 2026-12-25: `npm run check` → exit 0, 997 passed (after T18, T20; group G done).
 - 2026-12-25: `npm run check` → exit 0, 991 passed (after T19; T18 staged, T20 in tree).
 - 2026-12-25: `npm run check` → exit 0, 904 passed; new SRC-CHARS scan rule (planted BOM file → scan exit 1, names SRC-CHARS U+FEFF).
@@ -121,6 +122,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- P2-T44 exit check: `grep -r PendingScreen code/src` returns nothing (Transactions/Settings roots are interim placeholders until Tasks 30/40).
+- Tab re-tap (PC-2): second re-tap should reset only when the screen is at the top (prototype 1954-1956); first re-tap scroll-to-top on child screens (list tasks).
+- Doc 09 §7: persist navigation state across Android process death ("restored on app resume").
 - Writer: compare each declared otherRows `before` with the stored row before fn (extra defence; today canonical_version guards undo since every data write goes through writer.run). Any restore/import that lowers canonical_version must call undo.clear() (P2-T18 reviews).
 - Phase 3 (balance checks): deleting a correction must revert its balance check to `ignored` (doc 04 §5); today only the FK SET NULL runs (P2-T15 review).
 - Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
