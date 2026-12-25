@@ -186,6 +186,8 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-43 | Owner's device (Q10b) | **Owner's phone is the reference phone:** 3-4 GB RAM class, Android 14+. Note: newer than BD-26's Android 10 floor, so older-Android behaviour is not device-tested. | [Certain] Owner, 2026-12-25 (Phase 2 plan questions). |
 | BD-44 | Savings account icon | **Reuse the bank glyph** (`accountIconForSubtype('savings')` → `bank`). The prototype draws no Savings glyph. | [Certain] Owner, 2026-12-25 (P2-T09). |
 | BD-45 | System category icons (conflict) | Doc 03 §14 seeds `interest` and `not_recorded` with icon `tag`; the prototype draws them with their own `interest` and `not_recorded` glyphs. **The prototype wins (D-29):** seed those two rows with icons `interest` and `not_recorded`. Applied in P2-T11 (schema v1 amendment, BD-34) with a deliberate D-02 re-pin. Doc 03 §14 to be amended then. | [Certain] Resolved by source precedence; found in the P2-T09 review. |
+| BD-46 | Screen-reader label for a masked amount (PC-7a) | **"Amount hidden"** (doc 04 §11.1, as the formatter builds it). Exception to the prototype's "Amount private" (line 4320). | [Certain] Owner, 2026-12-25 (P2-T10 brief review). |
+| BD-47 | Order of categories in the full category picker (PC-14, OQ-3) | **One alphabetical list (A–Z) of all spending categories, default and user-made mixed.** The add sheet's quick grid keeps its own ranking (Task 16 quick categories). | [Certain] Owner, 2026-12-25 (P2-T10 brief review). |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through
