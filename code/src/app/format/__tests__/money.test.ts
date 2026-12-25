@@ -6,6 +6,7 @@ import {
   formatMoneyDetail,
   formatMoneyRow,
   formatOwed,
+  formatTypedAmount,
   MASKED,
   MASKED_LABEL,
   rowSign,
@@ -105,5 +106,26 @@ describe('Phase 2 T12 forms', () => {
     // Opening balance < 0: account -> starting_balance.
     expect(rowSign(row('start', 'a', SB), 'a')).toBe('−');
     expect(rowSign(row('start', 'a', SB))).toBe('−');
+  });
+});
+
+describe('formatTypedAmount (FX-30 a)', () => {
+  test.each([
+    ['', '₹0'],
+    ['0', '₹0'],
+    ['5', '₹5'],
+    ['34', '₹34'],
+    ['34.', '₹34.'],
+    ['34.5', '₹34.5'],
+    ['340.50', '₹340.50'],
+    ['1200', '₹1,200'],
+    ['1200.', '₹1,200.'],
+    ['123456789', '₹12,34,56,789'],
+    ['0.', '₹0.'],
+    ['0.05', '₹0.05'],
+    ['.5', '₹0.5'],
+    ['.', '₹0.'],
+  ])('%j shows %j', (typed, shown) => {
+    expect(formatTypedAmount(typed)).toBe(shown);
   });
 });

@@ -73,6 +73,18 @@ export function formatBalance(
   return { text: signed(balance, overdrawn ? MINUS : 'none', true), label: overdrawn ? 'overdrawn' : null };
 }
 
+/**
+ * The keypad display (FX-30 a): the raw typed text with grouping, so "34." stays "₹34." and
+ * "1200." shows "₹1,200.". Empty input shows "₹0". The text is never parsed to a number here.
+ */
+export function formatTypedAmount(typed: string): string {
+  const dot = typed.indexOf('.');
+  const whole = dot === -1 ? typed : typed.slice(0, dot);
+  const rest = dot === -1 ? '' : typed.slice(dot);
+  const rupees = whole.replace(/^0+(?=\d)/, '');
+  return `₹${groupIndian(rupees === '' ? '0' : rupees)}${rest}`;
+}
+
 export const MASKED = '₹•••••';
 export const MASKED_LABEL = 'Amount hidden';
 
