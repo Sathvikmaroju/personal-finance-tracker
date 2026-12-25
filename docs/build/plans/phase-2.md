@@ -44,6 +44,8 @@ Log each open conflict at the start of the task named, in `docs/shared/Requireme
 
 ## Global Constraints
 
+- **Design brief wins over task text for UI** (2026-12-25): `docs/build/design/phase-2-ui-brief.md` maps the prototype line by line. Where a task below describes a screen differently (e.g. Task 29 grouped picker → BD-47 one A–Z list; Task 37 archive placement → prototype 3808/4091, S-13), build what the brief says.
+
 - **Scope:** doc 28 Phase 2 as narrowed by "Spec conflicts" item 4, minus every loan behaviour (D-03c, EX-07). The Loan subtype is hidden (G-35). No lending copy (L-07 is for later).
 - **Boundaries** (doc 25 §12, enforced by `npm run check` and at review): no financial arithmetic outside `domain/` (this includes view models, components and SQL, doc 30 line 13; BD-33 is the one sanctioned assertion-only fallback) · no SQL outside `data/` · no platform or framework type in `domain/` · `app/` never imports `data/` and calls services only · no money formatted outside `src/app/format/` · no derived value persisted except `monthly_rollups` · no networking API · every write path re-asserts invariants before commit.
 - **Write discipline (Task 1 on):** every service write goes through `writer.run(prepare)`. `prepare(tx)` runs inside the queued transaction. It reads every precondition through `tx`, then returns the plan and the statements to run. A precondition that differs from what the caller saw (the row's `updatedAt`, or the undo's `canonical_version`) returns `ConstraintViolation('stale_write')` with no `diagnostics_log` row. `plan_mismatch` is reserved for a Writer-detected bug.
@@ -493,14 +495,14 @@ Deferred from Phase 1: the D-13 sign and owed display in `formatMoney`.
 - Produces (the Phase 1 `formatMoney(amount)` stays and keeps its tests):
   - `formatMoneyRow(amount, sign: '+' | '−' | 'none')`: drops a trailing `.00` (doc 13 §9; prototype line 1293); never prints `−₹0` or `+₹0` (line 1299).
   - `formatMoneyDetail(amount, sign)`: always 2 decimals.
-  - `formatOwed(amountOwed)`: `₹18,400 owed` (BD-11; absolute value, no sign).
+  - `formatOwed(amountOwed)`: `owed ₹18,400` (BD-11; the word first, prototype line 3928; absolute value, no sign).
   - `formatBalance(accountClass, balance)`: asset negative → `−₹1,200` plus the word "overdrawn" for the label; owed → `formatOwed`.
   - `MASKED = '₹•••••'` (line 1446) and `MASKED_LABEL = 'Amount hidden'` (doc 04 §11.1).
   - `rowSign(row, accountInView?)`: `out` `−`; `in`, `back`, a to-side correction `+`; a `move` `−` leaving the account in view, `+` entering it, `'none'` with no account in view (D-13, BD-12).
   - `dates.ts`: `formatDate(iso, today, { relative })` (`16 Aug`, `16 Aug 2025`, Today, Yesterday; doc 13 §9); `formatTime('21:07')` → `9:07 pm` (line 1311).
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** `formatMoneyRow(paise(34000), '−')` = `−₹340`; `formatMoneyRow(paise(34050), '+')` = `+₹340.50`; `formatMoneyDetail(paise(34000), '−')` = `−₹340.00`; zero gets no sign; `formatOwed(paise(1840000))` = `₹18,400 owed`; every `rowSign` case including BD-12; dates across a year boundary; `00:05` → `12:05 am`, `12:00` → `12:00 pm`.
+- [ ] **Step 1: Write the failing tests:** `formatMoneyRow(paise(34000), '−')` = `−₹340`; `formatMoneyRow(paise(34050), '+')` = `+₹340.50`; `formatMoneyDetail(paise(34000), '−')` = `−₹340.00`; zero gets no sign; `formatOwed(paise(1840000))` = `owed ₹18,400`; every `rowSign` case including BD-12; dates across a year boundary; `00:05` → `12:05 am`, `12:00` → `12:00 pm`.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest src/app/format`. Expected: FAIL.
 - [ ] **Step 3: Implement** with string slicing only (no `Intl`, no `toFixed`, no division of money).
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -684,6 +686,8 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 
 ### Task 20: Add-sheet components: chip group, keypad, category grid — dispatch (worker, sonnet, high) · Group G
 
+> Added 2026-12-25 (P2-T10 brief OQ-10): also add `formatTypedAmount(typed: string): string` to `code/src/app/format/money.ts` for the keypad display (FX-30 a: shows the raw typed text, e.g. "34." and "1,200."); the boundary scan requires it to live in the formatter.
+
 **Files:**
 - Create: `code/src/app/components/ChipGroup.tsx`, `code/src/app/components/Keypad.tsx`, `code/src/app/components/CategoryGrid.tsx`
 - Test: `code/src/app/components/__tests__/addComponents.test.tsx`
@@ -725,6 +729,8 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 ---
 
 ### Task 22: Navigation shell with React Navigation (BD-29, BD-35) — inline · Group H
+
+> Added 2026-12-25 (P2-T10 brief OQ-8): `HomeStackParamList` also gets `AccountEditor {accountId?}` (opened from Accounts and Account detail).
 
 **Files:**
 - Create: `code/src/app/navigation/routes.ts`, `code/src/app/navigation/RootNavigator.tsx`, `code/src/app/ServicesContext.tsx`
@@ -791,6 +797,8 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 
 ### Task 25: UI kit: bottom sheet, toast with Undo, FAB — dispatch (worker, sonnet, high) · Group I
 
+> Added 2026-12-25 (P2-T10 brief OQ-9): also build the shared primitives listed in the brief §3 (row group with title/sub/amount/chevron or switch, SwitchRow, full-width Button variants, C-22 empty state, and the rest named there) so Groups J-N reuse them. If this pushes the task past 3 non-mechanical files, split it into 25a/25b in the same group.
+
 **Files:**
 - Create: `code/src/app/components/BottomSheet.tsx`, `code/src/app/components/ToastHost.tsx`, `code/src/app/components/Fab.tsx`
 - Test: `code/src/app/components/__tests__/kit.test.tsx`
@@ -849,7 +857,7 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 - Produces (prototype `scr_accounts`, line 3689, without its lending and "Somewhere else" sections and without its closing note, which is lending copy): the hero "Money available" with its note adapted to P0 (no loan wording; the brief fixes the line); "What you have" with its total; "What you owe" with `formatOwed` rows (BD-11); "Add an account". The "Hide all" switch in the header (BD-16; `preferences.setHideAll`): on, every balance and every Received amount shows dots; totals stay visible (D-05e). `AccountRow` (C-11): icon, name, subtitle "Private · <subtype label>" (the "checked" date waits for Phase 3), balance; its label includes "owed" for owed accounts and "Amount hidden" when masked. The main thread registers the route.
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** the hero equals `formatMoney(summary.available)` from the service and the asset rows' balances are the service's balances; an owed card reads "₹18,400 owed"; Hide all on → every row shows `₹•••••` and the hero stays visible; Hide all persists after a re-render from the service; the switch has role `switch` with its checked state.
+- [ ] **Step 1: Write the failing tests:** the hero equals `formatMoneyRow(summary.available, 'none')` from the service (no trailing `.00`, FX-45; prototype 1293) and the asset rows' balances are the service's balances; an owed card reads "owed ₹18,400" (word first, BD-11; the prototype list shows the bare amount, 3700); Hide all on → every row shows `₹•••••` and the hero stays visible; Hide all persists after a re-render from the service; the switch has role `switch` with its checked state.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest AccountsScreen`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -868,7 +876,7 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 - Produces (prototype `scr_categories` 3813, `scr_newcategory` 3831, `scr_editcategory` 4106): the list grouped by kind with usage counts; system categories read-only (no rename, merge or delete); the editor with name, icon, essential and repeating defaults (spending only); the rename sheet (S-47): "N transactions keep this category when you rename it", "That name is already used" with Save disabled, a toast naming the new name. A defaults change says it affects new entries only (T-102). The main thread registers the routes.
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** usage counts match the service; "Interest & charges" has no rename button; rename to an existing name in another case shows the message and disables Save; rename keeps the id (its transactions show the new name in the list query); an `in` category shows no repeating switch.
+- [ ] **Step 1: Write the failing tests:** usage counts match the service; system categories ("Interest & charges", "Not recorded") are not listed (prototype 3819-3820 outranks S-20); rename to an existing name in another case shows the message and disables Save; rename keeps the id (its transactions show the new name in the list query); an `in` category shows no repeating switch.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest src/app/screens/settings/__tests__/categories`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -1085,7 +1093,7 @@ Deferred from Phase 1: payee resolution in `record()` (`payeeName`); D-02 payees
 - Produces (prototype `homeVals`, line 4655, minus Left to spend, Spent, reliability and insight per BD-38): the date line; "Money available" in the `display` token (40, FX-24) with the label "Money available, ₹X. Opens your accounts." (line 4668); the Owed line "You owe ₹X" or "You owe nothing" with its own label (S-01: never merged); both open Accounts (D-14). First use (no entries): "Add your first expense to see where your money goes" with a button that opens the add sheet (S-01). No accounts: "Add an account" instead of figures (FX-28). Totals stay visible when Hide all is on (D-05e). Loading shows a skeleton for at most 300 ms (S-01).
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** D-02: the hero equals `formatMoney(summary.available)` and the Owed line is separate; first use shows the prompt and its button opens the add sheet; no accounts shows "Add an account" and no figure; Hide all on keeps the hero visible; after a save from the FAB the hero updates.
+- [ ] **Step 1: Write the failing tests:** D-02: the hero equals `formatMoneyRow(summary.available, 'none')` (no trailing `.00`, FX-45) and the Owed line is separate; first use shows the prompt and its button opens the add sheet; no accounts shows "Add an account" and no figure; Hide all on keeps the hero visible; after a save from the FAB the hero updates.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest HomeScreen`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Run: `cd code && npm run check` (after the main thread's route swap and harness deletion).
