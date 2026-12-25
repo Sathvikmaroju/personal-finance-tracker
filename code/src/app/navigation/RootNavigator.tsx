@@ -20,6 +20,7 @@ import { HomeScreen } from '../screens/home/HomeScreen';
 import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
+import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TransactionDetailScreen } from '../screens/transactions/TransactionDetailScreen';
 import { TransactionsScreen } from '../screens/transactions/TransactionsScreen';
 import { useServices } from '../ServicesContext';
@@ -90,7 +91,7 @@ function TransactionsStackScreens() {
 function SettingsStackScreens() {
   return (
     <SettingsStack.Navigator initialRouteName="Settings" screenOptions={stackScreenOptions}>
-      <SettingsStack.Screen name="Settings" component={PendingScreen} options={{ title: 'Settings' }} />
+      <SettingsStack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
       <SettingsStack.Screen name="AccountSetup" component={AccountSetupScreen} options={{ title: 'Account set-up' }} />
       <SettingsStack.Screen
         name="AccountEditor"
