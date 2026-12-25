@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** T10 brief fixes (worker) + group F: P2-T15 (record/edit/delete/duplicate, high risk), P2-T16 (periods, listing, masking); T17 next
-- **Status:** [~] groups A-E done except T10 commit; 13/44 committed
+- **Task:** Group G: P2-T18 (UndoService, high risk), P2-T19 (add-sheet view model), P2-T20 (add-sheet components + formatTypedAmount)
+- **Status:** [~] groups A-F done; 17/44 committed
 - **Updated:** 2026-12-25
 
 ## Next action
 
-T10 brief worker applying review fixes + BD-46/BD-47. T15 opus (two reviews; re-pins D-02 after main thread proves the diff), T16 sonnet. Start T17 when a slot frees.
+Start group G. Before UI tasks (T20 on), add the source scan rule (BOM/control chars/invisible marks) to check.js — repeated raw-character corruption. T18 hooks transactionService commit() for changeSet + canonicalVersion; register undo after commit.
 
 ## Phases
 
@@ -46,7 +46,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
 - [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
 - [x] T14 AccountService.update and starting-balance edit (EX-08) (d315756)
-- [~] T15 record() with payees; edit, delete and duplicate
+- [x] T15 record() with payees; edit, delete and duplicate (c55162d)
 - [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
 - [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
 - [ ] T18 UndoService (D-02, C-21)
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
 - 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
@@ -117,6 +118,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Phase 3 (balance checks): deleting a correction must revert its balance check to `ignored` (doc 04 §5); today only the FK SET NULL runs (P2-T15 review).
 - Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
 - Copy review: start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
