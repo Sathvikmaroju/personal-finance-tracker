@@ -7,15 +7,16 @@ import { transactionRepository } from '../data/repositories/transactionRepositor
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
 import { balancesFromInputs } from '../domain/balance';
-import { SYSTEM_IDS, type Account, type AccountId, type AccountSubtype } from '../domain/entities';
-import { notFound, validationError } from '../domain/errors';
-import { ZERO_MONEY, isNegative, type Money } from '../domain/money';
+import { SYSTEM_IDS, type Account, type AccountId, type AccountSubtype, type Transaction } from '../domain/entities';
+import { constraintViolation, notFound, validationError } from '../domain/errors';
+import { ZERO_MONEY, isNegative, isZero, negateMoney, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
-import type { Clock, IdGenerator } from '../domain/time';
+import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import {
   buildStartTransaction,
   classForSubtype,
   openingBalanceFor,
+  validateAccountUpdate,
   validateNewAccount,
 } from '../domain/validation/accountRules';
 import { validateTransaction } from '../domain/validation/transactionValidator';
@@ -33,8 +34,27 @@ export interface CreateAccountCommand {
   isPrivate?: boolean;
 }
 
+export interface UpdateAccountCommand {
+  /** The `updatedAt` the editor read. A different stored value is `stale_write`. */
+  expectedUpdatedAt: IsoTimestamp;
+  name?: string;
+  /** Same class only: a change between asset and owed is `class_change`. */
+  subtype?: AccountSubtype;
+  /** A card keeps a due day from 1 to 31 (FX-17). Ignored for an asset. */
+  dueDay?: number | null;
+  /** An owed account stays false (T-103). */
+  countsAsAvailable?: boolean;
+  isPrivate?: boolean;
+  /**
+   * Entered as at creation: an asset's signed balance, or the amount owed (zero or more). Changes the `start` row
+   * only while the account has no other row (EX-08, doc 04 §6); the same value as now is no change.
+   */
+  openingBalance?: Money;
+}
+
 export interface AccountService {
   create(cmd: CreateAccountCommand): Promise<Result<AccountId>>;
+  update(id: AccountId, cmd: UpdateAccountCommand): Promise<Result<void>>;
   /** User accounts that are not archived, by display order. */
   listActive(): Promise<Account[]>;
   balance(id: AccountId): Promise<Result<Money>>;
@@ -47,6 +67,48 @@ export function createAccountService(deps: {
   writer: Writer;
 }): AccountService {
   const { db, clock, newId, writer } = deps;
+
+  /**
+   * The start-row change for a new opening balance (EX-08, doc 04 §6): none when it is omitted or unchanged;
+   * `start_locked` when another row exists; otherwise insert (from 0), delete (to 0) or update (the amount or the
+   * direction). The update keeps the row's ID, date and `createdAt`. Reads go through `tx`.
+   */
+  async function planStartEdit(
+    tx: SqlExecutor,
+    account: Account,
+    entered: Money | undefined,
+    known: readonly Account[],
+    at: IsoTimestamp,
+  ): Promise<Result<{ inserted: Transaction[]; updated: { before: Transaction; after: Transaction }[]; deleted: Transaction[] }>> {
+    const none = ok({ inserted: [], updated: [], deleted: [] });
+    if (entered === undefined) return none;
+    if (account.class === 'owed' && isNegative(entered)) return err(validationError('openingBalance', 'start_shape'));
+
+    const rows = await transactionRepository(tx).listTouching([account.id]);
+    const start = rows.find((t) => t.kind === 'start') ?? null;
+    const wanted = openingBalanceFor(account.class, entered);
+    // The stored opening balance: the start amount, negative when the row runs account to StartingBalance.
+    const current = start === null ? ZERO_MONEY : start.fromAccountId === account.id ? negateMoney(start.amount) : start.amount;
+    if (wanted === current) return none;
+    if (rows.some((t) => t.kind !== 'start')) return err(constraintViolation('start_locked'));
+
+    if (isZero(wanted)) return ok({ inserted: [], updated: [], deleted: [start!] });
+    const built = buildStartTransaction({ account, opening: wanted, date: clock.today(), id: newId(), at })!;
+    const accountsWithStart = await transactionRepository(tx).accountIdsWithStart();
+    accountsWithStart.delete(account.id); // the row being edited or replaced is not a duplicate
+    const next = start === null ? built : { ...built, id: start.id, date: start.date, createdAt: start.createdAt };
+    const checked = validateTransaction(next, {
+      today: clock.today(),
+      nowTime: clock.nowTime(),
+      accounts: new Map([...known, account].map((a) => [a.id, a])),
+      categories: new Map(),
+      backParent: null,
+      refundedSoFar: ZERO_MONEY,
+      accountsWithStart,
+    });
+    if (!checked.ok) return checked;
+    return start === null ? ok({ inserted: [next], updated: [], deleted: [] }) : ok({ inserted: [], updated: [{ before: start, after: next }], deleted: [] });
+  }
 
   return {
     async create(cmd) {
@@ -124,6 +186,45 @@ export function createAccountService(deps: {
         });
       });
       return written.ok ? ok(written.value.value) : written;
+    },
+
+    async update(id, cmd) {
+      // Every precondition (the stored row, active names, the account's rows) is read inside the write slot.
+      const written = await writer.run(async (tx) => {
+        const accounts = accountRepository(tx);
+        const before = await accounts.getById(id);
+        if (before === null) return err(notFound('account', id));
+        if (before.isSystem) return err(constraintViolation('system_account'));
+        if (before.updatedAt !== cmd.expectedUpdatedAt) return err(constraintViolation('stale_write'));
+
+        const all = await accounts.listAll();
+        const otherNames = all.filter((a) => a.id !== id && !a.isArchived).map((a) => a.name);
+        const edited = validateAccountUpdate(before, cmd, otherNames);
+        if (!edited.ok) return edited;
+
+        const at = clock.nowTimestamp();
+        const after: Account = { ...before, ...edited.value, updatedAt: at };
+        const plan = await planStartEdit(tx, after, cmd.openingBalance, all, at);
+        if (!plan.ok) return plan;
+
+        return ok({
+          plan: {
+            touchedAccountIds: [id, SYSTEM_IDS.startingBalance],
+            insertedTransactions: plan.value.inserted,
+            updatedTransactions: plan.value.updated,
+            deletedTransactions: plan.value.deleted,
+            otherRows: [{ table: 'accounts', id, before: accountSnapshot(before), after: accountSnapshot(after) }],
+          },
+          run: async (ex: SqlExecutor) => {
+            await accountRepository(ex).update(after);
+            const txRepo = transactionRepository(ex);
+            for (const t of plan.value.inserted) await txRepo.insert(t);
+            for (const u of plan.value.updated) await txRepo.update(u.after);
+            for (const t of plan.value.deleted) await txRepo.deleteById(t.id);
+          },
+        });
+      });
+      return written.ok ? ok(undefined) : written;
     },
 
     listActive: () => accountRepository(db).listActiveUser(),

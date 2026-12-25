@@ -86,8 +86,13 @@ const COLUMN_NAMES: readonly (keyof AccountRow)[] = [
 ];
 const COLUMNS = COLUMN_NAMES.join(', ');
 
+/** Every column but `id`, then the id in the WHERE clause. */
+const UPDATE_SQL = `UPDATE accounts SET ${COLUMN_NAMES.slice(1).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`;
+
 export interface AccountRepository {
   insert(a: Account): Promise<void>;
+  /** Rewrites every column of the row with `a.id` except `id` (one statement, at most one row changed). */
+  update(a: Account): Promise<void>;
   getById(id: AccountId): Promise<Account | null>;
   /** Every account, system rows included, ordered by id. */
   listAll(): Promise<Account[]>;
@@ -107,6 +112,10 @@ export function accountRepository(ex: SqlExecutor): AccountRepository {
         `INSERT INTO accounts (${COLUMNS}) VALUES (${COLUMN_NAMES.map(() => '?').join(', ')})`,
         COLUMN_NAMES.map((c) => row[c]),
       );
+    },
+    async update(a) {
+      const row = toAccountRow(a);
+      await ex.run(UPDATE_SQL, [...COLUMN_NAMES.slice(1).map((c) => row[c]), a.id]);
     },
     async getById(id) {
       const row = await ex.get<AccountRow>(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`, [id]);

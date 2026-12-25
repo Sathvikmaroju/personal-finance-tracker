@@ -144,3 +144,46 @@ export function buildStartTransaction(a: {
     updatedAt: a.at,
   };
 }
+
+/** What an account edit may change. An omitted field keeps the stored value. */
+export interface AccountEdit {
+  name?: string;
+  /** Same class only (`class_change`). */
+  subtype?: AccountSubtype;
+  dueDay?: number | null;
+  countsAsAvailable?: boolean;
+  isPrivate?: boolean;
+}
+
+/** The editable fields after an edit, normalised as `validateNewAccount` does. */
+export type EditedAccountFields = Pick<Account, 'name' | 'subtype' | 'countsAsAvailable' | 'dueDay' | 'isPrivate'>;
+
+/**
+ * Validates an edit of `stored` (doc 03 §1). `otherActiveNames` are the names of the non-archived accounts
+ * other than `stored` itself, so an account can keep or re-case its own name (T-96). Order: system account,
+ * class change, then the create rules (loan, name length, name taken, icon, due day) on the merged result.
+ * A class change is refused even to a subtype of the new class, because a balance's meaning flips with it.
+ */
+export function validateAccountUpdate(
+  stored: Account,
+  edit: AccountEdit,
+  otherActiveNames: readonly string[],
+): Result<EditedAccountFields> {
+  if (stored.isSystem || edit.subtype === 'system') return err(constraintViolation('system_account'));
+  const subtype = edit.subtype ?? stored.subtype;
+  if (classForSubtype(subtype) !== stored.class) return err(constraintViolation('class_change'));
+  const merged = validateNewAccount(
+    {
+      name: edit.name ?? stored.name,
+      icon: stored.icon,
+      subtype,
+      countsAsAvailable: edit.countsAsAvailable ?? stored.countsAsAvailable,
+      dueDay: edit.dueDay === undefined ? stored.dueDay : edit.dueDay,
+      isPrivate: edit.isPrivate ?? stored.isPrivate,
+    },
+    otherActiveNames,
+  );
+  if (!merged.ok) return merged;
+  const { name, subtype: kept, countsAsAvailable, dueDay, isPrivate } = merged.value;
+  return ok({ name, subtype: kept, countsAsAvailable, dueDay, isPrivate });
+}

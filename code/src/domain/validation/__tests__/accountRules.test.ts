@@ -4,6 +4,7 @@ import {
   buildStartTransaction,
   classForSubtype,
   openingBalanceFor,
+  validateAccountUpdate,
   validateNewAccount,
   type NewAccountDraft,
 } from '../accountRules';
@@ -228,5 +229,64 @@ test('an unknown icon is rejected with icon_unknown, after the name checks', () 
   expect(validateNewAccount({ ...draft, name: 'Bank', icon: 'rocket' }, ['Bank'])).toEqual({
     ok: false,
     error: expect.objectContaining({ rule: 'name_taken' }),
+  });
+});
+
+describe('validateAccountUpdate (phase-2 Task 14)', () => {
+  const others = ['Cash'];
+  const result = (stored: Account, cmd: Parameters<typeof validateAccountUpdate>[1], names: readonly string[] = others) =>
+    validateAccountUpdate(stored, cmd, names);
+  const ruleOf = (r: ReturnType<typeof result>) => (r.ok ? null : r.error.rule);
+
+  test('T-96: a duplicate name is name_taken, case-insensitive; the account keeps its own name (names exclude itself)', () => {
+    expect(ruleOf(result(bank, { name: 'cash' }))).toBe('name_taken');
+    expect(ruleOf(result(bank, { name: 'BANK' }))).toBeNull();
+  });
+
+  test('T-103: an owed account keeps countsAsAvailable false, whatever the command says', () => {
+    const r = result(card, { countsAsAvailable: true });
+    expect(r.ok && r.value.countsAsAvailable).toBe(false);
+  });
+
+  test('an asset takes the countsAsAvailable it is given, else keeps its own', () => {
+    expect((result(bank, { countsAsAvailable: false }) as { value: { countsAsAvailable: boolean } }).value.countsAsAvailable).toBe(false);
+    expect((result(bank, {}) as { value: { countsAsAvailable: boolean } }).value.countsAsAvailable).toBe(true);
+  });
+
+  test('FX-17: a card keeps a due day from 1 to 31; null, 0 and 32 fail; an omitted due day keeps the stored one', () => {
+    expect(ruleOf(result(card, { dueDay: null }))).toBe('due_day_required');
+    expect(ruleOf(result(card, { dueDay: 0 }))).toBe('due_day_range');
+    expect(ruleOf(result(card, { dueDay: 32 }))).toBe('due_day_range');
+    expect(ruleOf(result(card, { dueDay: 31 }))).toBeNull();
+    const kept = result(card, {});
+    expect(kept.ok && kept.value.dueDay).toBe(20);
+  });
+
+  test('an asset carries no due day', () => {
+    const r = result(bank, { dueDay: 12 });
+    expect(r.ok && r.value.dueDay).toBeNull();
+  });
+
+  test('class_change: bank to card and card to bank; a subtype in the same class passes', () => {
+    expect(ruleOf(result(bank, { subtype: 'card', dueDay: 5 }))).toBe('class_change');
+    expect(ruleOf(result(card, { subtype: 'bank' }))).toBe('class_change');
+    expect(ruleOf(result(bank, { subtype: 'savings' }))).toBeNull();
+  });
+
+  test('a system account is system_account; loan stays deferred; a user account cannot become system', () => {
+    expect(ruleOf(result({ ...bank, isSystem: true, class: 'system', subtype: 'system' }, { name: 'x' }))).toBe('system_account');
+    expect(ruleOf(result(card, { subtype: 'loan' }))).toBe('loan_deferred');
+    expect(ruleOf(result(bank, { subtype: 'system' }))).toBe('system_account');
+  });
+
+  test('the name is trimmed and its length is checked', () => {
+    const r = result(bank, { name: '  Savings pot ' });
+    expect(r.ok && r.value.name).toBe('Savings pot');
+    expect(ruleOf(result(bank, { name: ' ' }))).toBe('name_length');
+  });
+
+  test('isPrivate is set when given, else kept', () => {
+    expect((result(bank, { isPrivate: true }) as { value: { isPrivate: boolean } }).value.isPrivate).toBe(true);
+    expect((result({ ...bank, isPrivate: true }, {}) as { value: { isPrivate: boolean } }).value.isPrivate).toBe(true);
   });
 });
