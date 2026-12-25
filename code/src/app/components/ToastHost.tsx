@@ -1,0 +1,235 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useServices } from '../ServicesContext';
+import { useTheme } from '../theme/ThemeProvider';
+import { PressOverlay } from './PressOverlay';
+
+/** A plain notice hides after this long (prototype 1989). An Undo toast has no timer (D-02, C-21). */
+const PLAIN_TOAST_MS = 5000;
+/** Prototype 970: the toast floats 88 dp above the bottom edge, over the tab bar. */
+const TOAST_BOTTOM = 88;
+
+export type ToastOptions = { undoable?: boolean };
+
+type Toast = { id: number; message: string; undoable: boolean };
+
+type ToastApi = {
+  /** Shows a toast and replaces any toast on screen. An undoable toast stays until the next action. */
+  show: (message: string, options?: ToastOptions) => void;
+  hide: () => void;
+};
+
+type Overlay = {
+  /** True while at least one `BottomSheet` is open. The add button hides then (C-02). */
+  sheetOpen: boolean;
+  /** A sheet calls this while open; the returned function unregisters it. */
+  registerSheet: () => () => void;
+  /** Hides the toast only if it is an Undo toast (opening a sheet or dialog clears it, FX-03). */
+  hideUndoable: () => void;
+};
+
+const ToastContext = createContext<ToastApi | null>(null);
+// A sheet or button used without a host still renders; it just has no toast to hide.
+const OverlayContext = createContext<Overlay>({
+  sheetOpen: false,
+  registerSheet: () => () => {},
+  hideUndoable: () => {},
+});
+
+export function useToast(): ToastApi {
+  const api = useContext(ToastContext);
+  if (api === null) throw new Error('useToast must be used inside a ToastHost');
+  return api;
+}
+
+/** For `BottomSheet` and `Fab`: whether a sheet is open, and the hooks a sheet needs to tell the host. */
+export function useOverlay(): Overlay {
+  return useContext(OverlayContext);
+}
+
+type Props = {
+  children: ReactNode;
+  /** Distance of the toast from the bottom edge, above the safe-area inset. Defaults to the prototype's 88. */
+  bottomOffset?: number;
+};
+
+/**
+ * C-21: the toast host. Mount it once above the tabs. It provides `useToast()`, draws the toast, and keeps the
+ * open-sheet count the `Fab` reads.
+ *
+ * Undo toast: no timer; it stays until the next tap outside it, a replacement, or a sheet opening (D-02, FX-03).
+ * Pressing Undo calls `undo.apply()` once; a refused undo (`stale_write`) shows its message as a plain toast.
+ * Plain toast: hides after 5 s.
+ */
+export function ToastHost({ children, bottomOffset = TOAST_BOTTOM }: Props) {
+  const { undo } = useServices();
+  const { colors, type, space, radius } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [sheets, setSheets] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nextId = useRef(0);
+  const undoing = useRef(false);
+  // The toast on screen, for the tap-outside handler (it must read it without a state updater).
+  const current = useRef<Toast | null>(null);
+  useEffect(() => {
+    current.current = toast;
+  }, [toast]);
+
+  const clearTimer = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  const hide = useCallback(() => {
+    clearTimer();
+    setToast(null);
+  }, [clearTimer]);
+
+  const show = useCallback(
+    (message: string, options?: ToastOptions) => {
+      clearTimer();
+      const undoable = options?.undoable === true;
+      const id = (nextId.current += 1);
+      setToast({ id, message, undoable });
+      if (!undoable) {
+        timer.current = setTimeout(() => {
+          timer.current = null;
+          setToast((current) => (current?.id === id ? null : current));
+        }, PLAIN_TOAST_MS);
+      }
+    },
+    [clearTimer],
+  );
+
+  const hideUndoable = useCallback(() => setToast((current) => (current?.undoable ? null : current)), []);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  const registerSheet = useCallback(() => {
+    setSheets((n) => n + 1);
+    return () => setSheets((n) => n - 1);
+  }, []);
+
+  const api = useMemo<ToastApi>(() => ({ show, hide }), [show, hide]);
+  const overlay = useMemo<Overlay>(
+    () => ({ sheetOpen: sheets > 0, registerSheet, hideUndoable }),
+    [sheets, registerSheet, hideUndoable],
+  );
+
+  const onUndo = async () => {
+    if (undoing.current) return;
+    undoing.current = true;
+    hide();
+    try {
+      const result = await undo.apply();
+      if (!result.ok) show(result.error.message);
+    } finally {
+      undoing.current = false;
+    }
+  };
+
+  return (
+    <ToastContext.Provider value={api}>
+      <OverlayContext.Provider value={overlay}>
+        <View style={styles.fill}>
+          {/* Prototype 1243: the next press anywhere outside the toast hides an Undo toast. This capture handler only
+              observes the touch (it returns false), so it never steals a press from the control underneath. */}
+          <View
+            testID="toast-host-content"
+            style={styles.fill}
+            onStartShouldSetResponderCapture={() => {
+              // C-21: the next tap outside is the next action. A hidden toast must not leave a live undo slot.
+              if (current.current?.undoable) {
+                hide();
+                undo.clear();
+              }
+              return false;
+            }}
+          >
+            {children}
+          </View>
+          {toast !== null ? (
+            <View
+              style={[
+                styles.toast,
+                {
+                  left: space[16],
+                  right: space[16],
+                  bottom: bottomOffset + insets.bottom,
+                  backgroundColor: colors.n900,
+                  borderRadius: radius.sm,
+                  paddingLeft: space[16],
+                  paddingVertical: space[4],
+                  paddingRight: space[4],
+                  gap: space[8],
+                },
+              ]}
+            >
+              <Text
+                accessibilityRole="alert"
+                accessibilityLiveRegion="assertive"
+                accessibilityLabel={toast.undoable ? `${toast.message}. Undo available` : toast.message}
+                style={{
+                  flex: 1,
+                  paddingVertical: space[8],
+                  color: colors.n0,
+                  fontSize: type.caption.size,
+                  lineHeight: type.caption.lineHeight,
+                }}
+              >
+                {toast.message}
+              </Text>
+              {toast.undoable ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo"
+                  onPress={onUndo}
+                  style={[styles.undo, { paddingHorizontal: space[12], borderRadius: radius.sm }]}
+                >
+                  {({ pressed }) => (
+                    <>
+                      <PressOverlay pressed={pressed} radius={radius.sm} />
+                      <Text
+                        style={{
+                          color: colors.toastAction,
+                          fontSize: type.body.size,
+                          lineHeight: type.body.lineHeight,
+                          fontWeight: '600',
+                        }}
+                      >
+                        Undo
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </OverlayContext.Provider>
+    </ToastContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  toast: {
+    position: 'absolute',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    elevation: 8,
+  },
+  undo: { minHeight: 48, minWidth: 64, alignItems: 'center', justifyContent: 'center' },
+});

@@ -22,7 +22,7 @@ describe('Icon', () => {
     expect(resolveGlyph('constructor')).toBe('other');
   });
 
-  it.each(['tab_home', 'tab_transactions', 'tab_settings', 'all', 'chevron_back'])('draws the %s glyph', async (name) => {
+  it.each(['tab_home', 'tab_transactions', 'tab_settings', 'all', 'chevron_back', 'chevron_right', 'plus', 'close', 'check'])('draws the %s glyph', async (name) => {
     await render(<Icon name={name} size={21} color="#000000" strokeWidth={1.7} />);
     expect(glyph(`icon-${name}`)).toBeOnTheScreen();
   });

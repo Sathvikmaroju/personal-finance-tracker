@@ -35,7 +35,9 @@ const ICON_PATHS = {
 /**
  * Glyphs that are not category or account icons (brief §4). The tab glyphs are prototype lines 3029,
  * 3030 and 3033 (Home is the `home_rent` path); `all` is the "All categories" tile (2882);
- * `chevron_back` is the header back arrow, drawn as a path because the prototype draws it with borders (89).
+ * `chevron_back` is the header back arrow, drawn as a path because the prototype draws it with borders (89);
+ * `chevron_right`, `plus`, `close` and `check` are the row chevron, FAB "+", sheet "x" and option check the prototype
+ * also draws with borders or text (133, 560, 572, 705).
  */
 const EXTRA_PATHS = {
   tab_home: ICON_PATHS.home_rent,
@@ -44,6 +46,10 @@ const EXTRA_PATHS = {
     'M12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z M19.2 14.2a1.6 1.6 0 0 0 .3 1.8l.1.1a1.9 1.9 0 1 1-2.7 2.7l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.2a1.9 1.9 0 1 1-3.8 0v-.1a1.6 1.6 0 0 0-2.7-1.2l-.1.1a1.9 1.9 0 1 1-2.7-2.7l.1-.1a1.6 1.6 0 0 0-1.1-2.7h-.2a1.9 1.9 0 1 1 0-3.8h.1a1.6 1.6 0 0 0 1.2-2.7l-.1-.1a1.9 1.9 0 1 1 2.7-2.7l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5v-.2a1.9 1.9 0 1 1 3.8 0v.1a1.6 1.6 0 0 0 2.7 1.2l.1-.1a1.9 1.9 0 1 1 2.7 2.7l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.2a1.9 1.9 0 1 1 0 3.8h-.1a1.6 1.6 0 0 0-1.5 1z',
   all: 'M5 5h5v5H5z M14 5h5v5h-5z M5 14h5v5H5z M14 14h5v5h-5z',
   chevron_back: 'M15 5l-7 7 7 7',
+  chevron_right: 'M9 5l7 7-7 7',
+  plus: 'M12 5v14 M5 12h14',
+  close: 'M6 6l12 12 M18 6L6 18',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
 } as const;
 
 export type ExtraGlyph = keyof typeof EXTRA_PATHS;
