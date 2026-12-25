@@ -1,0 +1,295 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Pressable, StyleSheet, View } from 'react-native';
+import type { CategoryWithUsage } from '../../../application/categoryService';
+import type { CategoryKind } from '../../../domain/entities';
+import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
+import { storageError } from '../../../domain/errors';
+import { ICON_KEYS, type IconKey } from '../../../domain/icons';
+import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { Icon } from '../../components/Icon';
+import { OptionList } from '../../components/OptionList';
+import { PressOverlay } from '../../components/PressOverlay';
+import { Row, RowGroup } from '../../components/RowGroup';
+import { SwitchRow } from '../../components/SwitchRow';
+import { TextField } from '../../components/TextField';
+import { useToast } from '../../components/ToastHost';
+import type { SettingsStackParamList } from '../../navigation/routes';
+import { useServices } from '../../ServicesContext';
+import { useTheme } from '../../theme/ThemeProvider';
+import { Intro, LOAD_FAILED, ScreenBody, Section } from './settingsParts';
+import { RenameCategorySheet } from './RenameCategorySheet';
+
+type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
+
+/** The prototype's 12 pickable icons (2876 `icons`): the first 12 keys, `food` to `other`. */
+const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
+const ICON_COLUMNS = 6;
+
+/**
+ * Accessible name of an icon tile: the name of the default category that uses the glyph (BD-20, `defaultCategories`).
+ * The prototype gives every tile the same label, "Choose this icon" (534), which cannot tell tiles apart.
+ */
+const iconLabel = (key: IconKey): string => DEFAULT_CATEGORIES.find((c) => c.icon === key)?.name ?? key;
+
+const KIND_OPTIONS = [
+  { key: 'out', label: 'Money out', sub: 'Something you spend on' },
+  { key: 'in', label: 'Money in', sub: 'Something you receive' },
+] as const;
+
+/** Prototype 535-536 / 4115: a 6-column grid of 52 dp tiles; the chosen one takes `acc100` fill and an `acc600` border. */
+function IconGrid({ value, onPick }: { value: string; onPick: (icon: IconKey) => void }) {
+  const { colors, radius, space } = useTheme();
+  const rows: IconKey[][] = [];
+  for (let i = 0; i < PICKABLE_ICONS.length; i += ICON_COLUMNS) rows.push(PICKABLE_ICONS.slice(i, i + ICON_COLUMNS));
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Icon" style={{ gap: space[8] }}>
+      {rows.map((cells, r) => (
+        <View key={r} style={[styles.iconRow, { gap: space[8] }]}>
+          {cells.map((key) => {
+            const selected = key === value;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="radio"
+                accessibilityLabel={iconLabel(key)}
+                accessibilityState={{ checked: selected }}
+                onPress={() => onPick(key)}
+                style={[
+                  styles.iconTile,
+                  {
+                    borderRadius: radius.md,
+                    borderColor: selected ? colors.acc600 : colors.border,
+                    backgroundColor: selected ? colors.acc100 : colors.surface,
+                  },
+                ]}
+              >
+                {({ pressed }) => (
+                  <>
+                    <PressOverlay pressed={pressed} radius={radius.md} />
+                    <Icon name={key} size={20} color={selected ? colors.acc600 : colors.n600} />
+                  </>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * S-20 "Create a category" and S-21 editor, one route: `CategoryEditor` with no `categoryId` creates (prototype
+ * `scr_newcategory` 3831), with one edits (`scr_editcategory` 4106). Merge and delete join the editor in Task 34.
+ */
+export function CategoryEditorScreen({ navigation, route }: Props) {
+  const categoryId = route.params?.categoryId;
+  return categoryId === undefined ? (
+    <NewCategory navigation={navigation} />
+  ) : (
+    <EditCategory categoryId={categoryId} navigation={navigation} />
+  );
+}
+
+function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
+  const { categories } = useServices();
+  const toast = useToast();
+  const [kind, setKind] = useState<CategoryKind>('out');
+  const [name, setName] = useState('');
+  const [icon, setIcon] = useState<IconKey>('other');
+  const [essential, setEssential] = useState(false);
+  const [repeating, setRepeating] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  // Lower-cased names of every category, system rows included, for the "taken" button state (prototype 3859).
+  // The service's `category_name_used` stays the backstop if the list is stale or missing.
+  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
+  const busy = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    categories
+      .list({ includeSystem: true })
+      .then((all) => {
+        if (active) setTaken(new Set(all.map((c) => c.name.trim().toLowerCase())));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [categories]);
+
+  const trimmed = name.trim();
+  const clash = taken.has(trimmed.toLowerCase());
+  const ready = trimmed !== '' && !clash;
+
+  const create = async () => {
+    if (!ready || busy.current) return;
+    busy.current = true;
+    setError(undefined);
+    try {
+      // The flags exist for Money out only (BD-20): a Money in category never sends them.
+      const result = await categories.create({
+        name,
+        icon,
+        kind,
+        essentialDefault: kind === 'out' && essential,
+        repeatingDefault: kind === 'out' && repeating,
+      });
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      // BD-53: a create shows no Undo.
+      toast.show(`${trimmed} created — ready to use`);
+      navigation.goBack();
+    } catch {
+      setError(storageError('write_failed').message);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  return (
+    <ScreenBody>
+      <Intro>A new category is available everywhere the moment you make it. Nothing in your history changes.</Intro>
+      <Section title="What kind">
+        <OptionList options={KIND_OPTIONS} selectedKey={kind} label="What kind" onSelect={(k) => setKind(k as CategoryKind)} />
+      </Section>
+      <Section title="Name">
+        <TextField
+          label="Category name"
+          placeholder="Name"
+          value={name}
+          onChangeText={(text) => {
+            setName(text);
+            setError(undefined);
+          }}
+          error={error}
+          returnKeyType="done"
+        />
+      </Section>
+      <Section title="Icon">
+        <IconGrid value={icon} onPick={setIcon} />
+      </Section>
+      {kind === 'out' ? (
+        <Section title="How it behaves">
+          <RowGroup>
+            <SwitchRow
+              title="Must-pay"
+              sub="Counted as something you would struggle to skip"
+              value={essential}
+              onValueChange={setEssential}
+            />
+            <SwitchRow title="Repeats every month" sub="For rent, bills and subscriptions" value={repeating} onValueChange={setRepeating} />
+          </RowGroup>
+        </Section>
+      ) : null}
+      <Button
+        label={ready ? `Create ${trimmed}` : clash ? 'That name is taken' : 'Pick a name first'}
+        disabled={!ready}
+        onPress={() => void create()}
+      />
+    </ScreenBody>
+  );
+}
+
+function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<Props, 'navigation'>) {
+  const { categories } = useServices();
+  const [category, setCategory] = useState<CategoryWithUsage | null | undefined>(undefined);
+  const [renaming, setRenaming] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const toast = useToast();
+
+  const load = useCallback(async () => {
+    // A system category is not editable (T-101) and not listed, so it is as good as missing here.
+    try {
+      const found = (await categories.list({ includeSystem: true })).find((c) => c.id === categoryId);
+      const editable = found !== undefined && !found.isSystem ? found : null;
+      setCategory(editable);
+      setFailed(false);
+      if (editable !== null) navigation.setOptions({ title: editable.name });
+    } catch {
+      // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).
+      setFailed(true);
+    }
+  }, [categories, categoryId, navigation]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (failed) {
+    return (
+      <ScreenBody>
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+      </ScreenBody>
+    );
+  }
+  if (category === undefined) return <ScreenBody>{null}</ScreenBody>;
+  if (category === null) {
+    return (
+      <ScreenBody>
+        <EmptyState variant="plain" message="That category could not be found" />
+      </ScreenBody>
+    );
+  }
+
+  // A defaults or icon change affects new entries only (T-102): it goes straight to the service, then the screen re-reads.
+  const change = async (patch: { essentialDefault?: boolean; repeatingDefault?: boolean; icon?: string }) => {
+    try {
+      const result = await categories.update(category.id, { expectedUpdatedAt: category.updatedAt, ...patch });
+      if (!result.ok) toast.show(result.error.message);
+    } catch {
+      toast.show(storageError('write_failed').message);
+    }
+    await load();
+  };
+
+  const n = category.usageCount;
+  const renameSub =
+    n === 1
+      ? '1 transaction keeps this category when you rename it'
+      : `${n} transactions keep this category when you rename it`;
+
+  return (
+    <ScreenBody>
+      <Section title="Category">
+        <RowGroup>
+          <Row title={category.name} sub={renameSub} chevron onPress={() => setRenaming(true)} />
+          {category.kind === 'out' ? (
+            <SwitchRow
+              title="Must-pay by default"
+              sub="New transactions here start as must-pay"
+              value={category.essentialDefault}
+              onValueChange={(v) => void change({ essentialDefault: v })}
+            />
+          ) : null}
+          {category.kind === 'out' ? (
+            <SwitchRow
+              title="Repeats by default"
+              sub="For rent, bills and subscriptions"
+              value={category.repeatingDefault}
+              onValueChange={(v) => void change({ repeatingDefault: v })}
+            />
+          ) : null}
+        </RowGroup>
+      </Section>
+      <Section title="Icon">
+        <IconGrid value={category.icon} onPick={(icon) => void change({ icon })} />
+      </Section>
+      <RenameCategorySheet
+        visible={renaming}
+        category={category}
+        onClose={() => setRenaming(false)}
+        onRenamed={() => void load()}
+      />
+    </ScreenBody>
+  );
+}
+
+const styles = StyleSheet.create({
+  iconRow: { flexDirection: 'row' },
+  iconTile: { flex: 1, minWidth: 0, minHeight: 52, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+});
