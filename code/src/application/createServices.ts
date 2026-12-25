@@ -10,6 +10,7 @@ import { createAccountService, type AccountService } from './accountService';
 import { createCategoryService, type CategoryService } from './categoryService';
 import { createPayeeService, type PayeeService } from './payeeService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
+import { createTransactionQueryService, type TransactionQueryService } from './transactionQueryService';
 import { createTransactionService, type TransactionService } from './transactionService';
 import { createUndoService, type UndoService } from './undoService';
 
@@ -17,6 +18,8 @@ export interface AppServices {
   /** The clock the services use, so a caller dates its commands by the same "today" (the harness does). */
   clock: Clock;
   transactions: TransactionService;
+  /** Read side of the Transactions list and the add sheet's pre-warm reads (phase-2 Task 24). */
+  transactionQuery: TransactionQueryService;
   accounts: AccountService;
   categories: CategoryService;
   preferences: PreferencesService;
@@ -52,8 +55,9 @@ export async function createServices(deps: {
   return ok({
     clock,
     transactions: createTransactionService({ db, clock, newId, writer, undo }),
+    transactionQuery: createTransactionQueryService({ db, clock }),
     accounts: createAccountService({ db, clock, newId, writer }),
-    categories: createCategoryService({ db, writer, clock, newId }),
+    categories: createCategoryService({ db, writer, clock, newId, undo }),
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
     undo,

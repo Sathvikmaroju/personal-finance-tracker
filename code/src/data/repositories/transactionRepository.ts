@@ -1,6 +1,7 @@
 import type { BalanceInput } from '../../domain/balance';
-import type { AccountId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
+import type { AccountId, CategoryId, CategoryKind, PayeeId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
 import { paise } from '../../domain/money';
+import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
 import { RowDecodeError } from './rowDecodeError';
@@ -99,6 +100,111 @@ const INSERT_SQL = `INSERT INTO transactions (${COLUMNS}) VALUES (${FIELDS.map((
 /** Every column but `id`, then the id in the WHERE clause. */
 const UPDATE_SQL = `UPDATE transactions SET ${NON_ID_FIELDS.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?`;
 
+/**
+ * What the Transactions list filters in SQL (phase-2 Task 24, doc 17 §2). Every field is optional and they combine with
+ * AND. `kind: 'out'` means every spend row (the SQL mirror of the domain `isSpendRow`: `out`, `back`, and a correction
+ * that took money out); any other kind matches that stored kind only (prototype line 4345).
+ */
+export interface TransactionPageFilter {
+  /** First and last date of the range, both included. */
+  start?: IsoDate;
+  end?: IsoDate;
+  kind?: 'out' | 'in' | 'move' | 'back' | 'correction';
+  /** The row's from or to account. */
+  accountId?: AccountId;
+  categoryId?: CategoryId;
+  payeeId?: PayeeId;
+  /** A row is left out when every account it names is in this list (the archived accounts). */
+  hideAccountIds?: readonly AccountId[];
+  /** `start` rows are left out unless this is true (they are balances, not entries). */
+  includeStart?: boolean;
+}
+
+/** The sort key of a row: the keyset cursor. `time` is '' for a row without one, which sorts after any time. */
+export interface TransactionCursor {
+  date: IsoDate;
+  time: HhMm | '';
+  createdAt: IsoTimestamp;
+  id: TransactionId;
+}
+
+/** A listed row with its payee's name, read by the same statement so that search needs no second read. */
+export interface TransactionListEntry {
+  transaction: Transaction;
+  payeeName: string | null;
+}
+
+export const cursorOf = (t: Transaction): TransactionCursor => ({
+  date: t.date,
+  time: t.time ?? '',
+  createdAt: t.createdAt,
+  id: t.id,
+});
+
+const QUALIFIED_COLUMNS = FIELDS.map(([c]) => `t.${c}`).join(', ');
+const ORDER_BY = `ORDER BY t.date DESC, COALESCE(t.time, '') DESC, t.created_at DESC, t.id DESC`;
+
+/**
+ * The page statement and its bound values, exported so a test can ask SQLite for its plan. Only the "?" placeholders
+ * are built; every value is bound. `idx_tx_date` answers the date range, which starts at the cursor's day; only the
+ * rows of the days read are sorted, so a page costs the same at any depth (SQLite sorts the tail of the order per date).
+ */
+export function buildPageQuery(
+  filter: TransactionPageFilter,
+  limit: number,
+  after?: TransactionCursor,
+): { sql: string; params: SqlValue[] } {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  if (filter.includeStart !== true) where.push(`t.kind <> 'start'`);
+  if (filter.start !== undefined) {
+    where.push('t.date >= ?');
+    params.push(filter.start);
+  }
+  if (filter.end !== undefined) {
+    where.push('t.date <= ?');
+    params.push(filter.end);
+  }
+  if (filter.kind === 'out') where.push(`(t.kind IN ('out', 'back') OR (t.kind = 'correction' AND t.from_account_id IS NOT NULL))`);
+  else if (filter.kind !== undefined) {
+    where.push('t.kind = ?');
+    params.push(filter.kind);
+  }
+  if (filter.accountId !== undefined) {
+    where.push('(t.from_account_id = ? OR t.to_account_id = ?)');
+    params.push(filter.accountId, filter.accountId);
+  }
+  if (filter.categoryId !== undefined) {
+    where.push('t.category_id = ?');
+    params.push(filter.categoryId);
+  }
+  if (filter.payeeId !== undefined) {
+    where.push('t.payee_id = ?');
+    params.push(filter.payeeId);
+  }
+  const hidden = filter.hideAccountIds ?? [];
+  if (hidden.length > 0) {
+    const marks = hidden.map(() => '?').join(', ');
+    where.push(`NOT ((t.from_account_id IS NULL OR t.from_account_id IN (${marks})) AND (t.to_account_id IS NULL OR t.to_account_id IN (${marks})))`);
+    params.push(...hidden, ...hidden);
+  }
+  if (after !== undefined) {
+    // `date <= cursor` starts the index range at the cursor's day; the row-value test then settles the ties inside it.
+    where.push('t.date <= ?');
+    params.push(after.date);
+    where.push(`(t.date, COALESCE(t.time, ''), t.created_at, t.id) < (?, ?, ?, ?)`);
+    params.push(after.date, after.time, after.createdAt, after.id);
+  }
+  params.push(limit);
+  return {
+    sql:
+      `SELECT ${QUALIFIED_COLUMNS}, p.name AS payee_name FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id` +
+      (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
+      ` ${ORDER_BY} LIMIT ?`,
+    params,
+  };
+}
+
 export interface TransactionRepository {
   insert(t: Transaction): Promise<void>;
   /** Rewrites every column of the row with `t.id` except `id` (one statement, at most one row changed). */
@@ -118,6 +224,18 @@ export interface TransactionRepository {
   /** The rows that share `groupId`, ordered by id (D-22 linked records). */
   listByGroup(groupId: string): Promise<Transaction[]>;
   listAll(): Promise<Transaction[]>;
+  /**
+   * One page of the list in display order (date, time, `created_at`, id, all descending): at most `limit` rows strictly
+   * after the cursor, which is the key of the last row of the page before. Keyset paging: the index range starts at the cursor's day.
+   */
+  queryPage(filter: TransactionPageFilter, limit: number, after?: TransactionCursor): Promise<TransactionListEntry[]>;
+  /** The category and date of every `kind` row from `since` on that has a category (quick categories, BD-47). */
+  recentCategoryUses(kind: CategoryKind, since: IsoDate): Promise<{ categoryId: CategoryId; date: IsoDate }[]>;
+  /**
+   * The account of the most recently entered `kind` row (BD-41; by `created_at`, so a backdated entry counts): the source
+   * account of a Spent or a Moved, the account a Received went into. Null when there is no such entry.
+   */
+  lastAccountForKind(kind: 'out' | 'in' | 'move'): Promise<AccountId | null>;
   /** Accounts that already have a `start` row (the real account on the other side of `starting_balance`). */
   accountIdsWithStart(): Promise<Set<AccountId>>;
 }
@@ -171,6 +289,27 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
     },
     async listAll() {
       return (await ex.all<TransactionRow>(`SELECT ${COLUMNS} FROM transactions ORDER BY id`)).map(mapTransactionRow);
+    },
+    async queryPage(filter, limit, after) {
+      const { sql, params } = buildPageQuery(filter, limit, after);
+      const rows = await ex.all<TransactionRow & { payee_name: string | null }>(sql, params);
+      return rows.map((r) => ({ transaction: mapTransactionRow(r), payeeName: r.payee_name }));
+    },
+    async recentCategoryUses(kind, since) {
+      // `idx_tx_kind_date` answers the kind and the date bound.
+      const rows = await ex.all<{ category_id: string; date: string }>(
+        'SELECT category_id, date FROM transactions WHERE kind = ? AND date >= ? AND category_id IS NOT NULL',
+        [kind, since],
+      );
+      return rows.map((r) => ({ categoryId: r.category_id, date: r.date }));
+    },
+    async lastAccountForKind(kind) {
+      const column = kind === 'in' ? 'to_account_id' : 'from_account_id';
+      const row = await ex.get<{ account_id: string | null }>(
+        `SELECT ${column} AS account_id FROM transactions WHERE kind = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [kind],
+      );
+      return row?.account_id ?? null;
     },
     async accountIdsWithStart() {
       const rows = await ex.all<{ account_id: string }>(

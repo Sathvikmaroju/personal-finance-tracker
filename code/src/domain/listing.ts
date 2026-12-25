@@ -73,7 +73,7 @@ export function groupByDay(rows: readonly Transaction[]): DayGroup[] {
 }
 
 export const QUICK_CATEGORY_LIMIT = 7;
-const QUICK_WINDOW_DAYS = 90;
+export const QUICK_WINDOW_DAYS = 90;
 
 /** Prototype `catGroupDefs` (line 1400), by category icon key, which is the prototype's category id (BD-20). */
 const GROUP_ORDER: Record<CategoryKind, readonly string[]> = {
@@ -81,7 +81,8 @@ const GROUP_ORDER: Record<CategoryKind, readonly string[]> = {
   in: ['salary', 'other_income'],
 };
 
-function addDays(date: IsoDate, delta: number): IsoDate {
+/** `YYYY-MM-DD` shifted by `delta` calendar days. */
+export function addDays(date: IsoDate, delta: number): IsoDate {
   const [y, m, d] = date.split('-').map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + delta));
   return t.toISOString().slice(0, 10);

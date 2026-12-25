@@ -1,0 +1,186 @@
+/**
+ * TransactionQueryService (phase-2 Task 24; doc 17, doc 21 §3, BD-40, BD-41, BD-47, G-61, G-65, D-05c, D-05e).
+ * Read side of the Transactions list and the add sheet's pre-warm reads. No SQL here (it lives in the repository) and no
+ * money arithmetic (every total comes from `summarize` and `groupByDay` in the domain).
+ *
+ * Paging: the repository filters period, kind, account, category and payee in SQL and returns 50 rows at most per
+ * statement, by keyset cursor, so a page costs the same at any depth. Text and digit search run in the domain over the
+ * rows the SQL filters leave (doc 21: a scan is fine below 10k): `list` reads them in chunks from the cursor and stops
+ * at the 51st match. The totals are a separate call, `summary(filter)`, that scans the whole filtered set once; the
+ * caller keeps the answer for as long as the filter is the same (doc 17 §3), so scrolling never re-scans.
+ */
+import { accountRepository } from '../data/repositories/accountRepository';
+import { categoryRepository } from '../data/repositories/categoryRepository';
+import { preferencesRepository } from '../data/repositories/preferencesRepository';
+import {
+  cursorOf,
+  transactionRepository,
+  type TransactionCursor,
+  type TransactionListEntry,
+  type TransactionPageFilter,
+} from '../data/repositories/transactionRepository';
+import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
+import type { Account, AccountId, Category, CategoryId, CategoryKind, Preferences, Transaction } from '../domain/entities';
+import {
+  addDays,
+  groupByDay,
+  matchesSearch,
+  QUICK_WINDOW_DAYS,
+  rankQuickCategories,
+  SEARCH_MIN_CHARS,
+  summarize,
+  type DayGroup,
+  type ListSummary,
+} from '../domain/listing';
+import { isMaskedAmount } from '../domain/masking';
+import { periodRange, type PeriodKey } from '../domain/periods';
+import type { Clock } from '../domain/time';
+
+export type { TransactionCursor } from '../data/repositories/transactionRepository';
+
+/** Rows per page (doc 21 §3). */
+export const PAGE_SIZE = 50;
+/** Rows per statement while a scan reads a filtered set. */
+const SCAN_CHUNK = 500;
+
+/** G-65: kind chips, account, payee, period, category; no amount range. `out` means every spend row. */
+export interface TransactionFilter {
+  /** Default `this` (BD-40: this month, last month, all time, or a chosen month). */
+  period?: PeriodKey;
+  kind?: 'out' | 'in' | 'move' | 'back' | 'correction';
+  accountId?: AccountId;
+  categoryId?: CategoryId;
+  payeeId?: string;
+  /** Under 2 characters (after trimming) it is ignored (doc 17 §1). */
+  query?: string;
+  /** Rows that touch only archived accounts are left out unless this is true. An `accountId` filter always shows its own rows (S-12). */
+  includeArchived?: boolean;
+}
+
+export interface TransactionPage {
+  /** 50 at most, in display order. */
+  rows: Transaction[];
+  /** Pass it back to `list` for the next page; null on the last page. */
+  nextCursor: TransactionCursor | null;
+  /** `rows` by day, with each day's spent. */
+  days: DayGroup[];
+}
+
+export type AddChip = 'Spent' | 'Received' | 'Moved';
+
+export interface TransactionQueryService {
+  /** One page of the filtered list, from after `cursor`. */
+  list(filter: TransactionFilter, cursor?: TransactionCursor): Promise<TransactionPage>;
+  /** The totals of the whole filtered set (search applied). It scans the set: ask once per filter and keep the answer. */
+  summary(filter: TransactionFilter): Promise<ListSummary>;
+  /** G-61: the newest `limit` rows that name the account, `start` rows excluded. */
+  recentForAccount(accountId: AccountId, limit: number): Promise<Transaction[]>;
+  /** The add sheet's quick grid for a kind (BD-47): 7 categories at most. */
+  quickCategories(kind: CategoryKind): Promise<Category[]>;
+  /** BD-41: the account of the most recent entry of that chip, else the first asset account in display order; null with none. */
+  defaultAccount(chip: AddChip): Promise<AccountId | null>;
+}
+
+const CHIP_KIND = { Spent: 'out', Received: 'in', Moved: 'move' } as const;
+
+/** The search text, or undefined when it is too short to search (a 1-character query is ignored). */
+function searchText(query: string | undefined): string | undefined {
+  const trimmed = (query ?? '').trim();
+  return [...trimmed].length >= SEARCH_MIN_CHARS ? trimmed : undefined;
+}
+
+type EntryTest = (e: TransactionListEntry) => boolean;
+
+export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Clock }): TransactionQueryService {
+  const { db, clock } = deps;
+  const repo = transactionRepository(db);
+
+  async function searchTest(query: string, accounts: Account[], prefs: Preferences): Promise<EntryTest> {
+    const byId = new Map(accounts.map((a) => [a.id, a] as const));
+    const categoryNames = new Map((await categoryRepository(db).listAll()).map((c) => [c.id, c.name] as const));
+    return (e) =>
+      matchesSearch(
+        e.transaction,
+        { payee: e.payeeName, category: e.transaction.categoryId === null ? null : (categoryNames.get(e.transaction.categoryId) ?? null) },
+        query,
+        isMaskedAmount(e.transaction, byId, prefs.hideAll),
+      );
+  }
+
+  /** The SQL filter, the accounts, and the match test when there is search text. */
+  async function resolve(filter: TransactionFilter): Promise<{ sql: TransactionPageFilter; accounts: Account[]; matches: EntryTest | null }> {
+    const [prefs, accounts] = await Promise.all([preferencesRepository(db).get(), accountRepository(db).listAll()]);
+    const range = periodRange(filter.period ?? 'this', clock.today(), prefs.monthStartDay);
+    const hideAccountIds =
+      filter.includeArchived === true || filter.accountId !== undefined ? [] : accounts.filter((a) => a.isArchived).map((a) => a.id);
+    const sql: TransactionPageFilter = {
+      start: range.start,
+      end: range.end,
+      hideAccountIds,
+      ...(filter.kind === undefined ? {} : { kind: filter.kind }),
+      ...(filter.accountId === undefined ? {} : { accountId: filter.accountId }),
+      ...(filter.categoryId === undefined ? {} : { categoryId: filter.categoryId }),
+      ...(filter.payeeId === undefined ? {} : { payeeId: filter.payeeId }),
+    };
+    const query = searchText(filter.query);
+    return { sql, accounts, matches: query === undefined ? null : await searchTest(query, accounts, prefs) };
+  }
+
+  /**
+   * The rows after `after` that pass `matches` (every row when null), in display order, read in chunks by keyset
+   * cursor. Stops once `need` rows are found; without `need` it reads to the end.
+   */
+  async function scan(sql: TransactionPageFilter, matches: EntryTest | null, after?: TransactionCursor, need = Infinity): Promise<Transaction[]> {
+    const found: Transaction[] = [];
+    let at = after;
+    for (;;) {
+      const chunk = await repo.queryPage(sql, SCAN_CHUNK, at);
+      for (const e of chunk) if (matches === null || matches(e)) found.push(e.transaction);
+      if (found.length >= need || chunk.length < SCAN_CHUNK) return found;
+      at = cursorOf(chunk[chunk.length - 1].transaction);
+    }
+  }
+
+  return {
+    async list(filter, cursor) {
+      const { sql, matches } = await resolve(filter);
+      // One row past the page tells whether another page follows.
+      const fetched =
+        matches === null
+          ? (await repo.queryPage(sql, PAGE_SIZE + 1, cursor)).map((e) => e.transaction)
+          : await scan(sql, matches, cursor, PAGE_SIZE + 1);
+      const rows = fetched.slice(0, PAGE_SIZE);
+      // `groupByDay` orders a day by time then id; the rows keep the display order (created_at before id), so each day
+      // takes its rows from the page as they stand.
+      const days = groupByDay(rows).map((d) => ({ ...d, rows: rows.filter((r) => r.date === d.date) }));
+      return { rows, nextCursor: fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null, days };
+    },
+
+    async summary(filter) {
+      const { sql, accounts, matches } = await resolve(filter);
+      return summarize(await scan(sql, matches), accounts);
+    },
+
+    async recentForAccount(accountId, limit) {
+      return (await repo.queryPage({ accountId }, limit)).map((e) => e.transaction);
+    },
+
+    async quickCategories(kind) {
+      const today = clock.today();
+      const [uses, categories] = await Promise.all([
+        repo.recentCategoryUses(kind, addDays(today, -QUICK_WINDOW_DAYS)),
+        categoryRepository(db).listAll(),
+      ]);
+      const byId = new Map(categories.map((c) => [c.id, c] as const));
+      return rankQuickCategories(uses, categories, kind, today)
+        .map((id) => byId.get(id))
+        .filter((c): c is Category => c !== undefined);
+    },
+
+    async defaultAccount(chip) {
+      const [last, active] = await Promise.all([repo.lastAccountForKind(CHIP_KIND[chip]), accountRepository(db).listActiveUser()]);
+      if (last !== null && active.some((a) => a.id === last)) return last;
+      return active.find((a) => a.class === 'asset')?.id ?? null;
+    },
+  };
+}

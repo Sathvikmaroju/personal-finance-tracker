@@ -1,0 +1,530 @@
+/** @jest-environment node */
+/// <reference types="node" />
+import { payeeRepository } from '../../data/repositories/payeeRepository';
+import { buildPageQuery, cursorOf, transactionRepository } from '../../data/repositories/transactionRepository';
+import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
+import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
+import type { AccountId, Transaction } from '../../domain/entities';
+import { isSpendRow } from '../../domain/listing';
+import { paise } from '../../domain/money';
+import { normalizePayeeName } from '../../domain/payees';
+import type { Result } from '../../domain/result';
+import { ANCHOR_TIMESTAMP, testClock } from '../../testfixtures/clock';
+import { buildD02 } from '../../testfixtures/d02';
+import type { GeneratedTransaction } from '../../testfixtures/dataset';
+import { seededIdGenerator } from '../../testfixtures/ids';
+import { loadDataset, type LoadedDataset } from '../../testfixtures/load';
+import { createServices, type AppServices } from '../createServices';
+import type { TransactionPage } from '../transactionQueryService';
+
+jest.setTimeout(120000);
+
+function unwrap<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
+  return r.value;
+}
+
+// ---------------------------------------------------------------------------------------------
+// D-02: every expected value comes from the dataset spec and its independent manifest.
+// ---------------------------------------------------------------------------------------------
+describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
+  const spec = buildD02();
+  let loaded: LoadedDataset;
+  let s: AppServices;
+  const q = () => s.transactionQuery;
+
+  beforeAll(async () => {
+    loaded = await loadDataset(spec);
+    s = loaded.services;
+  });
+  afterAll(async () => {
+    await loaded.db.close();
+  });
+
+  const inMonth = (t: GeneratedTransaction, month: string) => t.date.startsWith(month);
+  const isSpend = (t: GeneratedTransaction) => t.kind === 'out' || t.kind === 'back';
+  const touches = (t: GeneratedTransaction, name: string) => t.from === name || t.to === name;
+  const sumSpent = (rows: GeneratedTransaction[]) =>
+    rows.reduce((a, t) => (t.kind === 'out' ? a + t.amount : t.kind === 'back' ? a - t.amount : a), 0);
+
+  async function allPages(filter: Parameters<AppServices['transactionQuery']['list']>[0]): Promise<TransactionPage[]> {
+    const pages: TransactionPage[] = [];
+    let cursor: TransactionPage['nextCursor'] = null;
+    do {
+      const page: TransactionPage = await q().list(filter, cursor ?? undefined);
+      pages.push(page);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return pages;
+  }
+
+  test('period this, last and a chosen month: the month summary equals the manifest (BD-40)', async () => {
+    const aug = { summary: await q().summary({ period: 'this' }) };
+    const jul = { summary: await q().summary({ period: 'last' }) };
+    const julChosen = { summary: await q().summary({ period: { month: '2026-07' } }) };
+    expect(aug.summary.spent).toBe(spec.manifest.spentByMonth['2026-08']);
+    expect(jul.summary.spent).toBe(spec.manifest.spentByMonth['2026-07']);
+    expect(julChosen.summary.spent).toBe(spec.manifest.spentByMonth['2026-07']);
+    expect(julChosen.summary.count).toBe(spec.transactions.filter((t) => inMonth(t, '2026-07')).length);
+    expect(aug.summary.count).toBe(spec.transactions.filter((t) => inMonth(t, '2026-08')).length);
+  });
+
+  test('the default period is this month', async () => {
+    expect((await q().summary({})).spent).toBe(spec.manifest.spentByMonth['2026-08']);
+    expect((await q().list({})).rows.length).toBe(spec.transactions.filter((t) => inMonth(t, '2026-08')).length);
+  });
+
+  test('All time pages hold 50 at most, with no duplicate and no gap, newest first', async () => {
+    const pages = await allPages({ period: 'all' });
+    const rows = pages.flatMap((p) => p.rows);
+    expect(rows).toHaveLength(spec.manifest.transactionCount);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    expect(pages.every((p) => p.rows.length <= 50)).toBe(true);
+    expect(pages.slice(0, -1).every((p) => p.rows.length === 50)).toBe(true);
+    expect(rows.some((r) => r.kind === 'start')).toBe(false);
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1];
+      const b = rows[i];
+      expect(`${a.date} ${a.time ?? ''}` >= `${b.date} ${b.time ?? ''}`).toBe(true);
+    }
+    // The summary is one call over the whole filtered set; a page carries none.
+    expect(pages[0]).not.toHaveProperty('summary');
+    expect((await q().summary({ period: 'all' })).count).toBe(spec.manifest.transactionCount);
+  });
+
+  test('days group each page by date with the day spent net of money that came back', async () => {
+    const page = await q().list({ period: 'this' });
+    expect(page.days.flatMap((d) => d.rows).map((r) => r.id).sort()).toEqual(page.rows.map((r) => r.id).sort());
+    const dates = page.days.map((d) => d.date);
+    expect(dates).toEqual([...dates].sort().reverse());
+    // The anchor month fits one page, so each day holds all of that date's rows.
+    expect(page.nextCursor).toBeNull();
+    expect(page.rows).toHaveLength(spec.transactions.filter((t) => inMonth(t, '2026-08')).length);
+    expect(page.days.length).toBeGreaterThan(1);
+    for (const day of page.days) {
+      const expected = spec.transactions.filter((t) => t.date === day.date);
+      expect(day.rows).toHaveLength(expected.length);
+      expect(day.spent).toBe(sumSpent(expected));
+    }
+  });
+
+  test('kind out shows every spend row, Spent net of money back (prototype line 4345)', async () => {
+    const page = await q().list({ period: { month: '2026-07' }, kind: 'out' });
+    const summary = await q().summary({ period: { month: '2026-07' }, kind: 'out' });
+    const expected = spec.transactions.filter((t) => inMonth(t, '2026-07') && isSpend(t));
+    expect(summary.count).toBe(expected.length);
+    expect(summary.spent).toBe(spec.manifest.spentByMonth['2026-07']);
+    expect(page.rows.every((r) => r.kind === 'out' || r.kind === 'back')).toBe(true);
+  });
+
+  test.each(['in', 'move', 'back'] as const)('kind %s alone', async (kind) => {
+    const expected = spec.transactions.filter((t) => t.kind === kind).length;
+    expect((await q().summary({ period: 'all', kind })).count).toBe(expected);
+    const pages = await allPages({ period: 'all', kind });
+    expect(pages.flatMap((p) => p.rows).every((r) => r.kind === kind)).toBe(true);
+    expect(pages.flatMap((p) => p.rows)).toHaveLength(expected);
+  });
+
+  test('account filter: a row that touches the account on either side', async () => {
+    const cashName = spec.accounts.find((a) => a.subtype === 'cash')!.name;
+    const pages = await allPages({ period: 'all', accountId: loaded.accountIds[cashName] });
+    expect(pages.flatMap((p) => p.rows)).toHaveLength(spec.transactions.filter((t) => touches(t, cashName)).length);
+  });
+
+  test('category filter', async () => {
+    const rent = (await s.categories.list()).find((c) => c.name === 'Home & Rent')!;
+    const page = await q().list({ period: 'all', categoryId: rent.id });
+    expect((await q().summary({ period: 'all', categoryId: rent.id })).count).toBe(spec.transactions.filter((t) => t.category === 'Home & Rent').length);
+    expect(page.rows.every((r) => r.categoryId === rent.id)).toBe(true);
+  });
+
+  test('payee filter', async () => {
+    const landlord = (await payeeRepository(loaded.db).findByNormalized(normalizePayeeName('Landlord')))!;
+    const page = await q().list({ period: 'all', payeeId: landlord.id });
+    expect((await q().summary({ period: 'all', payeeId: landlord.id })).count).toBe(spec.transactions.filter((t) => t.payee === 'Landlord').length);
+    expect(page.rows.every((r) => r.payeeId === landlord.id)).toBe(true);
+  });
+
+  test('filters combine with AND', async () => {
+    const rent = (await s.categories.list()).find((c) => c.name === 'Home & Rent')!;
+    const bankName = Object.keys(loaded.accountIds).find((k) => spec.accounts.find((a) => a.name === k)!.subtype === 'bank')!;
+    const combined = {
+      period: { month: '2026-07' },
+      kind: 'out',
+      accountId: loaded.accountIds[bankName],
+      categoryId: rent.id,
+    } as const;
+    const page = await q().list(combined);
+    const expected = spec.transactions.filter(
+      (t) => inMonth(t, '2026-07') && t.kind === 'out' && t.from === bankName && t.category === 'Home & Rent',
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect(page.rows).toHaveLength(expected.length);
+    expect((await q().summary(combined)).spent).toBe(sumSpent(expected));
+    // Dropping one filter widens the set.
+    const wider = await q().summary({ period: { month: '2026-07' }, kind: 'out', accountId: loaded.accountIds[bankName] });
+    expect(wider.count).toBeGreaterThan(expected.length);
+  });
+
+  test('text search over payee and category name; the summary describes the matches', async () => {
+    const found = await q().summary({ period: 'all', query: 'landlord' });
+    const expected = spec.transactions.filter((t) => t.payee === 'Landlord');
+    expect(found.count).toBe(expected.length);
+    expect(found.spent).toBe(sumSpent(expected));
+    const byCategory = await q().summary({ period: 'all', query: 'home' });
+    const expectedHome = spec.transactions.filter((t) => `${t.payee ?? ''} ${t.category ?? ''}`.toLowerCase().includes('home'));
+    expect(expectedHome.length).toBeGreaterThan(0);
+    expect(byCategory.count).toBe(expectedHome.length);
+  });
+
+  test('digit search over rupees and paise text (BD-04)', async () => {
+    const page = await q().summary({ period: 'all', query: '22000' });
+    const expected = spec.transactions.filter(
+      (t) => String(Math.trunc(t.amount / 100)).includes('22000') || String(t.amount).includes('22000'),
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect(page.count).toBe(expected.length);
+  });
+
+  test('a search pages like any list: 50 at most, no duplicate, no gap', async () => {
+    const pages = await allPages({ period: 'all', query: '00' });
+    const rows = pages.flatMap((p) => p.rows);
+    const expected = spec.transactions.filter(
+      (t) =>
+        `${t.payee ?? ''} ${t.category ?? ''}`.toLowerCase().includes('00') ||
+        String(Math.trunc(t.amount / 100)).includes('00') ||
+        String(t.amount).includes('00'),
+    );
+    expect(rows).toHaveLength(expected.length);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    expect(pages.every((p) => p.rows.length <= 50)).toBe(true);
+  });
+
+  test('quickCategories ranks the last 90 days by use (BD-47 quick grid), 7 at most', async () => {
+    const ids = await q().quickCategories('out');
+    expect(ids.length).toBeLessThanOrEqual(7);
+    const since = '2026-05-18'; // 90 days before the anchor 2026-08-16
+    const counts = new Map<string, number>();
+    for (const t of spec.transactions) {
+      if (t.kind === 'out' && t.category !== null && t.date >= since) counts.set(t.category, (counts.get(t.category) ?? 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    expect(ids[0].name).toBe(top[0]);
+  });
+
+  test('every page of the first-page query reads through an index (doc 21)', async () => {
+    const { sql, params } = buildPageQuery({ start: '2026-08-01', end: '2026-08-31' }, 51);
+    const plan = (await loaded.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)).map((r) => r.detail).join('\n');
+    expect(plan).toMatch(/SEARCH t USING INDEX idx_tx_date/);
+    expect(plan).not.toMatch(/SCAN t\b/);
+  });
+
+  test('a page deep in the set starts its index range at the cursor and does not sort the whole set (keyset, doc 21)', async () => {
+    const all = await allPages({ period: 'all' });
+    const deep = all[Math.floor(all.length / 2)].rows[10];
+    expect(deep).toBeDefined();
+    // No period bound: only the cursor can bound the date range, so a missing `date <= cursor` would show as a SCAN.
+    const { sql, params } = buildPageQuery({}, 51, cursorOf(deep));
+    const plan = (await loaded.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)).map((r) => r.detail).join('\n');
+    expect(plan).toMatch(/SEARCH t USING INDEX idx_tx_date \(date<\?\)/);
+    expect(plan).not.toMatch(/SCAN t\b/);
+    // Only the part of the order inside one date is sorted; a full-set sort would read "FOR ORDER BY".
+    expect(plan).not.toMatch(/TEMP B-TREE FOR ORDER BY/);
+    // And the page itself continues exactly where the cursor says.
+    const next = await loaded.services.transactionQuery.list({ period: 'all' }, cursorOf(deep));
+    const flat = all.flatMap((p) => p.rows).map((r) => r.id);
+    expect(next.rows.map((r) => r.id)).toEqual(flat.slice(flat.indexOf(deep.id) + 1, flat.indexOf(deep.id) + 51));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Small databases: exact cases.
+// ---------------------------------------------------------------------------------------------
+describe('TransactionQueryService on a small database', () => {
+  let db: SqlDatabase;
+  let s: AppServices;
+  let clock: ReturnType<typeof testClock>;
+
+  beforeEach(async () => {
+    db = openNodeSqliteDatabase(':memory:');
+    clock = testClock(ANCHOR_TIMESTAMP);
+    s = unwrap(await createServices({ db, clock, newId: seededIdGenerator('t24') }));
+  });
+  afterEach(async () => {
+    await db.close();
+  });
+
+  const food = async () => (await s.categories.list({ kind: 'out' })).find((c) => c.name === 'Food & Groceries')!;
+  const named = async (name: string) => (await s.categories.list()).find((c) => c.name === name)!;
+  const account = async (name: string, subtype: 'cash' | 'bank' | 'upi_wallet', rupees: number, isPrivate = false) =>
+    unwrap(await s.accounts.create({ name, subtype, openingBalance: paise(rupees * 100), isPrivate }));
+  const spend = async (accountId: AccountId, rupees: number, extra: { date?: string; time?: string; payeeName?: string; note?: string } = {}) =>
+    unwrap(
+      await s.transactions.record({
+        chip: 'Spent',
+        amount: paise(rupees * 100),
+        date: extra.date ?? '2026-08-16',
+        accountId,
+        categoryId: (await food()).id,
+        ...(extra.time === undefined ? {} : { time: extra.time }),
+        ...(extra.payeeName === undefined ? {} : { payeeName: extra.payeeName }),
+        ...(extra.note === undefined ? {} : { note: extra.note }),
+      }),
+    );
+
+  test('120 rows page as 50, 50, 20 with no duplicate or gap, in date, time, created_at, id order', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const made: { id: string; date: string; time: string | null; createdAt: string }[] = [];
+    for (let i = 0; i < 120; i++) {
+      // Time ties inside a day, and later created_at within some ties.
+      clock.set(`2026-08-16T12:${String(i % 3).padStart(2, '0')}:${String(i % 50).padStart(2, '0')}+05:30`);
+      const date = `2026-08-${String(1 + (i % 10)).padStart(2, '0')}`;
+      const time = i % 4 === 0 ? undefined : `0${i % 3}:00`;
+      const id = await spend(bank, 1 + i, { date, ...(time === undefined ? {} : { time }) });
+      made.push({ id, date, time: time ?? null, createdAt: clock.nowTimestamp() });
+    }
+    const sizes: number[] = [];
+    const seen: string[] = [];
+    let cursor: TransactionPage['nextCursor'] = null;
+    do {
+      const page: TransactionPage = await s.transactionQuery.list({ period: 'this' }, cursor ?? undefined);
+      sizes.push(page.rows.length);
+      seen.push(...page.rows.map((r) => r.id));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    expect(sizes).toEqual([50, 50, 20]);
+    expect(new Set(seen).size).toBe(120);
+    const cmp = (a: string, b: string) => (a === b ? 0 : a > b ? -1 : 1);
+    const expected = [...made]
+      .sort((a, b) => cmp(a.date, b.date) || cmp(a.time ?? '', b.time ?? '') || cmp(a.createdAt, b.createdAt) || cmp(a.id, b.id))
+      .map((m) => m.id);
+    expect(seen).toEqual(expected);
+  });
+
+  test('a page that ends exactly at the last row has no next cursor', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    for (let i = 0; i < 50; i++) await spend(bank, 1 + i);
+    const page = await s.transactionQuery.list({ period: 'this' });
+    expect(page.rows).toHaveLength(50);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  test('a 1-character query is ignored; 2 characters filter', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    await spend(bank, 100, { payeeName: 'Dmart' });
+    await spend(bank, 200, { payeeName: 'Zomato' });
+    const plain = await s.transactionQuery.list({ period: 'this' });
+    const one = await s.transactionQuery.list({ period: 'this', query: 'd' });
+    const blank = await s.transactionQuery.list({ period: 'this', query: '   ' });
+    const two = await s.transactionQuery.list({ period: 'this', query: 'dm' });
+    expect(one.rows).toHaveLength(plain.rows.length);
+    expect(blank.rows).toHaveLength(plain.rows.length);
+    expect(two.rows).toHaveLength(1);
+    expect((await s.transactionQuery.summary({ period: 'this', query: 'dm' })).spent).toBe(paise(10000));
+  });
+
+  test('a masked Received amount never matches a digit search; its text still does; totals stay exact (D-05c, D-05e)', async () => {
+    const bank = await account('Bank', 'bank', 1000);
+    const secret = await account('Secret', 'bank', 0, true);
+    unwrap(
+      await s.transactions.record({
+        chip: 'Received',
+        amount: paise(34050),
+        date: '2026-08-16',
+        accountId: secret,
+        categoryId: (await named('Salary')).id,
+        payeeName: 'Employer',
+      }),
+    );
+    await spend(bank, 340);
+    const digits = await s.transactionQuery.list({ period: 'this', query: '340' });
+    expect(digits.rows.map((r) => r.kind)).toEqual(['out']);
+    const text = await s.transactionQuery.list({ period: 'this', query: 'employer' });
+    expect(text.rows.map((r) => r.kind)).toEqual(['in']);
+    // The total is exact and visible even though the amount is masked.
+    expect((await s.transactionQuery.summary({ period: 'this' })).received).toBe(paise(34050));
+    // A search total is exact too: the masked row still counts when its text matches.
+    expect((await s.transactionQuery.summary({ period: 'this', query: 'employer' })).received).toBe(paise(34050));
+  });
+
+  test('Hide all masks every Received amount in search; Spent amounts stay searchable', async () => {
+    const bank = await account('Bank', 'bank', 1000);
+    unwrap(
+      await s.transactions.record({
+        chip: 'Received',
+        amount: paise(77700),
+        date: '2026-08-16',
+        accountId: bank,
+        categoryId: (await named('Salary')).id,
+      }),
+    );
+    await spend(bank, 777);
+    expect((await s.transactionQuery.list({ period: 'this', query: '777' })).rows.map((r) => r.kind).sort()).toEqual(['in', 'out']);
+    unwrap(await s.preferences.setHideAll(true));
+    expect((await s.transactionQuery.list({ period: 'this', query: '777' })).rows.map((r) => r.kind)).toEqual(['out']);
+  });
+
+  test('an archived account hides the rows that touch only archived accounts; includeArchived and an account filter show them', async () => {
+    const old = await account('Old', 'bank', 0);
+    const bank = await account('Bank', 'bank', 5000);
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(100000), date: '2026-08-16', accountId: bank, destinationAccountId: old }));
+    await spend(old, 100, { payeeName: 'Gone' });
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(90000), date: '2026-08-16', accountId: old, destinationAccountId: bank }));
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    const hidden = await s.transactionQuery.list({ period: 'this' });
+    // The two moves also touch Bank, so they stay; the Spent from Old goes.
+    expect(hidden.rows.map((r) => r.kind).sort()).toEqual(['move', 'move']);
+    const shown = await s.transactionQuery.list({ period: 'this', includeArchived: true });
+    expect(shown.rows).toHaveLength(3);
+    const detail = await s.transactionQuery.list({ period: 'this', accountId: old });
+    expect(detail.rows).toHaveLength(3);
+  });
+
+  test('G-61: recentForAccount skips the start row and caps at 12, newest first', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const ids: string[] = [];
+    for (let i = 0; i < 15; i++) ids.push(await spend(bank, 1 + i, { date: `2026-08-${String(1 + i).padStart(2, '0')}` }));
+    const recent = await s.transactionQuery.recentForAccount(bank, 12);
+    expect(recent).toHaveLength(12);
+    expect(recent.some((r) => r.kind === 'start')).toBe(false);
+    expect(recent.map((r) => r.id)).toEqual(ids.slice(3).reverse());
+    // With fewer than 12 rows it returns them all, still without the start row.
+    const other = await account('Other', 'cash', 500);
+    await spend(other, 5);
+    const few = await s.transactionQuery.recentForAccount(other, 12);
+    expect(few.map((r) => r.kind)).toEqual(['out']);
+  });
+
+  test('BD-41: defaultAccount is the last used for that chip, else the first asset account', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const cash = await account('Cash', 'cash', 5000);
+    // No entries yet: the first asset account in display order.
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBe(bank);
+    expect(await s.transactionQuery.defaultAccount('Received')).toBe(bank);
+    expect(await s.transactionQuery.defaultAccount('Moved')).toBe(bank);
+    await spend(cash, 100);
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBe(cash);
+    // Another chip is not affected.
+    expect(await s.transactionQuery.defaultAccount('Received')).toBe(bank);
+    unwrap(
+      await s.transactions.record({ chip: 'Received', amount: paise(1000), date: '2026-08-16', accountId: cash, categoryId: (await named('Salary')).id }),
+    );
+    expect(await s.transactionQuery.defaultAccount('Received')).toBe(cash);
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(1000), date: '2026-08-16', accountId: cash, destinationAccountId: bank }));
+    expect(await s.transactionQuery.defaultAccount('Moved')).toBe(cash);
+  });
+
+  test('defaultAccount falls back when the last-used account is archived, and is null with no asset account', async () => {
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBeNull();
+    const bank = await account('Bank', 'bank', 100000);
+    const old = await account('Old', 'cash', 0);
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(100), date: '2026-08-16', accountId: bank, destinationAccountId: old }));
+    await spend(old, 1);
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBe(old);
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBe(bank);
+  });
+
+  test('quickCategories: the most used category in the last 90 days comes first, then the prototype groups', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const transport = await named('Transport');
+    const eating = await named('Eating Out');
+    const record = async (categoryId: string, date: string) =>
+      unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(100), date, accountId: bank, categoryId }));
+    await record(eating.id, '2026-08-10');
+    await record(transport.id, '2026-08-11');
+    await record(transport.id, '2026-08-12');
+    await record(transport.id, '2026-02-01'); // older than 90 days: not counted
+    const ids = (await s.transactionQuery.quickCategories('out')).map((c) => c.id);
+    expect(ids).toHaveLength(7);
+    expect(ids.slice(0, 2)).toEqual([transport.id, eating.id]);
+    expect(new Set(ids).size).toBe(7);
+    // Received has its own list and never holds a spending category.
+    const inIds = await s.transactionQuery.quickCategories('in');
+    expect(inIds.every((c) => c.kind === 'in')).toBe(true);
+  });
+
+  test('the repository reads: recentCategoryUses(kind, since) and lastAccountForKind(kind)', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const cash = await account('Cash', 'cash', 1000);
+    await spend(bank, 10, { date: '2026-07-01' });
+    await spend(cash, 20, { date: '2026-08-02' });
+    const repo = transactionRepository(db);
+    const uses = await repo.recentCategoryUses('out', '2026-07-15');
+    expect(uses).toEqual([{ categoryId: (await food()).id, date: '2026-08-02' }]);
+    expect(await repo.recentCategoryUses('in', '2026-01-01')).toEqual([]);
+    expect(await repo.lastAccountForKind('out')).toBe(cash);
+    expect(await repo.lastAccountForKind('in')).toBeNull();
+  });
+
+  test('BD-41: the last account is the most recently ENTERED row, not the latest dated, so a backdated entry counts', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const cash = await account('Cash', 'cash', 5000);
+    clock.set('2026-08-16T10:00:00+05:30');
+    await spend(cash, 20, { date: '2026-08-15' });
+    clock.set('2026-08-16T11:00:00+05:30');
+    await spend(bank, 10, { date: '2026-07-01' }); // entered later, dated earlier
+    expect(await transactionRepository(db).lastAccountForKind('out')).toBe(bank);
+    expect(await s.transactionQuery.defaultAccount('Spent')).toBe(bank);
+  });
+
+  test("days list each day's rows in the same order as rows, for rows with one date and time (created_at, then id)", async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const made: { id: string }[] = [];
+    for (let i = 0; i < 6; i++) {
+      clock.set(`2026-08-16T12:00:0${i}+05:30`);
+      made.push({ id: await spend(bank, 1 + i, { date: '2026-08-10', time: '09:00' }) });
+    }
+    const byCreated = [...made].reverse().map((m) => m.id); // newest entry first
+    // The seeded ids must not already sort in that order, or the check proves nothing.
+    expect(made.map((m) => m.id).sort().reverse()).not.toEqual(byCreated);
+    const page = await s.transactionQuery.list({ period: 'this' });
+    expect(page.rows.map((r) => r.id)).toEqual(byCreated);
+    expect(page.days).toHaveLength(1);
+    expect(page.days[0].rows.map((r) => r.id)).toEqual(byCreated);
+  });
+
+  test('kind out matches the domain rule isSpendRow on every stored kind, corrections included', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const parent = await spend(bank, 100);
+    const at = clock.nowTimestamp();
+    const row = (over: Partial<Transaction>): Transaction => ({
+      id: `fix-${Math.random().toString(16).slice(2)}`,
+      kind: 'correction',
+      amount: paise(500),
+      date: '2026-08-16',
+      time: null,
+      fromAccountId: null,
+      toAccountId: null,
+      categoryId: null,
+      payeeId: null,
+      note: null,
+      essential: null,
+      repeating: null,
+      backOfId: null,
+      commitmentId: null,
+      groupId: null,
+      outsideLabel: null,
+      excludeFromTypical: false,
+      createdAt: at,
+      updatedAt: at,
+      ...over,
+    });
+    const repo = transactionRepository(db);
+    await repo.insert(row({ fromAccountId: bank })); // a correction that took money out: a spend row
+    await repo.insert(row({ toAccountId: bank })); // a correction into an asset: not a spend row
+    await repo.insert(row({ kind: 'back', toAccountId: bank, backOfId: parent }));
+    const stored = (await repo.listAll()).filter((t) => t.kind !== 'start');
+    const page = await s.transactionQuery.list({ period: 'this', kind: 'out' });
+    expect(page.rows.map((r) => r.id).sort()).toEqual(stored.filter(isSpendRow).map((r) => r.id).sort());
+    expect(page.rows).toHaveLength(3);
+  });
+
+  test('the page query is parameterised: a hostile account id is bound, not run', async () => {
+    const bank = await account('Bank', 'bank', 1000);
+    await spend(bank, 10);
+    const page = await s.transactionQuery.list({ period: 'all', accountId: "x'; DROP TABLE transactions; --" });
+    expect(page.rows).toEqual([]);
+    expect(await transactionRepository(db).listAll()).not.toHaveLength(0);
+  });
+});
