@@ -63,12 +63,18 @@ export function formatOwed(amountOwed: Money): string {
   return `owed ${signed(amountOwed, 'none', true)}`;
 }
 
-/** An account balance: an overdrawn asset shows `−₹1,200` with the label; an owed account uses `formatOwed`. */
+/**
+ * An account balance: an overdrawn asset shows `−₹1,200` with the label. An owed account stores the amount owed as a
+ * negative balance and reads `owed ₹X` (BD-11); a positive balance is prepaid and reads `₹X in credit` (doc 02, "Owed").
+ */
 export function formatBalance(
   accountClass: AccountClass,
   balance: Money,
 ): { text: string; label: 'overdrawn' | null } {
-  if (accountClass === 'owed') return { text: formatOwed(balance), label: null };
+  if (accountClass === 'owed') {
+    if (isNegative(balance) || isZero(balance)) return { text: formatOwed(balance), label: null };
+    return { text: `${signed(balance, 'none', true)} in credit`, label: null };
+  }
   const overdrawn = isNegative(balance);
   return { text: signed(balance, overdrawn ? MINUS : 'none', true), label: overdrawn ? 'overdrawn' : null };
 }

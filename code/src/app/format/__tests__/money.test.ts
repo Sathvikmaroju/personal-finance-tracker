@@ -81,8 +81,12 @@ describe('Phase 2 T12 forms', () => {
   test('formatBalance', () => {
     expect(formatBalance('asset', paise(4250000))).toEqual({ text: '₹42,500', label: null });
     expect(formatBalance('asset', paise(-120000))).toEqual({ text: '−₹1,200', label: 'overdrawn' });
-    expect(formatBalance('owed', paise(1840000))).toEqual({ text: 'owed ₹18,400', label: null });
+    // An owed account stores the amount owed as a negative balance (doc 02 "Owed"): negative reads "owed",
+    // positive is prepaid and reads "in credit" (doc 02 line 28), zero reads "owed ₹0" (prototype 3928).
     expect(formatBalance('owed', paise(-1840000))).toEqual({ text: 'owed ₹18,400', label: null });
+    expect(formatBalance('owed', paise(240000))).toEqual({ text: '₹2,400 in credit', label: null });
+    expect(formatBalance('owed', paise(240050))).toEqual({ text: '₹2,400.50 in credit', label: null });
+    expect(formatBalance('owed', paise(0))).toEqual({ text: 'owed ₹0', label: null });
   });
   test('masked constants', () => {
     expect(MASKED).toBe('₹•••••');

@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeProvider';
  * The header of every stack screen except Home (brief §5, prototype 86-99): the title at 20/600 with the
  * ellipsis, a 48 dp "Back" button when the stack can go back, the `bg` fill and a bottom `divider` line.
  * A JS header, not the native one, because the native header cannot draw the divider or the 48 dp target.
+ * A screen may set `headerRight` (for example the Hide all switch of S-11); it shows after the title.
  */
 export function StackHeader({ navigation, route, options, back }: NativeStackHeaderProps) {
   const { colors, type, space } = useTheme();
@@ -48,6 +49,7 @@ export function StackHeader({ navigation, route, options, back }: NativeStackHea
       >
         {title}
       </Text>
+      {options.headerRight ? options.headerRight({ canGoBack: back !== undefined }) : null}
     </View>
   );
 }
