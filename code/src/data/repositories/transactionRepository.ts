@@ -115,6 +115,8 @@ export interface TransactionRepository {
   balanceInputs(ids: readonly AccountId[]): Promise<BalanceInput[]>;
   /** The `back` rows that point at `parentId`, ordered by id. */
   listBacksOf(parentId: TransactionId): Promise<Transaction[]>;
+  /** The rows that share `groupId`, ordered by id (D-22 linked records). */
+  listByGroup(groupId: string): Promise<Transaction[]>;
   listAll(): Promise<Transaction[]>;
   /** Accounts that already have a `start` row (the real account on the other side of `starting_balance`). */
   accountIdsWithStart(): Promise<Set<AccountId>>;
@@ -161,6 +163,10 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         `SELECT ${COLUMNS} FROM transactions WHERE kind = 'back' AND back_of_id = ? ORDER BY id`,
         [parentId],
       );
+      return rows.map(mapTransactionRow);
+    },
+    async listByGroup(groupId) {
+      const rows = await ex.all<TransactionRow>(`SELECT ${COLUMNS} FROM transactions WHERE group_id = ? ORDER BY id`, [groupId]);
       return rows.map(mapTransactionRow);
     },
     async listAll() {

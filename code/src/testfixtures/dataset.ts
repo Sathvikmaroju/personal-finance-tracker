@@ -28,6 +28,8 @@ export interface GeneratedTransaction {
   to: string | null;
   category: string | null;
   backOfRef: string | null;
+  /** The payee name as typed, when the row has one (phase-2 Task 15). The manifest does not use it. */
+  payee?: string;
 }
 
 export interface Manifest {

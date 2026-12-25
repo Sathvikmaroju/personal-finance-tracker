@@ -147,6 +147,7 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
           date: t.date,
           accountId: account(t.from),
           categoryId: categoryId(t.category),
+          ...(t.payee === undefined ? {} : { payeeName: t.payee }),
         }),
         'record spent',
       );
@@ -158,6 +159,7 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
           date: t.date,
           accountId: account(t.to),
           categoryId: categoryId(t.category),
+          ...(t.payee === undefined ? {} : { payeeName: t.payee }),
         }),
         'record received',
       );
@@ -169,6 +171,7 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
           date: t.date,
           accountId: account(t.from),
           destinationAccountId: account(t.to),
+          ...(t.payee === undefined ? {} : { payeeName: t.payee }),
         }),
         'record moved',
       );

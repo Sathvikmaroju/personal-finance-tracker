@@ -1,20 +1,29 @@
 /**
  * TransactionService (doc 26 §1, doc 25 §4): the service owns the transaction boundary.
- * `record` hands the Writer a `prepare` that runs inside the queued write: it loads the validation
- * context through `tx`, builds the row, runs the domain validator and returns one plan. The Writer then
- * re-asserts INV-01 and the row invariants before commit (P1-SR finding 1: no read outside the slot).
- * Phase 1 omits `payeeName` (Phase 2) and `interestAmount` (deferred, D-03c).
+ * Every write hands the Writer a `prepare` that runs inside the queued write: it reads every precondition through
+ * `tx` (the stored row, its backs and linked rows, the validation context, the payees), builds the rows, runs the
+ * domain rules and returns one plan. The Writer then re-asserts INV-01 and the row invariants before commit
+ * (P1-SR finding 1: no read outside the slot).
+ *
+ * Payees (phase-2 Task 15, G-33, FX-44): `record`, `edit`, `delete` and `duplicate` keep each payee's `times_used`
+ * equal to the uses it gains and loses, in the same write. Every payee row a write changes is declared in
+ * `otherRows`, so the Writer reads it back by ID. `interestAmount` is deferred (D-03c).
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
+import { payeeRepository, payeeSnapshot } from '../data/repositories/payeeRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
-import type { Writer } from '../data/writer';
-import type { AccountId, CategoryId, Transaction, TransactionId } from '../domain/entities';
-import { notFound, validationError } from '../domain/errors';
-import { ZERO_MONEY, type Money } from '../domain/money';
+import type { PreparedWrite, Writer } from '../data/writer';
+import type { RowChange } from '../domain/changeSet';
+import type { AccountId, CategoryId, PayeeId, Transaction, TransactionId } from '../domain/entities';
+import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
+import { linkedSet } from '../domain/linked';
+import { sumMoney, ZERO_MONEY, type Money } from '../domain/money';
+import { normalizePayeeName, validatePayeeName, type Payee } from '../domain/payees';
 import { err, ok, type Result } from '../domain/result';
-import type { Clock, HhMm, IdGenerator, IsoDate } from '../domain/time';
+import type { Clock, HhMm, IdGenerator, IsoDate, IsoTimestamp } from '../domain/time';
+import { applyEdit, checkAmountAgainstBacks, duplicateToToday, type EditFields } from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
 
 export interface RecordTransactionCommand {
@@ -28,6 +37,8 @@ export interface RecordTransactionCommand {
   destinationAccountId?: AccountId;
   /** Required for Spent and Received. A Moved entry carries none. */
   categoryId?: CategoryId;
+  /** As typed. Matched to a stored payee by its normalised name (FX-44); a blank name records no payee. */
+  payeeName?: string;
   note?: string;
   /** Spent only. A missing value takes the category default (doc 03 §4). */
   essential?: boolean;
@@ -37,10 +48,135 @@ export interface RecordTransactionCommand {
   outsideLabel?: string;
 }
 
+/** An edit patches the stored row (D-22). A field left `undefined` keeps the stored value. */
+export interface EditTransactionCommand extends Omit<EditFields, 'payeeId'> {
+  /** `undefined` keeps the payee; `null` or a blank name removes it; a name picks or creates a payee. */
+  payeeName?: string | null;
+  /** The `updatedAt` the editor read. A different stored value is `stale_write`. */
+  expectedUpdatedAt: IsoTimestamp;
+}
+
+/** Doc 26 §1. `linkedDeleted` counts the deleted rows other than the one asked for. */
+export interface DeleteOutcome {
+  deletedIds: TransactionId[];
+  linkedDeleted: number;
+}
+
 export interface TransactionService {
   record(cmd: RecordTransactionCommand): Promise<Result<TransactionId>>;
+  edit(id: TransactionId, cmd: EditTransactionCommand): Promise<Result<void>>;
+  /** Linked rows (D-22: backs and group members) go only with `cascadeConfirmed`; otherwise `ReferenceInUse` with their count. */
+  delete(id: TransactionId, cascadeConfirmed: boolean, expectedUpdatedAt?: IsoTimestamp): Promise<Result<DeleteOutcome>>;
+  /** FX-09: a copy dated today at the current time, with no links. */
+  duplicate(id: TransactionId): Promise<Result<TransactionId>>;
   get(id: TransactionId): Promise<Result<Transaction>>;
 }
+
+/** A typed payee name: none (blank), or a valid trimmed name. */
+function parsePayeeName(name: string | null | undefined): Result<string | null> {
+  if (name === undefined || name === null || name.trim() === '') return ok(null);
+  const invalid = validatePayeeName(name);
+  return invalid ? err(invalid) : ok(name.trim());
+}
+
+/** A typed name matched against the stored payees by its normalised form (FX-44): `found` is null for a new payee. */
+interface ResolvedPayee {
+  name: string;
+  normalizedName: string;
+  found: Payee | null;
+}
+
+async function resolvePayee(tx: SqlExecutor, name: string): Promise<ResolvedPayee> {
+  const normalizedName = normalizePayeeName(name);
+  return { name, normalizedName, found: await payeeRepository(tx).findByNormalized(normalizedName) };
+}
+
+/** What an edit does to the row's payee: keeps it (the same normalised payee, or none before and after), removes it, or names another. */
+type PayeeIntent = { kind: 'keep' } | { kind: 'remove' } | { kind: 'change'; payee: ResolvedPayee };
+
+/** `typed` is the parsed command value: `undefined` (not edited), null (blank or removed) or a valid name. One read at most. */
+async function editPayeeIntent(tx: SqlExecutor, before: Transaction, typed: string | null | undefined): Promise<PayeeIntent> {
+  if (typed === undefined) return { kind: 'keep' };
+  if (typed === null) return before.payeeId === null ? { kind: 'keep' } : { kind: 'remove' };
+  const payee = await resolvePayee(tx, typed);
+  return payee.found !== null && payee.found.id === before.payeeId ? { kind: 'keep' } : { kind: 'change', payee };
+}
+
+/**
+ * The payee rows one write changes, read through `tx`. Each payee appears once however many uses it gains or loses,
+ * so the plan declares one `otherRows` entry per changed row. A row whose values end unchanged is not written.
+ * A row's payee_id always names a stored payee (ON DELETE SET NULL), so a missing payee is drift: it returns
+ * `NotFound` and the write is refused, rather than leaving a counter out of step.
+ */
+function payeeChanges(tx: SqlExecutor, at: IsoTimestamp, newId: IdGenerator) {
+  const repo = payeeRepository(tx);
+  const rows = new Map<PayeeId, { before: Payee | null; after: Payee }>();
+
+  async function change(id: PayeeId, next: (p: Payee) => Payee): Promise<DomainError | null> {
+    let e = rows.get(id);
+    if (e === undefined) {
+      const stored = await repo.getById(id);
+      if (stored === null) return notFound('payee', id);
+      e = { before: stored, after: stored };
+      rows.set(id, e);
+    }
+    e.after = next(e.after);
+    return null;
+  }
+
+  /** Gains one use: `last_seen = at`, and the usual category follows `categoryId` when the row has one (G-33). */
+  const gain = (id: PayeeId, categoryId: CategoryId | null) =>
+    change(id, (p) => ({ ...p, timesUsed: p.timesUsed + 1, lastSeen: at, usualCategoryId: categoryId ?? p.usualCategoryId }));
+
+  return {
+    gain,
+    /** Gains one use of a resolved name; a new name creates the payee with its first use. */
+    async gainResolved(payee: ResolvedPayee, categoryId: CategoryId | null): Promise<Result<PayeeId>> {
+      const { found } = payee;
+      if (found !== null) {
+        if (!rows.has(found.id)) rows.set(found.id, { before: found, after: found });
+        const failed = await gain(found.id, categoryId);
+        return failed ? err(failed) : ok(found.id);
+      }
+      const created: Payee = {
+        id: newId(),
+        name: payee.name,
+        normalizedName: payee.normalizedName,
+        usualCategoryId: categoryId,
+        timesUsed: 1,
+        firstSeen: at,
+        lastSeen: at,
+      };
+      rows.set(created.id, { before: null, after: created });
+      return ok(created.id);
+    },
+    /** Loses one use, never below 0. `last_seen` and the usual category stay. */
+    lose: (id: PayeeId) => change(id, (p) => ({ ...p, timesUsed: Math.max(0, p.timesUsed - 1) })),
+    /** The usual category only (an edit that keeps its payee and changes its category). */
+    follow: (id: PayeeId, categoryId: CategoryId) => change(id, (p) => ({ ...p, usualCategoryId: categoryId })),
+    /** The declared row changes and the statements that write them. */
+    plan(): { otherRows: RowChange[]; write: (ex: SqlExecutor) => Promise<void> } {
+      const changed = [...rows.values()].filter(
+        (r) => r.before === null || JSON.stringify(payeeSnapshot(r.before)) !== JSON.stringify(payeeSnapshot(r.after)),
+      );
+      return {
+        otherRows: changed.map((r) => ({
+          table: 'payees',
+          id: r.after.id,
+          before: r.before === null ? null : payeeSnapshot(r.before),
+          after: payeeSnapshot(r.after),
+        })),
+        write: async (ex) => {
+          const target = payeeRepository(ex);
+          for (const r of changed) await (r.before === null ? target.insert(r.after) : target.update(r.after));
+        },
+      };
+    },
+  };
+}
+
+const sidesOf = (...rows: Transaction[]): AccountId[] =>
+  [...new Set(rows.flatMap((t) => [t.fromAccountId, t.toAccountId]).filter((id): id is AccountId => id !== null))];
 
 export function createTransactionService(deps: {
   db: SqlDatabase;
@@ -69,6 +205,15 @@ export function createTransactionService(deps: {
     };
   }
 
+  /**
+   * Every write goes through here and returns the value of its `run`. The Writer's outcome (`changeSet`,
+   * `canonicalVersion`) is in hand at this one point, where Task 18 registers the undo after commit.
+   */
+  async function commit<T>(prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<T>> {
+    const written = await writer.run(prepare);
+    return written.ok ? ok(written.value.value) : written;
+  }
+
   return {
     async record(cmd) {
       const kind = cmd.chip === 'Spent' ? 'out' : cmd.chip === 'Received' ? 'in' : 'move';
@@ -78,13 +223,15 @@ export function createTransactionService(deps: {
       if (kind === 'move' && cmd.destinationAccountId === undefined) {
         return err(validationError('destinationAccountId', 'account_required'));
       }
+      const payeeName = parsePayeeName(cmd.payeeName);
+      if (!payeeName.ok) return payeeName;
 
-      const written = await writer.run(async (tx) => {
+      return commit(async (tx) => {
         const ctx = await loadContext(tx);
         const at = clock.nowTimestamp();
         const category = kind === 'out' && cmd.categoryId !== undefined ? ctx.categories.get(cmd.categoryId) : undefined;
 
-        const row: Transaction = {
+        const draft: Transaction = {
           id: newId(),
           kind,
           amount: cmd.amount,
@@ -106,21 +253,180 @@ export function createTransactionService(deps: {
           updatedAt: at,
         };
 
-        const valid = validateTransaction(row, ctx);
+        const valid = validateTransaction(draft, ctx);
         if (!valid.ok) return valid;
 
+        const payees = payeeChanges(tx, at, newId);
+        let payeeId: PayeeId | null = null;
+        if (payeeName.value !== null) {
+          const gained = await payees.gainResolved(await resolvePayee(tx, payeeName.value), draft.categoryId);
+          if (!gained.ok) return gained;
+          payeeId = gained.value;
+        }
+        const row: Transaction = { ...draft, payeeId };
+        const payeePlan = payees.plan();
+
         return ok({
-          plan: {
-            touchedAccountIds: [row.fromAccountId, row.toAccountId].filter((id): id is AccountId => id !== null),
-            insertedTransactions: [row],
-          },
+          plan: { touchedAccountIds: sidesOf(row), insertedTransactions: [row], otherRows: payeePlan.otherRows },
           run: async (ex: SqlExecutor) => {
+            // The payee first: the row's payee_id references it.
+            await payeePlan.write(ex);
             await transactionRepository(ex).insert(row);
             return row.id;
           },
         });
       });
-      return written.ok ? ok(written.value.value) : written;
+    },
+
+    async edit(id, cmd) {
+      const payeeName = parsePayeeName(cmd.payeeName);
+      if (!payeeName.ok) return payeeName;
+
+      return commit(async (tx) => {
+        const txRepo = transactionRepository(tx);
+        const before = await txRepo.getById(id);
+        if (before === null) return err(notFound('transaction', id));
+        if (before.updatedAt !== cmd.expectedUpdatedAt) return err(constraintViolation('stale_write'));
+        // Doc 04 §6, EX-08: a starting balance changes only through its account (AccountService.update).
+        if (before.kind === 'start') return err(constraintViolation('start_row'));
+
+        const ctx = await loadContext(tx);
+        const backs = await txRepo.listBacksOf(id);
+        const at = clock.nowTimestamp();
+        const intent = await editPayeeIntent(tx, before, cmd.payeeName === undefined ? undefined : payeeName.value);
+
+        const { payeeName: _name, expectedUpdatedAt: _expected, ...fields } = cmd;
+        const nextCategoryId = cmd.categoryId === undefined ? before.categoryId : cmd.categoryId;
+        const edited = applyEdit(
+          before,
+          { ...fields, ...(intent.kind === 'remove' ? { payeeId: null } : {}) },
+          { category: nextCategoryId === null ? undefined : ctx.categories.get(nextCategoryId), backs, at },
+        );
+        if (!edited.ok) return edited;
+        const below = checkAmountAgainstBacks(edited.value.amount, backs);
+        if (below) return err(below);
+
+        // A `back` is checked against its parent and the parent's other backs (INV-06).
+        let backParent: Transaction | null = null;
+        let refundedSoFar = ZERO_MONEY;
+        if (edited.value.kind === 'back' && edited.value.backOfId !== null) {
+          backParent = await txRepo.getById(edited.value.backOfId);
+          const siblings = (await txRepo.listBacksOf(edited.value.backOfId)).filter((b) => b.id !== id);
+          refundedSoFar = sumMoney(siblings.map((b) => b.amount));
+        }
+        const valid = validateTransaction(edited.value, { ...ctx, backParent, refundedSoFar, original: before });
+        if (!valid.ok) return valid;
+
+        const payees = payeeChanges(tx, at, newId);
+        let after = edited.value;
+        if (intent.kind === 'keep') {
+          if (before.payeeId !== null && after.categoryId !== null && after.categoryId !== before.categoryId) {
+            const failed = await payees.follow(before.payeeId, after.categoryId);
+            if (failed) return err(failed);
+          }
+        } else {
+          if (before.payeeId !== null) {
+            const failed = await payees.lose(before.payeeId);
+            if (failed) return err(failed);
+          }
+          if (intent.kind === 'change') {
+            const gained = await payees.gainResolved(intent.payee, after.categoryId);
+            if (!gained.ok) return gained;
+            after = { ...after, payeeId: gained.value };
+          }
+        }
+        const payeePlan = payees.plan();
+
+        return ok({
+          plan: {
+            touchedAccountIds: sidesOf(before, after),
+            insertedTransactions: [],
+            updatedTransactions: [{ before, after }],
+            otherRows: payeePlan.otherRows,
+          },
+          run: async (ex: SqlExecutor) => {
+            await payeePlan.write(ex);
+            await transactionRepository(ex).update(after);
+          },
+        });
+      });
+    },
+
+    async delete(id, cascadeConfirmed, expectedUpdatedAt) {
+      return commit(async (tx) => {
+        const txRepo = transactionRepository(tx);
+        const root = await txRepo.getById(id);
+        if (root === null) return err(notFound('transaction', id));
+        if (expectedUpdatedAt !== undefined && root.updatedAt !== expectedUpdatedAt) return err(constraintViolation('stale_write'));
+
+        // The rows linkedSet may reach (D-22): from each row, its backs and its group members, read through tx.
+        const reached = new Map<TransactionId, Transaction>([[root.id, root]]);
+        const queue: Transaction[] = [root];
+        for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
+          const near = [
+            ...(await txRepo.listBacksOf(current.id)),
+            ...(current.groupId === null ? [] : await txRepo.listByGroup(current.groupId)),
+          ];
+          for (const row of near) {
+            if (reached.has(row.id)) continue;
+            reached.set(row.id, row);
+            queue.push(row);
+          }
+        }
+        const linkedIds = linkedSet(root.id, [...reached.values()]);
+        const rows = [...reached.values()].filter((t) => linkedIds.has(t.id));
+
+        if (rows.some((t) => t.kind === 'start')) return err(constraintViolation('start_row'));
+        const linkedDeleted = rows.length - 1;
+        if (linkedDeleted > 0 && !cascadeConfirmed) return err(referenceInUse('transaction', linkedDeleted));
+
+        const payees = payeeChanges(tx, clock.nowTimestamp(), newId);
+        for (const t of rows) {
+          const failed = t.payeeId === null ? null : await payees.lose(t.payeeId);
+          if (failed) return err(failed);
+        }
+        const payeePlan = payees.plan();
+        // Backs before their parent: the RESTRICT foreign key on back_of_id refuses the parent first.
+        const ordered = [...rows.filter((t) => t.backOfId !== null), ...rows.filter((t) => t.backOfId === null)];
+
+        return ok({
+          plan: { touchedAccountIds: sidesOf(...rows), insertedTransactions: [], deletedTransactions: ordered, otherRows: payeePlan.otherRows },
+          run: async (ex: SqlExecutor): Promise<DeleteOutcome> => {
+            await payeePlan.write(ex);
+            for (const t of ordered) await transactionRepository(ex).deleteById(t.id);
+            return { deletedIds: [root.id, ...rows.filter((t) => t.id !== root.id).map((t) => t.id)], linkedDeleted };
+          },
+        });
+      });
+    },
+
+    async duplicate(id) {
+      return commit(async (tx) => {
+        const original = await transactionRepository(tx).getById(id);
+        if (original === null) return err(notFound('transaction', id));
+        const at = clock.nowTimestamp();
+        const copied = duplicateToToday(original, { id: newId(), today: clock.today(), nowTime: clock.nowTime(), at });
+        if (!copied.ok) return copied;
+
+        // A copy is a new entry: an archived account on it is refused (T-79).
+        const valid = validateTransaction(copied.value, await loadContext(tx));
+        if (!valid.ok) return valid;
+
+        const row = copied.value;
+        const payees = payeeChanges(tx, at, newId);
+        const failed = row.payeeId === null ? null : await payees.gain(row.payeeId, row.categoryId);
+        if (failed) return err(failed);
+        const payeePlan = payees.plan();
+
+        return ok({
+          plan: { touchedAccountIds: sidesOf(row), insertedTransactions: [row], otherRows: payeePlan.otherRows },
+          run: async (ex: SqlExecutor) => {
+            await payeePlan.write(ex);
+            await transactionRepository(ex).insert(row);
+            return row.id;
+          },
+        });
+      });
     },
 
     async get(id) {
