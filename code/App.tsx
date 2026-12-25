@@ -12,7 +12,7 @@ import { storageError } from './src/domain/errors';
 type Startup =
   | { state: 'opening' }
   | { state: 'failed'; message: string }
-  | { state: 'ready'; services: DeviceServices; palette: Palette; dark: boolean };
+  | { state: 'ready'; services: DeviceServices; palette: Palette; dark: boolean; onboarding: boolean };
 
 export default function App() {
   const [startup, setStartup] = useState<Startup>({ state: 'opening' });
@@ -36,7 +36,7 @@ export default function App() {
         // The theme comes from the stored preferences. "Follow system" has no control yet (G-60), so it shows light.
         const prefs = await result.value.preferences.get();
         if (!active) return; // the cleanup below releases the handle
-        setStartup({ state: 'ready', services: result.value, palette: prefs.palette, dark: prefs.theme === 'dark' });
+        setStartup({ state: 'ready', services: result.value, palette: prefs.palette, dark: prefs.theme === 'dark', onboarding: !prefs.onboardingDone });
       } catch {
         // The cause is not shown: an error message could echo user data (doc 20 §3).
         void opened?.close();
@@ -56,7 +56,7 @@ export default function App() {
       <SafeAreaProvider>
         <ThemeProvider palette={startup.palette} theme={startup.dark ? 'dark' : 'light'}>
           <ServicesProvider services={startup.services}>
-            <RootNavigator />
+            <RootNavigator startWithOnboarding={startup.onboarding} />
           </ServicesProvider>
           <StatusBar style={startup.dark ? 'light' : 'dark'} />
         </ThemeProvider>

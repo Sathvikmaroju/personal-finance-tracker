@@ -58,6 +58,11 @@ jest.mock('../../screens/settings/SettingsScreen', () => {
   return { SettingsScreen: () => <MockText>Settings screen</MockText> };
 });
 
+jest.mock('../../screens/onboarding/OnboardingScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { OnboardingScreen: () => <MockText>Onboarding screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -211,6 +216,25 @@ describe('RootNavigator', () => {
     await renderApp();
     await fireEvent.press(tab('Settings'));
     expect(await screen.findByText('Settings screen')).toBeOnTheScreen();
+  });
+
+  it('first launch: opens Onboarding in the Settings stack, with Settings underneath (Task 42, prototype tab settings)', async () => {
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={services}>
+          <RootNavigator navigationRef={ref} startWithOnboarding />
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByText('Onboarding screen')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen());
+  });
+
+  it('after onboarding is done: starts on Home, no Onboarding', async () => {
+    await renderApp();
+    expect(await screen.findByText('Home screen')).toBeOnTheScreen();
+    expect(screen.queryByText('Onboarding screen')).toBeNull();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {

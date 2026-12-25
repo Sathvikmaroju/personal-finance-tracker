@@ -1,5 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
+  createNavigationContainerRef,
   DefaultTheme,
   NavigationContainer,
   type NavigationContainerRefWithCurrent,
@@ -17,6 +18,7 @@ import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { HomeScreen } from '../screens/home/HomeScreen';
+import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
@@ -104,7 +106,7 @@ function SettingsStackScreens() {
         component={CategoryEditorScreen}
         options={({ route }) => ({ title: route.params?.categoryId ? 'Category' : 'New category' })}
       />
-      <SettingsStack.Screen name="Onboarding" component={PendingScreen} options={{ title: 'Getting started' }} />
+      <SettingsStack.Screen name="Onboarding" component={OnboardingScreen} options={{ title: 'Getting started' }} />
     </SettingsStack.Navigator>
   );
 }
@@ -118,6 +120,8 @@ function AddFab() {
 type Props = {
   /** Lets a caller (a test, and later the add-sheet host) drive navigation from outside the tree. */
   navigationRef?: NavigationContainerRefWithCurrent<RootTabParamList>;
+  /** First launch (S-31, Task 42): open Onboarding in the Settings stack once the container is ready. */
+  startWithOnboarding?: boolean;
 };
 
 /**
@@ -125,8 +129,14 @@ type Props = {
  * keeps its own back stack while the user switches tabs (doc 25 §8, doc 09 §7). There is no `linking`
  * prop: deep linking is off (BD-29).
  */
-export function RootNavigator({ navigationRef }: Props) {
+export function RootNavigator({ navigationRef, startWithOnboarding = false }: Props) {
   const { colors, mode } = useTheme();
+  const ownRef = useMemo(() => createNavigationContainerRef<RootTabParamList>(), []);
+  const ref = navigationRef ?? ownRef;
+  // The prototype keeps onboarding inside the Settings tab with the tabs shown; Settings stays underneath (initial: false).
+  const onReady = () => {
+    if (startWithOnboarding) ref.navigate('SettingsTab', { screen: 'Onboarding', initial: false });
+  };
 
   const navigationTheme = useMemo<NavigationTheme>(
     () => ({
@@ -148,7 +158,7 @@ export function RootNavigator({ navigationRef }: Props) {
     <ToastHost>
       <AddSheetHost>
         <View style={styles.fill}>
-          <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+          <NavigationContainer ref={ref} theme={navigationTheme} onReady={onReady}>
             <Tabs.Navigator
               initialRouteName="HomeTab"
               tabBar={(props) => <AppTabBar {...props} />}
