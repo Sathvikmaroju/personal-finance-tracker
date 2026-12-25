@@ -167,4 +167,16 @@ describe('HomeScreen (S-01, BD-38)', () => {
     await act(async () => n.focus());
     expect(await screen.findByText('₹600')).toBeOnTheScreen();
   });
+
+  it('decides the first-use state with the cheap hasAny read, never a full summary (Task 44a, doc 21 Home budget)', async () => {
+    const s = await emptyServices();
+    const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    await spend(s, id, 400);
+    const summary = jest.spyOn(s.transactionQuery, 'summary');
+    const hasAny = jest.spyOn(s.transactionQuery, 'hasAny');
+    await renderHome(s);
+    expect(await screen.findByText('₹600')).toBeOnTheScreen();
+    expect(hasAny).toHaveBeenCalled();
+    expect(summary).not.toHaveBeenCalled();
+  });
 });

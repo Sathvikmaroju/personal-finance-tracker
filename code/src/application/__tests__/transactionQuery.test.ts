@@ -392,6 +392,41 @@ describe('TransactionQueryService on a small database', () => {
     expect(detail.rows).toHaveLength(3);
   });
 
+  test('Home first-use decision (summary count over all time): empty, start rows only, one real row, archived-only rows', async () => {
+    const firstUse = async () => (await s.transactionQuery.summary({ period: 'all' })).count === 0;
+    expect(await firstUse()).toBe(true);
+    const old = await account('Old', 'bank', 0);
+    const start = await account('Seed', 'bank', 5000);
+    expect(start).toBeTruthy();
+    expect(await firstUse()).toBe(true); // an opening balance is a `start` row, not an entry
+    unwrap(await s.transactions.record({ chip: 'Received', amount: paise(100), date: '2026-08-16', accountId: old, categoryId: (await named('Salary')).id }));
+    expect(await firstUse()).toBe(false);
+    await spend(old, 1); // back to a zero balance, so the account can be archived
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    expect(await firstUse()).toBe(true); // rows that touch only archived accounts are hidden
+    const bank = await account('Bank', 'bank', 1000);
+    await spend(bank, 1);
+    expect(await firstUse()).toBe(false);
+  });
+
+  test('hasAny matches the Home first-use decision: empty, start rows only, one real row, archived-only rows, a row that names a live account', async () => {
+    const expected = async () => (await s.transactionQuery.summary({ period: 'all' })).count > 0;
+    expect(await s.transactionQuery.hasAny()).toBe(false);
+    const old = await account('Old', 'bank', 0);
+    const bank = await account('Bank', 'bank', 1000);
+    expect(await s.transactionQuery.hasAny()).toBe(false); // opening balances are `start` rows
+    unwrap(await s.transactions.record({ chip: 'Received', amount: paise(100), date: '2026-08-16', accountId: old, categoryId: (await named('Salary')).id }));
+    expect(await s.transactionQuery.hasAny()).toBe(true);
+    expect(await s.transactionQuery.hasAny()).toBe(await expected());
+    await spend(old, 1);
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    expect(await s.transactionQuery.hasAny()).toBe(false); // both rows touch only the archived account
+    expect(await s.transactionQuery.hasAny()).toBe(await expected());
+    await spend(bank, 1);
+    expect(await s.transactionQuery.hasAny()).toBe(true);
+    expect(await s.transactionQuery.hasAny()).toBe(await expected());
+  });
+
   test('dataVersion is stable while nothing is written and rises with every committed write (Task 30: reload only on change)', async () => {
     const bank = await account('Bank', 'bank', 100000);
     const before = await s.transactionQuery.dataVersion();

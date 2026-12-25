@@ -213,6 +213,15 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     expect(summary.count).toBeGreaterThan(0);
   });
 
+  test('Home first-use read is one statement and one row (hasAny, doc 21 Home budget)', async () => {
+    counted.reset();
+    expect(await services.transactionQuery.hasAny()).toBe(true);
+    const cost = costOf(counted);
+    extra.push(`${size} rows: Home hasAny() reads ${JSON.stringify(cost)}`);
+    expect(cost.reads).toBe(1);
+    expect(cost.rows).toBeLessThanOrEqual(1);
+  });
+
   test('wall-clock of transactions.record() is recorded; BD-33 is reported if the p95 is over budget', async () => {
     const plain = unwrap(
       await createServices({ db: data.db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator(`d14-time-${size}`) }),

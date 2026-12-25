@@ -102,6 +102,8 @@ export interface TransactionQueryService {
   list(filter: TransactionFilter, cursor?: TransactionCursor): Promise<TransactionPage>;
   /** The totals of the whole filtered set (search applied). It scans the set: ask once per filter and keep the answer. */
   summary(filter: TransactionFilter): Promise<ListSummary>;
+  /** Whether any entry exists (`start` rows and rows that touch only archived accounts do not count). One read, one row: Home's first-use test. */
+  hasAny(): Promise<boolean>;
   /**
    * The count of committed writes so far (`canonical_version`, bumped by every write). A screen that holds a loaded list
    * compares it on return and reloads only when it has changed. One small read.
@@ -201,6 +203,8 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
       const { sql, accounts, matches } = await resolve(filter);
       return summarize((await scan(sql, matches)).map((e) => e.transaction), accounts);
     },
+
+    hasAny: () => repo.hasUserTransactions(),
 
     dataVersion: () => metaRepository(db).canonicalVersion(),
 

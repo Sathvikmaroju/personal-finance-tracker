@@ -236,6 +236,11 @@ export interface TransactionRepository {
    * account of a Spent or a Moved, the account a Received went into. Null when there is no such entry.
    */
   lastAccountForKind(kind: 'out' | 'in' | 'move'): Promise<AccountId | null>;
+  /**
+   * Whether any entry exists: a row that is not `start` and names at least one live (not archived) account, the same
+   * rows `queryPage` returns with the archived accounts hidden. One statement that stops at the first such row.
+   */
+  hasUserTransactions(): Promise<boolean>;
   /** Accounts that already have a `start` row (the real account on the other side of `starting_balance`). */
   accountIdsWithStart(): Promise<Set<AccountId>>;
 }
@@ -310,6 +315,14 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         [kind],
       );
       return row?.account_id ?? null;
+    },
+    async hasUserTransactions() {
+      const row = await ex.get<{ found: number }>(
+        `SELECT EXISTS(SELECT 1 FROM transactions t WHERE t.kind <> 'start' AND NOT (` +
+          `(t.from_account_id IS NULL OR t.from_account_id IN (SELECT id FROM accounts WHERE is_archived = 1)) AND ` +
+          `(t.to_account_id IS NULL OR t.to_account_id IN (SELECT id FROM accounts WHERE is_archived = 1)))) AS found`,
+      );
+      return row?.found === 1;
     },
     async accountIdsWithStart() {
       const rows = await ex.all<{ account_id: string }>(
