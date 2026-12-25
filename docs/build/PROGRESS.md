@@ -57,7 +57,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [~] T23 Category merge with Undo (T-99, Q-14, BD-10)
 - [~] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
 - [~] T25 UI kit: bottom sheet, toast with Undo, FAB
-- [~] T26 Add sheet (S-02) with pre-warm and three-tap entry
+- [x] T26 Add sheet (S-02) with pre-warm and three-tap entry (5f803bd)
 - [x] T27 Accounts list under Home (S-11) with Hide all (9fb5566)
 - [x] T28 Categories list, new category, editor, rename (S-20, S-21, S-47) (3683356)
 - [ ] T29 Category picker and inline create (S-04, G-32)
@@ -121,10 +121,13 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
 - Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
+- Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
+- P2-T38/T35: the add sheet "More" label says "date, time" (brief) before those fields exist.
 - P2-T44 exit check: no screen throws a service failure (there is no error boundary after startup); every screen renders an inline error state with Retry (found in the P2-T27 review). Consider one app-level error boundary as a last resort.
 - Phase 5 (limits): T-109 — a merge may move a limit onto a repeating category; enforce "no limit on a repeating category" when limits are built (P2-T23).
 - P2-T44: move settingsParts Section/ScreenBody/Intro to components/ (shared with AccountsScreen section heading).
