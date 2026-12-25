@@ -141,7 +141,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
 - P2-T44: delete the Phase 1 harness (src/app/harness) now that Home is the real screen; drop its jest.mock lines in the add/filters suites.
-- P2-T44 (REQUIRED, measured in T41): Home calls transactionQuery.summary({ period: 'all' }) only for the first-use count — at 10k rows 23 reads, 10,008 rows, 192 ms on the desktop proxy, on every focus. Replace with a cheap count/existence read (one indexed query) and gate it in perf.
+- (done P2-T44a 4ca4241) Home first-use count is one EXISTS read.
 - When loans return (EX-07): restore the outside-label sheet's last sentence "Lending to someone? Track it under Accounts → Money lent instead…" (prototype 2763), dropped in P2-T32 because no lending copy ships in P0.
 - (done in P2-T33) filter variant of the category picker.
 - P2-T41: measure add-sheet open against the 100 ms budget; React Native Modal unmounts its content between opens, so the keypad is not kept in memory (doc 21 §3). If over budget, keep the sheet mounted outside Modal.
