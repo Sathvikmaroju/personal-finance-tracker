@@ -41,7 +41,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row (c888f68)
 - [x] T08 Edit rules and linked records (pure domain) (68848a5)
 - [x] T09 Icon set, prototype category icons, account icon validation (66d2cee)
-- [~] T10 Design brief (decide phase)
+- [x] T10 Design brief (decide phase) (9d4b8ed)
 - [x] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService (7955fca)
 - [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
 - [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
