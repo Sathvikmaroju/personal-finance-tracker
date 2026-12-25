@@ -134,10 +134,12 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T43): editing a private/hidden amount — built the brief line 108 reading (D-05c/D-05e): the edit sheet, edit toast and linked-amount sheet keep the amount masked until you type a new one. The prototype (editTx 4446) shows it in full. Keep masked?
 - Q (P2-T43): Edit is hidden on start rows (service refuses start_row; start balances change in the account editor, EX-08) while the prototype (4437) shows Edit on every row. Keep hidden?
 - Q (P2-T43): money-back and correction rows — the prototype (2127-2128) lets their account change; C-33 says they keep their accounts. Built per C-33 (spec). Confirm.
+- Q (P2-T44 review): the date sheet calendar has 7 columns (prototype, brief ND-6 "7 columns, 48 dp cells"); cells are 46.9 dp at 360 dp and 39 dp at 320 dp, below the 48 dp target (doc 19 §1). Options: keep 7 columns (prototype) and accept smaller cells on narrow phones, or shrink gaps / allow horizontal scroll. Kept as built.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
 
+- PHASE CLOSE device check (from P2-T44 review, "needs the phone"): category tile labels at 360 dp ("Subscriptions", "Entertainment" mid-word breaks, FX-38); add sheet at 200 % text on 360×640 (footer crowding the body); keyboard over sheet inputs (no KeyboardAvoidingView); Home hero digits at 200 %; row amounts at 200 %; native-stack transitions with Remove animations on; toast appears instantly (brief wants a 200 ms fade).
 - PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
 - (done P2-T44b a1953c2) Phase 1 harness deleted.
