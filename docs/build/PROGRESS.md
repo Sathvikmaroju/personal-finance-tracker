@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group P: P2-T43 (edit transaction; high risk — opus review)
-- **Status:** [~] groups A-O done; 42/44 committed; owner asleep — unattended rule active
+- **Task:** Group Q: P2-T44 (44a Home count, 44c a11y test running; then 44b cleanup, 44d review)
+- **Status:** [~] groups A-P done; 43/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
@@ -75,7 +75,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
 - [ ] T42 Onboarding (S-31, BD-37) and Getting started
 - [x] T43 Edit transaction (S-09, C-33) (10401ae)
-- [ ] T44 Polish and accessibility review
+- [~] T44 Polish and accessibility review
 
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
 
