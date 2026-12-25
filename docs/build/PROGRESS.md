@@ -123,6 +123,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
 - Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
 - Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
+- Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
