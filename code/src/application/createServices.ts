@@ -11,6 +11,7 @@ import { createCategoryService, type CategoryService } from './categoryService';
 import { createPayeeService, type PayeeService } from './payeeService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
 import { createTransactionService, type TransactionService } from './transactionService';
+import { createUndoService, type UndoService } from './undoService';
 
 export interface AppServices {
   /** The clock the services use, so a caller dates its commands by the same "today" (the harness does). */
@@ -20,6 +21,8 @@ export interface AppServices {
   categories: CategoryService;
   preferences: PreferencesService;
   payees: PayeeService;
+  /** The one undo slot of this app session (D-02). */
+  undo: UndoService;
 }
 
 /**
@@ -45,12 +48,14 @@ export async function createServices(deps: {
     return err(storageError('startup_check_failed', e instanceof Error ? e.name : 'unknown'));
   }
   const writer = deps.writer ?? createWriter(db, { clock });
+  const undo = createUndoService({ writer });
   return ok({
     clock,
-    transactions: createTransactionService({ db, clock, newId, writer }),
+    transactions: createTransactionService({ db, clock, newId, writer, undo }),
     accounts: createAccountService({ db, clock, newId, writer }),
     categories: createCategoryService(db),
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
+    undo,
   });
 }

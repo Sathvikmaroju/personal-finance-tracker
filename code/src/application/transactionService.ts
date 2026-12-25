@@ -8,6 +8,8 @@
  * Payees (phase-2 Task 15, G-33, FX-44): `record`, `edit`, `delete` and `duplicate` keep each payee's `times_used`
  * equal to the uses it gains and loses, in the same write. Every payee row a write changes is declared in
  * `otherRows`, so the Writer reads it back by ID. `interestAmount` is deferred (D-03c).
+ *
+ * Undo (phase-2 Task 18, D-02): each of the four writes registers its undo after commit, from the Writer's outcome.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
@@ -25,6 +27,7 @@ import { err, ok, type Result } from '../domain/result';
 import type { Clock, HhMm, IdGenerator, IsoDate, IsoTimestamp } from '../domain/time';
 import { applyEdit, checkAmountAgainstBacks, duplicateToToday, type EditFields } from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
+import type { UndoLabel, UndoService } from './undoService';
 
 export interface RecordTransactionCommand {
   chip: 'Spent' | 'Received' | 'Moved';
@@ -175,7 +178,8 @@ function payeeChanges(tx: SqlExecutor, at: IsoTimestamp, newId: IdGenerator) {
   };
 }
 
-const sidesOf = (...rows: Transaction[]): AccountId[] =>
+/** The accounts the rows name, each once: a write plan's `touchedAccountIds` (also the undo's, Task 18). */
+export const sidesOf = (...rows: Transaction[]): AccountId[] =>
   [...new Set(rows.flatMap((t) => [t.fromAccountId, t.toAccountId]).filter((id): id is AccountId => id !== null))];
 
 export function createTransactionService(deps: {
@@ -183,8 +187,9 @@ export function createTransactionService(deps: {
   clock: Clock;
   newId: IdGenerator;
   writer: Writer;
+  undo: UndoService;
 }): TransactionService {
-  const { db, clock, newId, writer } = deps;
+  const { db, clock, newId, writer, undo } = deps;
 
   /** Reads through `ex`, the write slot's transaction, so nothing can change between this read and the write. */
   async function loadContext(ex: SqlExecutor): Promise<TransactionValidationContext> {
@@ -206,12 +211,14 @@ export function createTransactionService(deps: {
   }
 
   /**
-   * Every write goes through here and returns the value of its `run`. The Writer's outcome (`changeSet`,
-   * `canonicalVersion`) is in hand at this one point, where Task 18 registers the undo after commit.
+   * Every write goes through here and returns the value of its `run`. Only a committed write registers its undo,
+   * from the Writer's outcome (`changeSet`, `canonicalVersion`); a refused or failed write leaves the slot as it was.
    */
-  async function commit<T>(prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<T>> {
+  async function commit<T>(label: UndoLabel, prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<T>> {
     const written = await writer.run(prepare);
-    return written.ok ? ok(written.value.value) : written;
+    if (!written.ok) return written;
+    undo.register(label, written.value.changeSet, written.value.canonicalVersion);
+    return ok(written.value.value);
   }
 
   return {
@@ -226,7 +233,7 @@ export function createTransactionService(deps: {
       const payeeName = parsePayeeName(cmd.payeeName);
       if (!payeeName.ok) return payeeName;
 
-      return commit(async (tx) => {
+      return commit('record', async (tx) => {
         const ctx = await loadContext(tx);
         const at = clock.nowTimestamp();
         const category = kind === 'out' && cmd.categoryId !== undefined ? ctx.categories.get(cmd.categoryId) : undefined;
@@ -282,7 +289,7 @@ export function createTransactionService(deps: {
       const payeeName = parsePayeeName(cmd.payeeName);
       if (!payeeName.ok) return payeeName;
 
-      return commit(async (tx) => {
+      return commit('edit', async (tx) => {
         const txRepo = transactionRepository(tx);
         const before = await txRepo.getById(id);
         if (before === null) return err(notFound('transaction', id));
@@ -353,7 +360,7 @@ export function createTransactionService(deps: {
     },
 
     async delete(id, cascadeConfirmed, expectedUpdatedAt) {
-      return commit(async (tx) => {
+      return commit('delete', async (tx) => {
         const txRepo = transactionRepository(tx);
         const root = await txRepo.getById(id);
         if (root === null) return err(notFound('transaction', id));
@@ -401,7 +408,7 @@ export function createTransactionService(deps: {
     },
 
     async duplicate(id) {
-      return commit(async (tx) => {
+      return commit('duplicate', async (tx) => {
         const original = await transactionRepository(tx).getById(id);
         if (original === null) return err(notFound('transaction', id));
         const at = clock.nowTimestamp();
