@@ -40,6 +40,11 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
   const inner = createWriter(db, { clock });
   const outcomes: Result<WriteOutcome<unknown>>[] = [];
   const writer: Writer = {
+    async run(prepare) {
+      const result = await inner.run(prepare);
+      outcomes.push(result);
+      return result;
+    },
     async write(plan, fn) {
       const result = await inner.write(plan, fn);
       outcomes.push(result);

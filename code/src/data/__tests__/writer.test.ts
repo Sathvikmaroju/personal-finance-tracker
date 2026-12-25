@@ -1,7 +1,9 @@
 /** @jest-environment node */
 /// <reference types="node" />
 import type { Account, Transaction } from '../../domain/entities';
+import { constraintViolation, notFound } from '../../domain/errors';
 import { paise, type Money } from '../../domain/money';
+import { err, ok } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
 import { initializeDatabase } from '../bootstrap';
 import { accountRepository } from '../repositories/accountRepository';
@@ -274,5 +276,58 @@ describe('Writer.write', () => {
     const [a, b] = await Promise.all([writer.write(planFor(t1), slow(t1)), other.write(planFor(t2), slow(t2))]);
     expect(a.ok && b.ok).toBe(true);
     expect(await metaRepository(db).canonicalVersion()).toBe(2);
+  });
+});
+
+describe('Writer.run(prepare) (P1-SR finding 1)', () => {
+  test('a prepare err rolls back with no diagnostics row and no version bump', async () => {
+    const r = await writer.run(async () => err(constraintViolation('stale_write')));
+    expect(r).toEqual(err(constraintViolation('stale_write')));
+    expect(await db.all('SELECT * FROM diagnostics_log')).toEqual([]);
+    expect(await metaRepository(db).canonicalVersion()).toBe(0);
+  });
+
+  test('a prepare err undoes any write that prepare made through tx', async () => {
+    const t = spend(1, 100);
+    const r = await writer.run(async (ex) => {
+      await transactionRepository(ex).insert(t);
+      return err(constraintViolation('stale_write'));
+    });
+    expect(r).toEqual(err(constraintViolation('stale_write')));
+    expect(await transactionRepository(db).getById(t.id)).toBeNull();
+    expect(await metaRepository(db).canonicalVersion()).toBe(0);
+  });
+
+  test('prepare reads through tx and sees the slot queued before it', async () => {
+    const first = spend(1, 100);
+    const a = writer.write(planFor(first), insert(first)); // not awaited
+    const b = writer.run(async (ex) => {
+      const seen = await transactionRepository(ex).getById(first.id);
+      return seen === null
+        ? err(notFound('transaction', first.id))
+        : ok({ plan: { touchedAccountIds: [], insertedTransactions: [] }, run: async () => 'saw it' });
+    });
+    expect((await a).ok).toBe(true);
+    expect(await b).toMatchObject({ ok: true, value: { value: 'saw it' } });
+  });
+
+  test('the plan prepare returns is asserted like a write() plan', async () => {
+    const declared = spend(1, 300000);
+    const r = await writer.run(async () => ok({ plan: planFor(declared), run: insert({ ...declared, amount: paise(310000) }) }));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-01', recordIds: [BANK] });
+    expect(await transactionRepository(db).getById(declared.id)).toBeNull();
+    expect(await db.all('SELECT rule FROM diagnostics_log')).toEqual([{ rule: 'INV-01' }]);
+  });
+
+  test('a prepare that throws is a StorageError, rolls back, and does not stall the queue', async () => {
+    const thrown = writer.run(async () => {
+      throw new Error('boom');
+    });
+    const good = spend(1, 5000);
+    const after = writer.write(planFor(good), insert(good));
+    const [a, b] = await Promise.all([thrown, after]);
+    expect(a.ok === false && a.error).toMatchObject({ type: 'StorageError', rule: 'write_failed' });
+    expect(b).toMatchObject({ ok: true, value: { canonicalVersion: 1 } });
+    expect(await db.all('SELECT * FROM diagnostics_log')).toEqual([]);
   });
 });

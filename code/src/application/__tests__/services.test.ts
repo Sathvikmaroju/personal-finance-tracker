@@ -441,6 +441,39 @@ describe('AccountService.create (doc 26 §2, EX-08)', () => {
   });
 });
 
+describe('Writer.run(prepare): reads a write depends on happen inside its slot (P1-SR finding 1)', () => {
+  test('two creates with one name, not awaited: one account and one name_taken', async () => {
+    const [a, b] = await Promise.all([
+      s.accounts.create({ name: 'Wallet', subtype: 'cash', openingBalance: paise(0) }),
+      s.accounts.create({ name: 'wallet', subtype: 'cash', openingBalance: paise(0) }),
+    ]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    const failed = a.ok ? b : a;
+    expect(!failed.ok && failed.error.rule).toBe('name_taken');
+    expect(await s.accounts.listActive()).toHaveLength(1);
+  });
+
+  test('record into an account created by the write queued just before it succeeds', async () => {
+    const salary = await category('Salary');
+    // A create draws two IDs (the account, then its start row, drawn even when no start row is written),
+    // so the next create's account gets the ID two after this one.
+    const probe = await newAccount('Cash', 'cash', 0);
+    const nextId = `00000000-0000-4000-8000-${String(Number(probe.slice(-12)) + 2).padStart(12, '0')}`;
+    // Not awaited: an outside-the-slot read of the accounts would not find nextId and return not_found.
+    const created = s.accounts.create({ name: 'Wallet', subtype: 'cash', openingBalance: paise(0) });
+    const recorded = s.transactions.record({
+      chip: 'Received',
+      amount: paise(5000),
+      date: '2026-08-16',
+      accountId: nextId,
+      categoryId: salary.id,
+    });
+    expect(await created).toEqual({ ok: true, value: nextId });
+    expect(await recorded).toMatchObject({ ok: true });
+    expect(unwrap(await s.accounts.balance(nextId))).toBe(5000);
+  });
+});
+
 describe('CategoryService.list', () => {
   test('filters by kind and hides system categories unless asked', async () => {
     const outs = await s.categories.list({ kind: 'out' });

@@ -2,6 +2,8 @@
  * The Writer (engineering doc 14 §2, doc 05 intro, doc 15 §4, doc 26 "Writes always bump").
  *
  * Every user action is one transaction on one queue slot. Inside it:
+ *   0. run the caller's `prepare(tx)`: it reads every precondition through `tx` and returns the plan and the
+ *      statements (P1-SR finding 1). An `err` from it rolls back and is returned unchanged, with no log row,
  *   1. check the declared amounts (INV-15), then read the balance of every account the plan names (before),
  *   2. run the caller's writes,
  *   3. read the balances again (after) and assert INV-01: after = before + the plan's delta, exactly,
@@ -38,7 +40,16 @@ export interface WriteOutcome<T> {
   canonicalVersion: number;
 }
 
+/** What `prepare` hands back: the plan the Writer asserts, and the statements that carry it out. */
+export interface PreparedWrite<T> {
+  plan: WritePlan;
+  run: (tx: SqlExecutor) => Promise<T>;
+}
+
 export interface Writer {
+  /** Every service write. `prepare` runs first, inside the queued transaction, and reads through `tx`. */
+  run<T>(prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<WriteOutcome<T>>>;
+  /** Phase 1 form, kept for fixtures and Writer tests: `run(async () => ok({ plan, run: fn }))`. */
   write<T>(plan: WritePlan, fn: (tx: SqlExecutor) => Promise<T>): Promise<Result<WriteOutcome<T>>>;
 }
 
@@ -50,6 +61,14 @@ interface AbortFailure {
 
 /** The stored rows are not the rows the plan declared (a row is missing, differs, or was not declared). */
 const PLAN_MISMATCH = 'plan_mismatch';
+
+/** Thrown inside the transaction when `prepare` refuses, to roll back; its error is returned unchanged and never logged. */
+class PrepareRefused extends Error {
+  constructor(readonly error: DomainError) {
+    super(error.rule);
+    this.name = 'PrepareRefused';
+  }
+}
 
 /** Thrown inside the transaction to roll it back; caught outside it to log and return an error. */
 class InvariantAbort extends Error {
@@ -159,20 +178,31 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
     }
   }
 
-  return {
-    write<T>(plan: WritePlan, fn: (tx: SqlExecutor) => Promise<T>): Promise<Result<WriteOutcome<T>>> {
-      return writeQueue.enqueue(async (): Promise<Result<WriteOutcome<T>, DomainError>> => {
-        try {
-          return ok(await db.transaction((tx) => runInTransaction(tx, plan, fn)));
-        } catch (e) {
-          if (e instanceof InvariantAbort) {
-            // db.transaction has already rolled back; the log row goes in a fresh, committed statement.
-            await logFailure(e.failure);
-            return err(invariantViolation(e.failure.invariant, e.failure.recordIds));
-          }
-          return err(storageError('write_failed', causeOf(e)));
+  function run<T>(prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<WriteOutcome<T>>> {
+    return writeQueue.enqueue(async (): Promise<Result<WriteOutcome<T>, DomainError>> => {
+      try {
+        return ok(
+          await db.transaction(async (tx) => {
+            const prepared = await prepare(tx);
+            if (!prepared.ok) throw new PrepareRefused(prepared.error);
+            return runInTransaction(tx, prepared.value.plan, prepared.value.run);
+          }),
+        );
+      } catch (e) {
+        // A refused precondition is an expected outcome, not a fault: no diagnostics row.
+        if (e instanceof PrepareRefused) return err(e.error);
+        if (e instanceof InvariantAbort) {
+          // db.transaction has already rolled back; the log row goes in a fresh, committed statement.
+          await logFailure(e.failure);
+          return err(invariantViolation(e.failure.invariant, e.failure.recordIds));
         }
-      });
-    },
+        return err(storageError('write_failed', causeOf(e)));
+      }
+    });
+  }
+
+  return {
+    run,
+    write: (plan, fn) => run(async () => ok({ plan, run: fn })),
   };
 }

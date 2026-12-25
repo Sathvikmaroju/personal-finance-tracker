@@ -4,7 +4,7 @@
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
-import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
+import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
 import { balanceOf } from '../domain/balance';
 import { SYSTEM_IDS, type Account, type AccountId, type AccountSubtype } from '../domain/entities';
@@ -50,82 +50,79 @@ export function createAccountService(deps: {
 
   return {
     async create(cmd) {
-      const accounts = accountRepository(db);
-      const draft = validateNewAccount(
-        {
-          name: cmd.name,
-          icon: cmd.icon ?? 'wallet',
-          subtype: cmd.subtype,
-          // Savings default off (BD-23, design doc 30 P1-35); other assets default on (doc 03).
-          countsAsAvailable: cmd.countsAsAvailable ?? cmd.subtype !== 'savings',
-          dueDay: cmd.dueDay ?? null,
-          isPrivate: cmd.isPrivate ?? false,
-        },
-        await accounts.activeNames(),
-      );
-      if (!draft.ok) return draft;
+      // Every read the create depends on (active names, accounts, start rows, sort order) happens inside
+      // the write slot, so two creates with one name cannot both pass the name check (P1-SR finding 1).
+      const written = await writer.run(async (tx) => {
+        const accounts = accountRepository(tx);
+        const draft = validateNewAccount(
+          {
+            name: cmd.name,
+            icon: cmd.icon ?? 'wallet',
+            subtype: cmd.subtype,
+            // Savings default off (BD-23, design doc 30 P1-35); other assets default on (doc 03).
+            countsAsAvailable: cmd.countsAsAvailable ?? cmd.subtype !== 'savings',
+            dueDay: cmd.dueDay ?? null,
+            isPrivate: cmd.isPrivate ?? false,
+          },
+          await accounts.activeNames(),
+        );
+        if (!draft.ok) return draft;
 
-      const cls = classForSubtype(cmd.subtype);
-      // An owed account opens with an amount owed of zero or more; the domain would throw on less.
-      if (cls === 'owed' && isNegative(cmd.openingBalance)) return err(validationError('openingBalance', 'start_shape'));
+        const cls = classForSubtype(cmd.subtype);
+        // An owed account opens with an amount owed of zero or more; the domain would throw on less.
+        if (cls === 'owed' && isNegative(cmd.openingBalance)) return err(validationError('openingBalance', 'start_shape'));
 
-      const at = clock.nowTimestamp();
-      const account: Account = {
-        id: newId(),
-        name: draft.value.name,
-        icon: draft.value.icon,
-        class: cls,
-        subtype: draft.value.subtype,
-        countsAsAvailable: draft.value.countsAsAvailable,
-        dueDay: draft.value.dueDay,
-        isSystem: false,
-        isArchived: false,
-        isPrivate: draft.value.isPrivate,
-        sortOrder: 0, // set inside the write, where it cannot race another create
-        createdAt: at,
-        updatedAt: at,
-      };
-      const start = buildStartTransaction({
-        account,
-        opening: openingBalanceFor(cls, cmd.openingBalance),
-        date: clock.today(),
-        id: newId(),
-        at,
-      });
-
-      if (start !== null) {
-        const known = await accounts.listAll();
-        const checked = validateTransaction(start, {
-          today: clock.today(),
-          nowTime: clock.nowTime(),
-          accounts: new Map([...known, account].map((a) => [a.id, a])),
-          categories: new Map(),
-          backParent: null,
-          refundedSoFar: ZERO_MONEY,
-          accountsWithStart: await transactionRepository(db).accountIdsWithStart(),
+        const at = clock.nowTimestamp();
+        const account: Account = {
+          id: newId(),
+          name: draft.value.name,
+          icon: draft.value.icon,
+          class: cls,
+          subtype: draft.value.subtype,
+          countsAsAvailable: draft.value.countsAsAvailable,
+          dueDay: draft.value.dueDay,
+          isSystem: false,
+          isArchived: false,
+          isPrivate: draft.value.isPrivate,
+          sortOrder: await accounts.nextSortOrder(),
+          createdAt: at,
+          updatedAt: at,
+        };
+        const start = buildStartTransaction({
+          account,
+          opening: openingBalanceFor(cls, cmd.openingBalance),
+          date: clock.today(),
+          id: newId(),
+          at,
         });
-        if (!checked.ok) return checked;
-      }
 
-      const written = await writer.write(
-        {
-          touchedAccountIds: [account.id, SYSTEM_IDS.startingBalance],
-          insertedTransactions: start === null ? [] : [start],
-        },
-        async (tx) => {
-          await accountRepository(tx).insert({ ...account, sortOrder: await accountRepository(tx).nextSortOrder() });
-          if (start !== null) await transactionRepository(tx).insert(start);
-          return account.id;
-        },
-      );
-      if (written.ok) return ok(written.value.value);
-      // Two creates can both pass the name check above; the unique index uq_accounts_name_active rolls the second back.
-      // The Writer reports that as a generic failure, so look again: a taken name is the real cause.
-      if (written.error.rule === 'write_failed') {
-        const taken = (await accounts.activeNames()).some((n) => n.trim().toLowerCase() === account.name.toLowerCase());
-        if (taken) return err(validationError('name', 'name_taken'));
-      }
-      return written;
+        if (start !== null) {
+          const known = await accounts.listAll();
+          const checked = validateTransaction(start, {
+            today: clock.today(),
+            nowTime: clock.nowTime(),
+            accounts: new Map([...known, account].map((a) => [a.id, a])),
+            categories: new Map(),
+            backParent: null,
+            refundedSoFar: ZERO_MONEY,
+            accountsWithStart: await transactionRepository(tx).accountIdsWithStart(),
+          });
+          if (!checked.ok) return checked;
+        }
+
+        return ok({
+          plan: {
+            touchedAccountIds: [account.id, SYSTEM_IDS.startingBalance],
+            insertedTransactions: start === null ? [] : [start],
+          },
+          run: async (ex: SqlExecutor) => {
+            await accountRepository(ex).insert(account);
+            if (start !== null) await transactionRepository(ex).insert(start);
+            return account.id;
+          },
+        });
+      });
+      return written.ok ? ok(written.value.value) : written;
     },
 
     listActive: () => accountRepository(db).listActiveUser(),
