@@ -8,7 +8,8 @@ import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
 import { balancesFromInputs } from '../domain/balance';
 import { SYSTEM_IDS, type Account, type AccountId, type AccountSubtype, type Transaction } from '../domain/entities';
-import { constraintViolation, notFound, validationError } from '../domain/errors';
+import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
+import { inCreditTotal, moneyAvailable, owedTotal, whatYouHave } from '../domain/metrics/accountTotals';
 import { ZERO_MONEY, isNegative, isZero, negateMoney, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
@@ -52,12 +53,58 @@ export interface UpdateAccountCommand {
   openingBalance?: Money;
 }
 
+/** What `archive` reports (EX-01, doc 26 §2). Nothing is written for `requiresBalanceMove`. */
+export type ArchiveOutcome =
+  | { kind: 'archived' }
+  /** `remaining` is the signed balance (negative for an overdrawn asset or an owed account) the user must move first. */
+  | { kind: 'requiresBalanceMove'; remaining: Money };
+
+export interface AccountWithBalance {
+  account: Account;
+  balance: Money;
+}
+
+/** M-02 `available`, M-03 `owed`, owed accounts in credit, and "What you have" (the listed assets, BD-23). */
+export interface AccountSummary {
+  available: Money;
+  owed: Money;
+  inCredit: Money;
+  whatYouHave: Money;
+}
+
 export interface AccountService {
   create(cmd: CreateAccountCommand): Promise<Result<AccountId>>;
   update(id: AccountId, cmd: UpdateAccountCommand): Promise<Result<void>>;
+  /**
+   * Archives at a zero balance only (EX-01): the balance is read inside the write slot. A non-zero balance returns
+   * `requiresBalanceMove` and writes nothing. An archived account is read-only (S-12). Already archived: no write.
+   */
+  archive(id: AccountId): Promise<Result<ArchiveOutcome>>;
+  /** Makes an archived account selectable again (T-98). `name_taken` when an active account has its name now. */
+  unarchive(id: AccountId): Promise<Result<void>>;
+  /**
+   * `ReferenceInUse` when the account has any row but `start` (T-97). Otherwise deletes its `start` row and the
+   * account in one write. A system account is `system_account`.
+   */
+  delete(id: AccountId): Promise<Result<void>>;
   /** User accounts that are not archived, by display order. */
   listActive(): Promise<Account[]>;
+  /** User accounts (never system rows) by display order, each with its exact balance from one lean read. */
+  listWithBalances(includeArchived: boolean): Promise<AccountWithBalance[]>;
+  /** Home and Accounts totals, from the same single balance read as the list. */
+  summary(): Promise<AccountSummary>;
   balance(id: AccountId): Promise<Result<Money>>;
+}
+
+/** BD-48: true when `cmd` asks for anything on an account besides its Private switch. */
+function changesMoreThanPrivate(stored: Account, cmd: UpdateAccountCommand): boolean {
+  return (
+    (cmd.name !== undefined && cmd.name !== stored.name) ||
+    (cmd.subtype !== undefined && cmd.subtype !== stored.subtype) ||
+    (cmd.dueDay !== undefined && cmd.dueDay !== stored.dueDay) ||
+    (cmd.countsAsAvailable !== undefined && cmd.countsAsAvailable !== stored.countsAsAvailable) ||
+    cmd.openingBalance !== undefined
+  );
 }
 
 export function createAccountService(deps: {
@@ -108,6 +155,36 @@ export function createAccountService(deps: {
     });
     if (!checked.ok) return checked;
     return start === null ? ok({ inserted: [next], updated: [], deleted: [] }) : ok({ inserted: [], updated: [{ before: start, after: next }], deleted: [] });
+  }
+
+  /**
+   * The Writer bumps `canonical_version` on every committed write, so a no-op (nothing to change, or a refused
+   * archive) returns this sentinel from `prepare` instead of an empty write. It is compared by identity, always
+   * mapped to an outcome (`ok`, or `requiresBalanceMove`) inside this file, and never reaches a caller.
+   */
+  const NOTHING_TO_WRITE: DomainError = constraintViolation('stale_write');
+
+  /** User accounts by display order and the balance of each, from one lean read (BD-33). */
+  async function readUserBalances(ex: SqlExecutor): Promise<{ accounts: Account[]; balances: ReadonlyMap<AccountId, Money> }> {
+    const accounts = (await accountRepository(ex).listAll())
+      .filter((a) => !a.isSystem)
+      .sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const ids = accounts.map((a) => a.id);
+    return { accounts, balances: balancesFromInputs(ids, await transactionRepository(ex).balanceInputs(ids)) };
+  }
+
+  /** Archive and unarchive share one write: the stored row, its flag flipped, `updatedAt` moved. */
+  function flagWrite(before: Account, after: Account, id: AccountId) {
+    return {
+      plan: {
+        touchedAccountIds: [id],
+        insertedTransactions: [],
+        otherRows: [{ table: 'accounts' as const, id, before: accountSnapshot(before), after: accountSnapshot(after) }],
+      },
+      run: async (ex: SqlExecutor) => {
+        await accountRepository(ex).setArchived(id, after.isArchived, after.updatedAt);
+      },
+    };
   }
 
   return {
@@ -195,10 +272,14 @@ export function createAccountService(deps: {
         const before = await accounts.getById(id);
         if (before === null) return err(notFound('account', id));
         if (before.isSystem) return err(constraintViolation('system_account'));
+        // S-12, BD-48: an archived account is read-only except the Private switch. A field counts as a change
+        // when it differs from the stored value (the editor may send the whole form).
+        if (before.isArchived && changesMoreThanPrivate(before, cmd)) return err(constraintViolation('account_archived'));
         if (before.updatedAt !== cmd.expectedUpdatedAt) return err(constraintViolation('stale_write'));
 
         const all = await accounts.listAll();
-        const otherNames = all.filter((a) => a.id !== id && !a.isArchived).map((a) => a.name);
+        // An archived account is outside the unique-name index, so only an active one can take its name.
+        const otherNames = before.isArchived ? [] : all.filter((a) => a.id !== id && !a.isArchived).map((a) => a.name);
         const edited = validateAccountUpdate(before, cmd, otherNames);
         if (!edited.ok) return edited;
 
@@ -227,7 +308,84 @@ export function createAccountService(deps: {
       return written.ok ? ok(undefined) : written;
     },
 
+    async archive(id) {
+      // The balance is read inside the slot, so a record queued ahead of this archive is counted, and one queued
+      // behind it meets `archive_account_selected`: a non-zero balance is never archived (EX-01).
+      let outcome: ArchiveOutcome = { kind: 'archived' };
+      const written = await writer.run(async (tx) => {
+        const before = await accountRepository(tx).getById(id);
+        if (before === null) return err(notFound('account', id));
+        if (before.isSystem) return err(constraintViolation('system_account'));
+        if (before.isArchived) return err(NOTHING_TO_WRITE);
+        const balance = balancesFromInputs([id], await transactionRepository(tx).balanceInputs([id])).get(id)!;
+        if (!isZero(balance)) {
+          outcome = { kind: 'requiresBalanceMove', remaining: balance };
+          return err(NOTHING_TO_WRITE);
+        }
+        return ok(flagWrite(before, { ...before, isArchived: true, updatedAt: clock.nowTimestamp() }, id));
+      });
+      if (written.ok) return ok({ kind: 'archived' });
+      return written.error === NOTHING_TO_WRITE ? ok(outcome) : written;
+    },
+
+    async unarchive(id) {
+      const written = await writer.run(async (tx) => {
+        const accounts = accountRepository(tx);
+        const before = await accounts.getById(id);
+        if (before === null) return err(notFound('account', id));
+        if (before.isSystem) return err(constraintViolation('system_account'));
+        if (!before.isArchived) return err(NOTHING_TO_WRITE);
+        // uq_accounts_name_active covers active rows only: another active account may have taken the name.
+        const wanted = before.name.toLowerCase();
+        if ((await accounts.listAll()).some((a) => a.id !== id && !a.isArchived && a.name.toLowerCase() === wanted)) {
+          return err(validationError('name', 'name_taken'));
+        }
+        return ok(flagWrite(before, { ...before, isArchived: false, updatedAt: clock.nowTimestamp() }, id));
+      });
+      if (written.ok) return ok(undefined);
+      return written.error === NOTHING_TO_WRITE ? ok(undefined) : written;
+    },
+
+    async delete(id) {
+      const written = await writer.run(async (tx) => {
+        const before = await accountRepository(tx).getById(id);
+        if (before === null) return err(notFound('account', id));
+        if (before.isSystem) return err(constraintViolation('system_account'));
+        const rows = await transactionRepository(tx).listTouching([id]);
+        const others = rows.filter((t) => t.kind !== 'start');
+        if (others.length > 0) return err(referenceInUse('account', others.length));
+        return ok({
+          plan: {
+            touchedAccountIds: [id, SYSTEM_IDS.startingBalance],
+            insertedTransactions: [],
+            deletedTransactions: rows,
+            otherRows: [{ table: 'accounts' as const, id, before: accountSnapshot(before), after: null }],
+          },
+          run: async (ex: SqlExecutor) => {
+            for (const t of rows) await transactionRepository(ex).deleteById(t.id); // the start row goes before its account
+            await accountRepository(ex).deleteById(id);
+          },
+        });
+      });
+      return written.ok ? ok(undefined) : written;
+    },
+
     listActive: () => accountRepository(db).listActiveUser(),
+
+    async listWithBalances(includeArchived) {
+      const { accounts, balances } = await readUserBalances(db);
+      return accounts.filter((a) => includeArchived || !a.isArchived).map((account) => ({ account, balance: balances.get(account.id)! }));
+    },
+
+    async summary() {
+      const { accounts, balances } = await readUserBalances(db);
+      return {
+        available: moneyAvailable(accounts, balances),
+        owed: owedTotal(accounts, balances),
+        inCredit: inCreditTotal(accounts, balances),
+        whatYouHave: whatYouHave(accounts, balances),
+      };
+    },
 
     async balance(id) {
       if ((await accountRepository(db).getById(id)) === null) return err(notFound('account', id));

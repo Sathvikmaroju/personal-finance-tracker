@@ -98,6 +98,10 @@ export interface AccountRepository {
   listAll(): Promise<Account[]>;
   /** Not system, not archived, by `sort_order` (then id, so ties are deterministic). */
   listActiveUser(): Promise<Account[]>;
+  /** Sets `is_archived` and `updated_at` of the row with `id` (one statement, at most one row changed). */
+  setArchived(id: AccountId, isArchived: boolean, updatedAt: string): Promise<void>;
+  /** Deletes the row with `id` (one statement). A row that still references it fails its RESTRICT foreign key. */
+  deleteById(id: AccountId): Promise<void>;
   /** Names of every non-archived account, system rows included: the set `uq_accounts_name_active` covers. */
   activeNames(): Promise<string[]>;
   /** One past the highest user-account `sort_order`; 1 when there are none. */
@@ -129,6 +133,12 @@ export function accountRepository(ex: SqlExecutor): AccountRepository {
         `SELECT ${COLUMNS} FROM accounts WHERE is_system = 0 AND is_archived = 0 ORDER BY sort_order, id`,
       );
       return rows.map(mapAccountRow);
+    },
+    async setArchived(id, isArchived, updatedAt) {
+      await ex.run('UPDATE accounts SET is_archived = ?, updated_at = ? WHERE id = ?', [isArchived ? 1 : 0, updatedAt, id]);
+    },
+    async deleteById(id) {
+      await ex.run('DELETE FROM accounts WHERE id = ?', [id]);
     },
     async activeNames() {
       const rows = await ex.all<{ name: string }>('SELECT name FROM accounts WHERE is_archived = 0 ORDER BY id');

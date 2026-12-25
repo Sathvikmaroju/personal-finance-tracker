@@ -275,3 +275,249 @@ describe('AccountService.update: starting-balance edit (EX-08, doc 04 §6)', () 
     expect((await startRows(bank))[0].amount).toBe(1);
   });
 });
+
+describe('AccountService.update: an archived account is read-only except Private (S-12, BD-48)', () => {
+  test('any other field change on an archived account is account_archived and writes nothing', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    const before = await version();
+    for (const patch of [{ name: 'Wallet' }, { subtype: 'bank' as const }, { countsAsAvailable: false }, { openingBalance: paise(500) }]) {
+      expect(await edit(cash, patch)).toMatchObject({ ok: false, error: { rule: 'account_archived' } });
+    }
+    expect(await edit(cash, { name: 'Wallet', isPrivate: true })).toMatchObject({ ok: false, error: { rule: 'account_archived' } });
+    expect(await stored(cash)).toMatchObject({ name: 'Cash', isPrivate: false });
+    expect(await version()).toBe(before);
+    unwrap(await s.accounts.unarchive(cash));
+    unwrap(await edit(cash, { name: 'Wallet' }));
+    expect((await stored(cash)).name).toBe('Wallet');
+  });
+
+  test('BD-48: a Private-only change on an archived account succeeds and is read back by ID', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    stamp = '2026-08-17T09:00:00+05:30';
+    unwrap(await edit(cash, { isPrivate: true }));
+    expect(await stored(cash)).toMatchObject({ isPrivate: true, isArchived: true, name: 'Cash', updatedAt: '2026-08-17T09:00:00+05:30' });
+    unwrap(await edit(cash, { isPrivate: false, name: 'Cash' }));
+    expect((await stored(cash)).isPrivate).toBe(false);
+  });
+
+  test('a Private change on an archived account does not fail because an active account took its name', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    await newAccount('cash', 'cash', 0);
+    unwrap(await edit(cash, { isPrivate: true }));
+    expect((await stored(cash)).isPrivate).toBe(true);
+  });
+});
+
+const move = async (from: AccountId, to: AccountId, amount: number) =>
+  unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(amount), date: '2026-08-16', accountId: from, destinationAccountId: to }));
+const received = async (accountId: AccountId, amount: number) => {
+  const cat = (await s.categories.list()).find((c) => c.kind === 'in' && !c.isSystem)!;
+  return s.transactions.record({ chip: 'Received', amount: paise(amount), date: '2026-08-16', accountId, categoryId: cat.id });
+};
+const spendResult = async (accountId: AccountId, amount: number) => {
+  const cat = (await s.categories.list()).find((c) => c.kind === 'out' && !c.isSystem)!;
+  return s.transactions.record({ chip: 'Spent', amount: paise(amount), date: '2026-08-16', accountId, categoryId: cat.id });
+};
+const rowCount = async (table: 'transactions' | 'accounts') => (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`))!.n;
+
+describe('AccountService.archive and unarchive (EX-01, T-98)', () => {
+  test('a zero balance archives: the account leaves the active list and updatedAt moves', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    stamp = '2026-08-17T09:00:00+05:30';
+    expect(unwrap(await s.accounts.archive(cash))).toEqual({ kind: 'archived' });
+    expect(await stored(cash)).toMatchObject({ isArchived: true, updatedAt: '2026-08-17T09:00:00+05:30' });
+    expect((await s.accounts.listActive()).map((a) => a.id)).not.toContain(cash);
+  });
+
+  test('EX-01: a non-zero balance returns requiresBalanceMove with the exact remainder and writes nothing', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await spend(bank, 1234);
+    const before = await version();
+    expect(unwrap(await s.accounts.archive(bank))).toEqual({ kind: 'requiresBalanceMove', remaining: 98766 });
+    expect((await stored(bank)).isArchived).toBe(false);
+    expect(await version()).toBe(before);
+    expect(await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM diagnostics_log')).toEqual({ n: 0 });
+  });
+
+  test('an overdrawn asset and an owed account with a balance also require a move; remaining is the signed balance', async () => {
+    const bank = await newAccount('Bank', 'bank', -5000);
+    const card = await newCard('Card', 30000);
+    expect(unwrap(await s.accounts.archive(bank))).toEqual({ kind: 'requiresBalanceMove', remaining: -5000 });
+    expect(unwrap(await s.accounts.archive(card))).toEqual({ kind: 'requiresBalanceMove', remaining: -30000 });
+  });
+
+  test('after the balance is moved away, archive succeeds and history stays', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    const cash = await newAccount('Cash', 'cash', 0);
+    await move(bank, cash, 100000);
+    expect(unwrap(await s.accounts.archive(bank))).toEqual({ kind: 'archived' });
+    expect((await transactionRepository(db).listTouching([bank])).length).toBe(2);
+    expect(unwrap(await s.accounts.balance(bank))).toBe(0);
+  });
+
+  test('archive of an already archived account is a no-write success', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    const before = await version();
+    expect(unwrap(await s.accounts.archive(cash))).toEqual({ kind: 'archived' });
+    expect(await version()).toBe(before);
+  });
+
+  test('a system account cannot be archived or unarchived; an unknown ID is not_found', async () => {
+    expect(await s.accounts.archive('outside')).toMatchObject({ ok: false, error: { rule: 'system_account' } });
+    expect(await s.accounts.unarchive('starting_balance')).toMatchObject({ ok: false, error: { rule: 'system_account' } });
+    expect(await s.accounts.archive('nope')).toMatchObject({ ok: false, error: { rule: 'not_found' } });
+    expect(await s.accounts.unarchive('nope')).toMatchObject({ ok: false, error: { rule: 'not_found' } });
+  });
+
+  test('T-98: recording into an archived account is archive_account_selected; after unarchive it works', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    expect(await received(cash, 5000)).toMatchObject({ ok: false, error: { rule: 'archive_account_selected' } });
+    unwrap(await s.accounts.unarchive(cash));
+    unwrap(await received(cash, 5000));
+    expect(unwrap(await s.accounts.balance(cash))).toBe(5000);
+    expect((await s.accounts.listActive()).map((a) => a.id)).toContain(cash);
+  });
+
+  test('unarchive when an active account took the name is name_taken, not a storage failure', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.archive(cash));
+    await newAccount('cash', 'cash', 0);
+    expect(await s.accounts.unarchive(cash)).toMatchObject({ ok: false, error: { rule: 'name_taken' } });
+    expect((await stored(cash)).isArchived).toBe(true);
+  });
+
+  test('unarchive of an account that is not archived is a no-write success', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    const before = await version();
+    unwrap(await s.accounts.unarchive(cash));
+    expect(await version()).toBe(before);
+  });
+
+  test('an archive racing a record into the same account (not awaited) never archives a non-zero balance', async () => {
+    // Queue order decides the outcome; both orders must end consistent.
+    const first = await newAccount('Race A', 'cash', 0);
+    const [archiveA, recordA] = await Promise.all([s.accounts.archive(first), received(first, 5000)]);
+    expect(unwrap(archiveA)).toEqual({ kind: 'archived' });
+    expect(recordA).toMatchObject({ ok: false, error: { rule: 'archive_account_selected' } });
+    expect(unwrap(await s.accounts.balance(first))).toBe(0);
+
+    const second = await newAccount('Race B', 'cash', 0);
+    const cat = (await s.categories.list()).find((c) => c.kind === 'in' && !c.isSystem)!; // read first, so the record is queued first
+    const record = s.transactions.record({ chip: 'Received', amount: paise(5000), date: '2026-08-16', accountId: second, categoryId: cat.id });
+    const [recordB, archiveB] = await Promise.all([record, s.accounts.archive(second)]);
+    unwrap(recordB);
+    expect(unwrap(archiveB)).toEqual({ kind: 'requiresBalanceMove', remaining: 5000 });
+    expect((await stored(second)).isArchived).toBe(false);
+  });
+});
+
+describe('AccountService.delete (T-97, doc 26 §2)', () => {
+  test('T-97: an account with any entry besides start is ReferenceInUse and nothing changes', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await spend(bank, 100);
+    const before = await version();
+    expect(await s.accounts.delete(bank)).toMatchObject({ ok: false, error: { type: 'ReferenceInUse', rule: 'reference_in_use' } });
+    expect(await accountRepository(db).getById(bank)).not.toBeNull();
+    expect(await version()).toBe(before);
+  });
+
+  test('a Moved entry on the destination side blocks the delete', async () => {
+    const bank = await newAccount('Bank', 'bank', 1000);
+    const cash = await newAccount('Cash', 'cash', 0);
+    await move(bank, cash, 100);
+    expect(await s.accounts.delete(cash)).toMatchObject({ ok: false, error: { rule: 'reference_in_use' } });
+  });
+
+  test('an account with only its start row: the start row and the account go in one write', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    const before = await version();
+    const accountsBefore = await rowCount('accounts');
+    const txBefore = await rowCount('transactions');
+    unwrap(await s.accounts.delete(bank));
+    expect(await accountRepository(db).getById(bank)).toBeNull();
+    expect(await rowCount('accounts')).toBe(accountsBefore - 1);
+    expect(await rowCount('transactions')).toBe(txBefore - 1);
+    expect(await version()).toBe(before + 1);
+  });
+
+  test('an account with a zero opening balance (no rows) deletes; an archived one deletes too', async () => {
+    const cash = await newAccount('Cash', 'cash', 0);
+    unwrap(await s.accounts.delete(cash));
+    const old = await newAccount('Old', 'bank', 0);
+    unwrap(await s.accounts.archive(old));
+    unwrap(await s.accounts.delete(old));
+    expect(await accountRepository(db).getById(old)).toBeNull();
+  });
+
+  test('an owed account with only its start row deletes', async () => {
+    const card = await newCard('Card', 30000);
+    unwrap(await s.accounts.delete(card));
+    expect(await accountRepository(db).getById(card)).toBeNull();
+  });
+
+  test('a system account is system_account; an unknown ID is not_found', async () => {
+    expect(await s.accounts.delete('outside')).toMatchObject({ ok: false, error: { rule: 'system_account' } });
+    expect(await s.accounts.delete('starting_balance')).toMatchObject({ ok: false, error: { rule: 'system_account' } });
+    expect(await s.accounts.delete('nope')).toMatchObject({ ok: false, error: { rule: 'not_found' } });
+  });
+
+  test('a delete racing a record (not awaited) leaves no row pointing at a missing account', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    const [deleted, recorded] = await Promise.all([s.accounts.delete(bank), spendResult(bank, 100)]);
+    if (deleted.ok) expect(recorded.ok).toBe(false);
+    else expect(deleted.error.rule).toBe('reference_in_use');
+    const orphans = await db.get<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM transactions WHERE from_account_id NOT IN (SELECT id FROM accounts) OR to_account_id NOT IN (SELECT id FROM accounts)',
+    );
+    expect(orphans).toEqual({ n: 0 });
+  });
+});
+
+describe('AccountService.listWithBalances and summary (M-02, M-03)', () => {
+  test('lists user accounts by display order with exact balances; archived only when asked; no system rows', async () => {
+    const cash = await newAccount('Cash', 'cash', 5000);
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await spend(bank, 1234);
+    const old = await newAccount('Old', 'bank', 0);
+    unwrap(await s.accounts.archive(old));
+    const active = await s.accounts.listWithBalances(false);
+    expect(active.map((r) => [r.account.id, r.balance])).toEqual([[cash, 5000], [bank, 98766]]);
+    const every = await s.accounts.listWithBalances(true);
+    expect(every.map((r) => r.account.id)).toEqual([cash, bank, old]);
+    expect(every.some((r) => r.account.isSystem)).toBe(false);
+  });
+
+  test('summary.available equals the sum of the listed available balances; a private account counts; savings is off by default', async () => {
+    await newAccount('Cash', 'cash', 5000);
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await spend(bank, 1234);
+    unwrap(await s.accounts.create({ name: 'Secret', subtype: 'bank', openingBalance: paise(70000), isPrivate: true }));
+    await newAccount('Rainy day', 'savings', 900000);
+    const listed = await s.accounts.listWithBalances(false);
+    const expected = listed.filter((r) => r.account.countsAsAvailable).reduce((sum, r) => sum + r.balance, 0);
+    expect(expected).toBe(5000 + 98766 + 70000);
+    const sum = await s.accounts.summary();
+    expect(sum.available).toBe(expected);
+    expect(sum.whatYouHave).toBe(expected + 900000);
+  });
+
+  test('summary reports owed and in-credit separately; archived owed accounts are left out', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    const card = await newCard('Card', 30000);
+    const other = await newCard('Other card', 20000);
+    await move(bank, other, 25000);
+    expect(await s.accounts.summary()).toEqual({ available: 75000, owed: 30000, inCredit: 5000, whatYouHave: 75000 });
+    await move(bank, card, 30000);
+    unwrap(await s.accounts.archive(card));
+    expect(await s.accounts.summary()).toMatchObject({ owed: 0, inCredit: 5000 });
+  });
+
+  test('with no accounts every total is zero', async () => {
+    expect(await s.accounts.summary()).toEqual({ available: 0, owed: 0, inCredit: 0, whatYouHave: 0 });
+  });
+});
