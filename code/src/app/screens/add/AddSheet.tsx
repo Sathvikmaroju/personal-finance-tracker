@@ -3,6 +3,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, Vi
 import { SYSTEM_IDS, type AccountId, type CategoryId } from '../../../domain/entities';
 import { ERROR_MESSAGES } from '../../../domain/errors';
 import { isIconKey } from '../../../domain/icons';
+import type { Payee } from '../../../domain/payees';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { CategoryGrid, type CategoryTile } from '../../components/CategoryGrid';
@@ -35,6 +36,7 @@ import { AccountPickerSheet, OUTSIDE_NAME } from './AccountPickerSheet';
 import { CategoryPickerSheet } from './CategoryPickerSheet';
 import { CreateCategorySheet } from './CreateCategorySheet';
 import { OutsideLabelSheet } from './OutsideLabelSheet';
+import { PayeeField } from './PayeeField';
 import { QuickAccountSheet } from './QuickAccountSheet';
 
 const CHIPS: readonly ChipOption<AddChip>[] = [
@@ -211,9 +213,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   // One alert: a refused write first, then a failed pre-warm, then what a pressed Save found missing.
   const alertLine = message ?? (prewarm.error ? PREWARM_FAILED : triedLine);
 
-  /** G-33: a payee's usual category fills an empty category when its kind fits the chip. */
-  const choosePayee = (name: string) => {
-    const known = prewarm.recentPayees.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  /** G-33: a known payee's usual category fills an empty category when its kind fits the chip. */
+  const choosePayee = (name: string, known: Payee | null) => {
     const usual = prewarm.categories.find((c) => c.id === known?.usualCategoryId && c.kind === chipKind);
     dispatch({ type: 'payee', name, usualCategoryId: usual?.id ?? null });
   };
@@ -341,8 +342,6 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     );
   }
 
-  const payeeChips = state.payeeName === '' ? prewarm.recentPayees : [];
-
   return (
     <>
       <BottomSheet
@@ -448,37 +447,14 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         </Pressable>
 
         {state.moreOpen ? (
-          <View style={{ gap: space[8] }}>
-            <TextField label="Payee" placeholder="Who did you pay?" value={state.payeeName} onChangeText={choosePayee} />
+          <PayeeField value={state.payeeName} recent={prewarm.recentPayees} onChange={choosePayee}>
             <TextField
               label="Note"
               placeholder="Note (optional)"
               value={state.note}
               onChangeText={(note) => dispatch({ type: 'note', note })}
             />
-            {payeeChips.length > 0 ? (
-              <View style={[styles.chips, { gap: space[8] }]}>
-                {payeeChips.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={p.name}
-                    onPress={() => choosePayee(p.name)}
-                    style={[styles.chip, { borderColor: colors.border, backgroundColor: colors.bg, paddingHorizontal: space[16] }]}
-                  >
-                    {({ pressed }) => (
-                      <>
-                        <PressOverlay pressed={pressed} radius={radiusFull} />
-                        <Text style={{ color: colors.n800, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
-                          {p.name}
-                        </Text>
-                      </>
-                    )}
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </View>
+          </PayeeField>
         ) : null}
       </BottomSheet>
 
@@ -630,6 +606,4 @@ const styles = StyleSheet.create({
   more: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
   alert: { flexDirection: 'row', alignItems: 'flex-start' },
   alertMark: { width: 16, height: 16, marginTop: 2, borderRadius: radiusFull, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap' },
-  chip: { minHeight: 48, borderRadius: radiusFull, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });

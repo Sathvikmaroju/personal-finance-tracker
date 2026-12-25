@@ -97,6 +97,15 @@ test('recent skips payees no longer in use (times_used 0)', async () => {
   expect((await s.payees.recent(6)).map((p) => p.id)).toEqual(['p2']);
 });
 
+test('findByName finds the payee by its normalised name, however many others share its prefix', async () => {
+  const repo = payeeRepository(db);
+  await repo.insert(payee('p1', 'Fresh', 1, ts(1)));
+  for (let i = 2; i <= 9; i++) await repo.insert(payee(`p${i}`, `Fresh Mart ${i}`, 5, ts(i)));
+  expect((await s.payees.findByName('  FRESH! '))?.id).toBe('p1');
+  expect(await s.payees.findByName('Fres')).toBeNull();
+  expect(await s.payees.findByName('   ')).toBeNull();
+});
+
 test('usualCategoryFor returns the stored usual category, or null', async () => {
   const cat = (await s.categories.list())[0]!.id;
   const repo = payeeRepository(db);

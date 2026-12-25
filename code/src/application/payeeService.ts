@@ -13,6 +13,8 @@ export interface PayeeService {
   suggest(prefix: string, limit: number): Promise<Payee[]>;
   /** The most recently used payees, newest first: the chips on an empty payee field (G-33; `limit` is 6 there). */
   recent(limit: number): Promise<Payee[]>;
+  /** The payee whose name matches `name` in full under the doc 03 §3 key (any case, spacing, punctuation), or null. */
+  findByName(name: string): Promise<Payee | null>;
   /** The category last used with this payee (G-33), or null. */
   usualCategoryFor(payeeId: PayeeId): Promise<CategoryId | null>;
 }
@@ -25,6 +27,10 @@ export function createPayeeService(db: SqlExecutor): PayeeService {
       return charLength(key) < PAYEE_SUGGEST_MIN_CHARS ? [] : repo.suggest(key, limit);
     },
     recent: (limit) => repo.recent(limit),
+    async findByName(name) {
+      const key = normalizePayeeName(name);
+      return key === '' ? null : repo.findByNormalized(key);
+    },
     async usualCategoryFor(payeeId) {
       return (await repo.getById(payeeId))?.usualCategoryId ?? null;
     },
