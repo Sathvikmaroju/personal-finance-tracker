@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group O: P2-T41 (cost gate + APK size script), P2-T42 (onboarding)
-- **Status:** [~] groups A-N done; 40/44 committed; owner asleep — unattended rule active
+- **Task:** Group P: P2-T43 (edit transaction; high risk — opus review)
+- **Status:** [~] groups A-O done; 42/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Run group O. Then P, Q, then phase close (whole-phase review, owner Expo Go check, one EAS build, sign-off).
+Run group P (T43). Then Q (T44), then phase close (whole-phase review, owner Expo Go check, one EAS build, sign-off).
 
 ## Phases
 
@@ -74,7 +74,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [ ] T40 Settings (S-19, BD-36)
 - [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
 - [ ] T42 Onboarding (S-31, BD-37) and Getting started
-- [ ] T43 Edit transaction (S-09, C-33)
+- [~] T43 Edit transaction (S-09, C-33)
 - [ ] T44 Polish and accessibility review
 
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
