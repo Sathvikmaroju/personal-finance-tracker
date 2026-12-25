@@ -328,3 +328,44 @@ describe('rule ORDER: the first rule in the table wins', () => {
     expect(ruleOf(tx, extra)).toBe(rule);
   });
 });
+
+describe('BD-31: Not recorded is for corrections only', () => {
+  test.each<[string, Transaction]>([
+    ['out', out({ categoryId: SYSTEM_IDS.notRecorded })],
+    ['in', inTx({ categoryId: SYSTEM_IDS.notRecorded })],
+  ])('%s with Not recorded is rejected', (_k, tx) => {
+    expect(ruleOf(tx)).toBe('not_recorded_correction_only');
+  });
+
+  test('a correction with Not recorded is accepted', () => {
+    expect(validateTransaction(correction(), ctx).ok).toBe(true);
+  });
+});
+
+describe('FX-50: an edit keeps an archived account it already had', () => {
+  const stored = out({ fromAccountId: ARCHIVED });
+
+  test('unchanged archived side is accepted', () => {
+    const r = validateTransaction(out({ fromAccountId: ARCHIVED, amount: paise(1000) }), { ...ctx, original: stored });
+    expect(r.ok).toBe(true);
+  });
+
+  test('a newly chosen archived account is rejected (T-79)', () => {
+    expect(ruleOf(out({ fromAccountId: ARCHIVED }), { original: out({ fromAccountId: BANK }) })).toBe('archive_account_selected');
+  });
+
+  test('a new transaction (no original) with an archived account is rejected', () => {
+    expect(ruleOf(out({ fromAccountId: ARCHIVED }), { original: null })).toBe('archive_account_selected');
+  });
+
+  test('moving the archived account to the other side is rejected', () => {
+    const was = move({ fromAccountId: ARCHIVED, toAccountId: CASH });
+    expect(ruleOf(move({ fromAccountId: CASH, toAccountId: ARCHIVED }), { original: was })).toBe('archive_account_selected');
+  });
+});
+
+test('date_in_future message equals the prototype text (line 2259)', () => {
+  const r = validateTransaction(out({ date: '2026-08-17' }), ctx);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error.message).toBe('Choose today or an earlier date');
+});

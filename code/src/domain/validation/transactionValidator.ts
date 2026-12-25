@@ -22,6 +22,8 @@ export interface TransactionValidationContext {
   refundedSoFar: Money;
   /** Accounts that already have a `start` row, excluding `tx` itself. */
   accountsWithStart: ReadonlySet<AccountId>;
+  /** The stored row when `tx` is an edit; null or absent for a new transaction (FX-50). */
+  original?: Transaction | null;
 }
 
 type Check = (tx: Transaction, ctx: TransactionValidationContext) => DomainError | null;
@@ -103,9 +105,18 @@ const referencesExist: Check = (tx, ctx) => {
 const noLoanAccount: Check = (tx, ctx) =>
   sideAccounts(tx, ctx).some((a) => a.subtype === 'loan') ? constraintViolation('loan_deferred') : null;
 
-// Rule 7: archive_account_selected.
-const noArchivedAccount: Check = (tx, ctx) =>
-  sideAccounts(tx, ctx).some((a) => a.isArchived) ? constraintViolation('archive_account_selected') : null;
+// Rule 7: archive_account_selected. An edit may keep an archived account on a side it already
+// had on that side in the stored row (FX-50); choosing an archived account is still rejected (T-79).
+const noArchivedAccount: Check = (tx, ctx) => {
+  const orig = ctx.original ?? null;
+  const archived = (id: AccountId | null, was: AccountId | null | undefined): boolean => {
+    if (id === null || (orig !== null && id === was)) return false;
+    return ctx.accounts.get(id)?.isArchived === true;
+  };
+  return archived(tx.fromAccountId, orig?.fromAccountId) || archived(tx.toAccountId, orig?.toAccountId)
+    ? constraintViolation('archive_account_selected')
+    : null;
+};
 
 // Rule 8: system_account. StartingBalance only in a `start`; Outside only in a `move`.
 const systemAccountsInPlace: Check = (tx) => {
@@ -118,6 +129,12 @@ const systemAccountsInPlace: Check = (tx) => {
 // Rule 9: self_transfer (ck_tx_distinct_accounts; also stops Outside on both sides of a move).
 const distinctSides: Check = (tx) =>
   tx.fromAccountId !== null && tx.fromAccountId === tx.toAccountId ? constraintViolation('self_transfer') : null;
+
+// Rule 10a: not_recorded_correction_only (BD-31). Runs before category_kind so `in` reports this rule.
+const notRecordedOnlyForCorrection: Check = (tx) =>
+  (tx.kind === 'out' || tx.kind === 'in') && tx.categoryId === SYSTEM_IDS.notRecorded
+    ? validationError('categoryId', 'not_recorded_correction_only')
+    : null;
 
 // Rule 10: category_kind (doc 03 §2). `correction` is exempt from kind but must use `not_recorded`.
 const categoryKindMatches: Check = (tx, ctx) => {
@@ -178,6 +195,7 @@ const RULES: readonly Check[] = [
   noArchivedAccount,
   systemAccountsInPlace,
   distinctSides,
+  notRecordedOnlyForCorrection,
   categoryKindMatches,
   flagsOutOnly,
   backRules,
