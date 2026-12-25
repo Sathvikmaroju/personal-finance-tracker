@@ -20,13 +20,13 @@ import type { PreparedWrite, Writer } from '../data/writer';
 import type { RowChange } from '../domain/changeSet';
 import type { AccountId, CategoryId, PayeeId, Transaction, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
-import { linkedSet } from '../domain/linked';
 import { sumMoney, ZERO_MONEY, type Money } from '../domain/money';
 import { normalizePayeeName, validatePayeeName, type Payee } from '../domain/payees';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, HhMm, IdGenerator, IsoDate, IsoTimestamp } from '../domain/time';
 import { applyEdit, checkAmountAgainstBacks, duplicateToToday, type EditFields } from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
+import { reachLinked } from './linkedRows';
 import type { UndoLabel, UndoService } from './undoService';
 
 export interface RecordTransactionCommand {
@@ -366,22 +366,8 @@ export function createTransactionService(deps: {
         if (root === null) return err(notFound('transaction', id));
         if (expectedUpdatedAt !== undefined && root.updatedAt !== expectedUpdatedAt) return err(constraintViolation('stale_write'));
 
-        // The rows linkedSet may reach (D-22): from each row, its backs and its group members, read through tx.
-        const reached = new Map<TransactionId, Transaction>([[root.id, root]]);
-        const queue: Transaction[] = [root];
-        for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
-          const near = [
-            ...(await txRepo.listBacksOf(current.id)),
-            ...(current.groupId === null ? [] : await txRepo.listByGroup(current.groupId)),
-          ];
-          for (const row of near) {
-            if (reached.has(row.id)) continue;
-            reached.set(row.id, row);
-            queue.push(row);
-          }
-        }
-        const linkedIds = linkedSet(root.id, [...reached.values()]);
-        const rows = [...reached.values()].filter((t) => linkedIds.has(t.id));
+        // The rows a delete takes (D-22): one rule, shared with the detail screen's list of them.
+        const { linked: rows } = await reachLinked(txRepo, root);
 
         if (rows.some((t) => t.kind === 'start')) return err(constraintViolation('start_row'));
         const linkedDeleted = rows.length - 1;

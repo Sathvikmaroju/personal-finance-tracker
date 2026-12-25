@@ -12,6 +12,7 @@
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
 import { metaRepository } from '../data/repositories/metaRepository';
+import { payeeRepository } from '../data/repositories/payeeRepository';
 import { preferencesRepository } from '../data/repositories/preferencesRepository';
 import {
   cursorOf,
@@ -45,6 +46,7 @@ import {
 import { isMaskedAmount } from '../domain/masking';
 import { periodRange, type PeriodKey } from '../domain/periods';
 import type { Clock } from '../domain/time';
+import { reachLinked } from './linkedRows';
 
 export type { TransactionCursor } from '../data/repositories/transactionRepository';
 
@@ -78,6 +80,21 @@ export interface TransactionPage {
   payeeNames: Record<TransactionId, string>;
 }
 
+/** One row for the detail screen (S-08) with the records around it. */
+export interface TransactionDetail {
+  transaction: Transaction;
+  /** The `back` rows of this row. */
+  backs: Transaction[];
+  /** For a `back`: the row it came from. */
+  parent: Transaction | null;
+  /** The other rows of this row's group (Recorded together). */
+  group: Transaction[];
+  /** The rows a delete takes with this one (D-22), this row left out. */
+  cascade: Transaction[];
+  /** The payee name of each of the rows above and of this one that has a payee, by transaction id. */
+  payeeNames: Record<TransactionId, string>;
+}
+
 export type AddChip = 'Spent' | 'Received' | 'Moved';
 
 export interface TransactionQueryService {
@@ -90,6 +107,8 @@ export interface TransactionQueryService {
    * compares it on return and reloads only when it has changed. One small read.
    */
   dataVersion(): Promise<number>;
+  /** S-08: one row, its backs, parent, group and delete cascade; null when it does not exist (a deleted row). */
+  getDetail(id: TransactionId): Promise<TransactionDetail | null>;
   /** G-61: the newest `limit` rows that name the account, `start` rows excluded. */
   recentForAccount(accountId: AccountId, limit: number): Promise<Transaction[]>;
   /** The add sheet's quick grid for a kind (BD-47): 7 categories at most. */
@@ -184,6 +203,26 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
     },
 
     dataVersion: () => metaRepository(db).canonicalVersion(),
+
+    async getDetail(id) {
+      const root = await repo.getById(id);
+      if (root === null) return null;
+      // One walk reads every row's backs and group members once; the lists below are cut from what it read.
+      const { reached, linked } = await reachLinked(repo, root);
+      const cascade = linked.filter((t) => t.id !== root.id);
+      const backs = reached.filter((t) => t.kind === 'back' && t.backOfId === root.id);
+      const group = root.groupId === null ? [] : reached.filter((t) => t.groupId === root.groupId && t.id !== root.id);
+      const parent = root.backOfId === null ? null : await repo.getById(root.backOfId);
+      const payeeIds = new Set<string>();
+      for (const t of [root, ...(parent === null ? [] : [parent]), ...backs, ...group, ...cascade]) if (t.payeeId !== null) payeeIds.add(t.payeeId);
+      const names = new Map((await payeeRepository(db).getByIds([...payeeIds])).map((p) => [p.id, p.name] as const));
+      const payeeNames: Record<TransactionId, string> = {};
+      for (const t of [root, ...(parent === null ? [] : [parent]), ...backs, ...group, ...cascade]) {
+        const name = t.payeeId === null ? undefined : names.get(t.payeeId);
+        if (name !== undefined) payeeNames[t.id] = name;
+      }
+      return { transaction: root, backs, parent, group, cascade, payeeNames };
+    },
 
     async recentForAccount(accountId, limit) {
       return (await repo.queryPage({ accountId }, limit)).map((e) => e.transaction);

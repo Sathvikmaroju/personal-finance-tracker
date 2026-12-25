@@ -46,8 +46,8 @@ export interface RowContext {
 
 const TONE: Record<RowSignChar, AmountTone> = { '+': 'pos', '−': 'out', none: 'moved' };
 
-/** Where the money went or came from when it is not a user account. */
-function accountName(id: AccountId | null, row: Transaction, accounts: ReadonlyMap<AccountId, Account>): string {
+/** The name of an account on a row: a user account, "Somewhere else" (or the row's label) for Outside, or "Not recorded". */
+export function accountName(id: AccountId | null, row: Transaction, accounts: ReadonlyMap<AccountId, Account>): string {
   if (id === null) return '';
   if (id === SYSTEM_IDS.outside) return row.outsideLabel ?? 'Somewhere else';
   if (id === SYSTEM_IDS.notRecorded) return 'Not recorded';

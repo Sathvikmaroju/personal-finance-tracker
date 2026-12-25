@@ -14,7 +14,9 @@ import { buildD02 } from '../../testfixtures/d02';
 import type { GeneratedTransaction } from '../../testfixtures/dataset';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset, type LoadedDataset } from '../../testfixtures/load';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { createServices, type AppServices } from '../createServices';
+import { createTransactionQueryService } from '../transactionQueryService';
 import type { TransactionPage } from '../transactionQueryService';
 
 jest.setTimeout(120000);
@@ -547,5 +549,83 @@ describe('TransactionQueryService on a small database', () => {
     const page = await s.transactionQuery.list({ period: 'all', accountId: "x'; DROP TABLE transactions; --" });
     expect(page.rows).toEqual([]);
     expect(await transactionRepository(db).listAll()).not.toHaveLength(0);
+  });
+  describe('getDetail (S-08)', () => {
+    const backRow = (parent: Transaction, bank: AccountId, rupees: number, id: string): Transaction => ({
+      ...parent,
+      id,
+      kind: 'back',
+      amount: paise(rupees * 100),
+      fromAccountId: null,
+      toAccountId: bank,
+      categoryId: null,
+      payeeId: null,
+      essential: null,
+      repeating: null,
+      backOfId: parent.id,
+    });
+
+    test('a missing id is null', async () => {
+      expect(await s.transactionQuery.getDetail('nope')).toBeNull();
+    });
+
+    test('a row with a payee: the row, its payee name, and nothing linked', async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const id = await spend(bank, 340, { payeeName: 'Fresh Mart' });
+      const d = (await s.transactionQuery.getDetail(id))!;
+      expect(d.transaction.id).toBe(id);
+      expect(d.payeeNames[id]).toBe('Fresh Mart');
+      expect([d.parent, d.backs, d.group, d.cascade]).toEqual([null, [], [], []]);
+    });
+
+    test('the cascade is the set a delete removes: same ids, same order, over a group and its backs (one rule)', async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const parentId = await spend(bank, 1000, { payeeName: 'City Mall' });
+      const repo = transactionRepository(db);
+      const parent = { ...unwrap(await s.transactions.get(parentId)), groupId: 'g1' };
+      await repo.update(parent);
+      await repo.insert(backRow(parent, bank, 100, 'back-1'));
+      await repo.insert(backRow(parent, bank, 200, 'back-2'));
+      await repo.insert({ ...parent, id: 'sibling', backOfId: null });
+      await repo.insert(backRow({ ...parent, id: 'sibling' }, bank, 50, 'sibling-back'));
+      const detail = (await s.transactionQuery.getDetail(parentId))!;
+      expect(detail.cascade.length).toBeGreaterThanOrEqual(3);
+      const deleted = unwrap(await s.transactions.delete(parentId, true));
+      expect(deleted.deletedIds[0]).toBe(parentId);
+      expect(detail.cascade.map((t) => t.id)).toEqual(deleted.deletedIds.slice(1));
+      expect(deleted.linkedDeleted).toBe(detail.cascade.length);
+    });
+
+    test('getDetail reads each row of the walk once and the payee names in one read', async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const parentId = await spend(bank, 1000, { payeeName: 'City Mall' });
+      const parent = unwrap(await s.transactions.get(parentId));
+      await transactionRepository(db).insert(backRow(parent, bank, 100, 'back-1'));
+      await transactionRepository(db).insert(backRow(parent, bank, 200, 'back-2'));
+      const counted = countingExecutor(db);
+      const query = createTransactionQueryService({ db: counted.executor, clock });
+      counted.reset();
+      const d = (await query.getDetail(parentId))!;
+      expect(d.backs.map((b) => b.id).sort()).toEqual(['back-1', 'back-2']);
+      expect(d.payeeNames[parentId]).toBe('City Mall');
+      // The root and its two backs are each asked for their backs once; nothing is read a second time.
+      expect(counted.reads.filter((r) => /back_of_id = \?/.test(r.sql) && !/WHERE id = \?/.test(r.sql))).toHaveLength(3);
+      expect(counted.reads.filter((r) => /FROM payees/.test(r.sql))).toHaveLength(1);
+    });
+
+    test('a parent lists its backs and the cascade a delete takes; a back lists its parent and no cascade', async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const parentId = await spend(bank, 1000, { payeeName: 'City Mall' });
+      const parent = unwrap(await s.transactions.get(parentId));
+      await transactionRepository(db).insert(backRow(parent, bank, 300, 'back-1'));
+      await transactionRepository(db).insert(backRow(parent, bank, 200, 'back-2'));
+      const d = (await s.transactionQuery.getDetail(parentId))!;
+      expect(d.backs.map((b) => b.id).sort()).toEqual(['back-1', 'back-2']);
+      expect(d.cascade.map((b) => b.id).sort()).toEqual(['back-1', 'back-2']);
+      const b = (await s.transactionQuery.getDetail('back-1'))!;
+      expect(b.parent?.id).toBe(parentId);
+      expect(b.payeeNames[parentId]).toBe('City Mall');
+      expect([b.backs, b.cascade]).toEqual([[], []]);
+    });
   });
 });

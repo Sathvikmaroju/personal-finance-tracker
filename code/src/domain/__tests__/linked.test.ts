@@ -1,5 +1,5 @@
 import type { Transaction } from '../entities';
-import { linkedSet } from '../linked';
+import { linkedSet, refundSummary } from '../linked';
 import { paise } from '../money';
 
 const AT = '2026-08-16T12:00:00+05:30';
@@ -32,5 +32,23 @@ describe('linkedSet (prototype linkedSet, D-22)', () => {
 
   it('follows parent to backs only: a back as root returns only itself', () => {
     expect([...linkedSet('back1', rows)]).toEqual(['back1']);
+  });
+});
+
+describe('refundSummary (detail rows "Came back in full" and "Still counted as spending")', () => {
+  const back = (amount: number) => row(`b${amount}`, { kind: 'back', amount: paise(amount), fromAccountId: null, toAccountId: 'bank', categoryId: null, backOfId: 'p' });
+
+  it('is a part: what came back, what still counts, and the number of refunds', () => {
+    const s = refundSummary(paise(1000), [back(300), back(200)]);
+    expect([s.cameBack, s.stillCounted, s.inFull, s.count]).toEqual([paise(500), paise(500), false, 2]);
+  });
+
+  it('is full when the backs add up to the parent', () => {
+    const s = refundSummary(paise(1000), [back(1000)]);
+    expect([s.cameBack, s.stillCounted, s.inFull, s.count]).toEqual([paise(1000), paise(0), true, 1]);
+  });
+
+  it('has nothing for a row with no backs', () => {
+    expect(refundSummary(paise(1000), [])).toEqual({ cameBack: paise(0), stillCounted: paise(1000), inFull: false, count: 0 });
   });
 });

@@ -47,6 +47,8 @@ export interface PayeeRepository {
   /** Writes every column except the id of the row with `p.id`. */
   update(p: Payee): Promise<void>;
   getById(id: PayeeId): Promise<Payee | null>;
+  /** The stored payees among `ids`, one read; an id with no row is left out. */
+  getByIds(ids: readonly PayeeId[]): Promise<Payee[]>;
   findByNormalized(normalizedName: string): Promise<Payee | null>;
   /** Normalised names that start with `prefixNormalized`; `times_used` desc, then `last_seen` desc, then id. */
   suggest(prefixNormalized: string, limit: number): Promise<Payee[]>;
@@ -78,6 +80,11 @@ export function payeeRepository(ex: SqlExecutor): PayeeRepository {
     async getById(id) {
       const row = await ex.get<PayeeRow>(`SELECT ${COLUMNS} FROM payees WHERE id = ?`, [id]);
       return row === undefined ? null : mapPayeeRow(row);
+    },
+    async getByIds(ids) {
+      if (ids.length === 0) return [];
+      const rows = await ex.all<PayeeRow>(`SELECT ${COLUMNS} FROM payees WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
+      return rows.map(mapPayeeRow);
     },
     async findByNormalized(normalizedName) {
       const row = await ex.get<PayeeRow>(`SELECT ${COLUMNS} FROM payees WHERE normalized_name = ?`, [normalizedName]);
