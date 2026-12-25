@@ -1,0 +1,70 @@
+/**
+ * Period ranges (doc 17 §2, BD-40, BD-01). Pure calendar maths on `YYYY-MM-DD` strings.
+ * The month start day is a parameter (G-41 is undecided): no choice list lives here.
+ */
+import type { IsoDate } from './time';
+
+export type PeriodKey = 'this' | 'last' | 'all' | { readonly month: string };
+
+export interface PeriodRange {
+  readonly start: IsoDate;
+  readonly end: IsoDate;
+}
+
+/** The first and last valid dates (`isValidIsoDate` accepts years 1900-2999). */
+const ALL_START = '1900-01-01';
+const ALL_END = '2999-12-31';
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+const iso = (y: number, m: number, d: number) => `${pad(y, 4)}-${pad(m)}-${pad(d)}`;
+
+/** Month `m` (1-12) shifted by `delta` months. */
+function shiftMonth(y: number, m: number, delta: number): { y: number; m: number } {
+  const idx = y * 12 + (m - 1) + delta;
+  return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
+}
+
+/** The start day in a month; a day past the month's length follows its last day (BD-01). */
+function startIn(y: number, m: number, startDay: number): number {
+  return Math.min(startDay, daysInMonth(y, m));
+}
+
+/** The day before a date. */
+function dayBefore(y: number, m: number, d: number): IsoDate {
+  if (d > 1) return iso(y, m, d - 1);
+  const p = shiftMonth(y, m, -1);
+  return iso(p.y, p.m, daysInMonth(p.y, p.m));
+}
+
+function monthPeriod(y: number, m: number, startDay: number): PeriodRange {
+  const next = shiftMonth(y, m, 1);
+  return {
+    start: iso(y, m, startIn(y, m, startDay)),
+    end: dayBefore(next.y, next.m, startIn(next.y, next.m, startDay)),
+  };
+}
+
+/**
+ * The date range of a period. A monthly period is named for the month it starts in, so with start
+ * day 25 "August" runs 25 Aug to 24 Sep. `this` is the period that holds `today`.
+ */
+export function periodRange(key: PeriodKey, today: IsoDate, monthStartDay: number): PeriodRange {
+  if (key === 'all') return { start: ALL_START, end: ALL_END };
+  if (typeof key === 'object') {
+    const [y, m] = key.month.split('-').map(Number);
+    return monthPeriod(y, m, monthStartDay);
+  }
+  const [ty, tm, td] = today.split('-').map(Number);
+  let cur = { y: ty, m: tm };
+  if (td < startIn(ty, tm, monthStartDay)) cur = shiftMonth(ty, tm, -1);
+  if (key === 'last') cur = shiftMonth(cur.y, cur.m, -1);
+  return monthPeriod(cur.y, cur.m, monthStartDay);
+}
