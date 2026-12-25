@@ -47,7 +47,7 @@ describe('the tab filter in the real navigator (doc 09 §7, doc 17 §2)', () => 
     await fireEvent.changeText(screen.getByLabelText('Search transactions'), 'fresh');
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Settings' }));
-    await screen.findByText('Settings screen is not built yet');
+    await screen.findByText('Account set-up'); // the real Settings screen (Task 40)
     await fireEvent.press(screen.getByRole('tab', { name: 'Transactions' }));
 
     expect(await screen.findByRole('button', { name: 'Last month' })).toBeOnTheScreen();

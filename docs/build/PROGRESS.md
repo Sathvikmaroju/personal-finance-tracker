@@ -83,7 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
-- 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route).
+- 2026-12-26: `npm run check` → exit 0, 1525 passed (groups M, N done; only Onboarding is still a placeholder route). Note: commit 8872e42 (Settings route) was pushed while one test was red (filtersNavigation still expected the Settings placeholder); fixed forward in the next commit.
 - 2026-12-25: `npm run check` → exit 0, 1399 passed (group L done).
 - 2026-12-25: `npm run check` → exit 0, 1331 passed (group K done; routes 8d24361).
 - 2026-12-25: `npm run check` → exit 0, 1230 passed (group J done; routes registered fc0ba5d).
