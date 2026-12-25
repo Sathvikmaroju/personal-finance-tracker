@@ -11,7 +11,7 @@ import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { formatMoneyRow, MASKED, MASKED_LABEL } from '../../../format/money';
 import { StackHeader } from '../../../navigation/StackHeader';
-import { ServicesProvider } from '../../../ServicesContext';
+import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { AccountsScreen } from '../AccountsScreen';
 
@@ -45,7 +45,14 @@ async function seed(s: AppServices) {
 }
 
 function mockNavigation() {
-  return { navigate: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn() };
+  return { navigate: jest.fn(), isFocused: jest.fn(() => true), addListener: jest.fn(() => () => {}), setOptions: jest.fn() };
+}
+
+/** The write-observed services the screen itself gets, as the add sheet and the toast get them. */
+let observed: AppServices | null = null;
+function Grab() {
+  observed = useServices();
+  return null;
 }
 
 /**
@@ -67,6 +74,7 @@ function Host({ services, navigation }: { services: AppServices; navigation: Ret
   return (
     <ThemeProvider>
       <ServicesProvider services={services}>
+        <Grab />
         <StackHeader
           {...({ navigation: nav, route: { key: 'a', name: 'Accounts' }, options, back: undefined } as unknown as NativeStackHeaderProps)}
         />
@@ -295,5 +303,38 @@ describe('AccountsScreen: Hide all in the header (BD-16)', () => {
     expect(navigation.setOptions).toHaveBeenCalledWith(expect.objectContaining({ headerRight: expect.any(Function) }));
     expect(screen.getAllByRole('switch', { name: 'Hide all' })).toHaveLength(1);
     expect(screen.getByText('Off', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  describe('a write while the screen stays open (Phase 2 close fix: no focus event)', () => {
+    const spendObserved = async (rupees: number) => {
+      const accountsList = await observed!.accounts.listActive();
+      const bank = accountsList.find((a) => a.name === 'HDFC Bank')!;
+      const category = (await observed!.categories.list({ kind: 'out' }))[0]!;
+      await act(async () => {
+        unwrap(await observed!.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date: '2026-08-16', accountId: bank.id, categoryId: category.id }));
+      });
+    };
+
+    it('shows the new balance after a save, without a focus event', async () => {
+      const s = await realServices();
+      await seed(s);
+      await renderScreen(s);
+      expect(await screen.findByRole('button', { name: BANK })).toBeOnTheScreen();
+      await spendObserved(500);
+      expect(await screen.findByRole('button', { name: 'HDFC Bank, Bank account, ₹42,000' })).toBeOnTheScreen();
+    });
+
+    it('does not reload on a write while unfocused', async () => {
+      const s = await realServices();
+      await seed(s);
+      const navigation = mockNavigation();
+      navigation.isFocused.mockReturnValue(false);
+      await renderScreen(s, navigation);
+      expect(await screen.findByRole('button', { name: BANK })).toBeOnTheScreen();
+      const spy = jest.spyOn(s.accounts, 'listWithBalances');
+      await spendObserved(500);
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: BANK })).toBeOnTheScreen();
+    });
   });
 });

@@ -5,7 +5,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { PressOverlay } from '../../components/PressOverlay';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import {
   buildHomeModel,
@@ -18,7 +18,7 @@ import { useAddSheet } from '../add/AddSheetHost';
 
 /** Route `Home` of the Home stack (S-01, BD-38, no params). Register it as the stack root. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Home'>, 'navigate' | 'addListener'>;
+  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Home'>, 'navigate' | 'addListener' | 'isFocused'>;
 };
 
 /** Brief S-01 and doc 18 section 4: a skeleton shows only when the load takes longer than this. */
@@ -41,8 +41,11 @@ export function HomeScreen({ navigation }: Props) {
   const [showSkeleton, setShowSkeleton] = useState(false);
   const loadedVersion = useRef<number | null>(null);
   const loading = useRef(false);
+  /** A newer load makes every older answer stale: two quick writes never let the older read land last. */
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const mine = ++generation.current;
     loading.current = true;
     try {
       // Read the version first: a write that lands mid-load leaves it behind, so the next focus reloads.
@@ -53,6 +56,7 @@ export function HomeScreen({ navigation }: Props) {
         transactionQuery.hasAny(),
         preferences.get(),
       ]);
+      if (mine !== generation.current) return;
       setModel(
         buildHomeModel({
           summary,
@@ -66,9 +70,9 @@ export function HomeScreen({ navigation }: Props) {
       setLoadFailed(false);
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 section 5).
-      setLoadFailed(true);
+      if (mine === generation.current) setLoadFailed(true);
     } finally {
-      loading.current = false;
+      if (mine === generation.current) loading.current = false;
     }
   }, [accounts, transactionQuery, preferences, clock]);
 
@@ -85,6 +89,8 @@ export function HomeScreen({ navigation }: Props) {
       })();
     });
   }, [load, navigation, transactionQuery]);
+
+  useReloadOnWrite(navigation, () => void load());
 
   const waiting = model === null && !loadFailed;
   useEffect(() => {

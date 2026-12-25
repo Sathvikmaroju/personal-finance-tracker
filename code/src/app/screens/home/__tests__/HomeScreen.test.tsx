@@ -13,7 +13,7 @@ import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset } from '../../../../testfixtures/load';
 import { formatMoneyRow } from '../../../format/money';
 import { TabBarHeightProvider, useReportTabBarHeight } from '../../../navigation/TabBarHeight';
-import { ServicesProvider } from '../../../ServicesContext';
+import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { HomeScreen } from '../HomeScreen';
 
@@ -38,6 +38,7 @@ function nav() {
   const listeners: (() => void)[] = [];
   return {
     navigate: jest.fn(),
+    isFocused: jest.fn(() => true),
     addListener: jest.fn((_e: string, cb: () => void) => {
       listeners.push(cb);
       return () => {};
@@ -195,6 +196,79 @@ describe('HomeScreen (S-01, BD-38)', () => {
     await spend(s, id, 400);
     await act(async () => n.focus());
     expect(await screen.findByText('₹600')).toBeOnTheScreen();
+  });
+
+  describe('a write while the screen stays open (Phase 2 close fix: no focus event)', () => {
+    /** Hands the screen's own (write-observed) services to the test, as the add sheet and the toast get them. */
+    let observed: AppServices | null = null;
+    function Grab() {
+      observed = useServices();
+      return null;
+    }
+    async function renderWithGrab(s: AppServices, navigation = nav()) {
+      await render(
+        <ThemeProvider>
+          <ServicesProvider services={s}>
+            <Grab />
+            <HomeScreen navigation={navigation as never} />
+          </ServicesProvider>
+        </ThemeProvider>,
+      );
+      return navigation;
+    }
+    const spendObserved = async (accountId: string, rupees: number) => {
+      const category = (await observed!.categories.list({ kind: 'out' }))[0]!;
+      await act(async () => {
+        unwrap(await observed!.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date: '2026-08-16', accountId, categoryId: category.id }));
+      });
+    };
+
+    it('refreshes Money available after a save, without a focus event', async () => {
+      const s = await emptyServices();
+      const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+      await renderWithGrab(s);
+      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+      await spendObserved(id, 340);
+      expect(await screen.findByText('₹660')).toBeOnTheScreen();
+    });
+
+    it('two quick writes: an older load that resolves last never overwrites the newer one', async () => {
+      const s = await emptyServices();
+      const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+      await renderWithGrab(s);
+      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+      const real = s.accounts.summary.bind(s.accounts);
+      let releaseFirst: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (releaseFirst = resolve));
+      // The load after the first write reads ₹600 and is held back; the load after the second write reads ₹500 at once.
+      jest.spyOn(s.accounts, 'summary').mockImplementationOnce(async () => {
+        const stale = await real();
+        await gate;
+        return stale;
+      });
+      await spendObserved(id, 400);
+      await spendObserved(id, 100);
+      expect(await screen.findByText('₹500')).toBeOnTheScreen();
+      await act(async () => releaseFirst());
+      expect(screen.getByText('₹500')).toBeOnTheScreen();
+      expect(screen.queryByText('₹600')).toBeNull();
+    });
+
+    it('does not reload on a write while unfocused; it reloads on the next focus', async () => {
+      const s = await emptyServices();
+      const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+      const n = nav();
+      n.isFocused.mockReturnValue(false);
+      await renderWithGrab(s, n);
+      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+      const spy = jest.spyOn(s.accounts, 'summary');
+      await spendObserved(id, 340);
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.getByText('₹1,000')).toBeOnTheScreen();
+      n.isFocused.mockReturnValue(true);
+      await act(async () => n.focus());
+      expect(await screen.findByText('₹660')).toBeOnTheScreen();
+    });
   });
 
   it('decides the first-use state with the cheap hasAny read, never a full summary (Task 44a, doc 21 Home budget)', async () => {

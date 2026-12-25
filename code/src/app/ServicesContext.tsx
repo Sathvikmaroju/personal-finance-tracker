@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppServices } from '../application/createServices';
 import type { Account, AccountId, Category } from '../domain/entities';
 import type { Payee } from '../domain/payees';
@@ -263,6 +263,8 @@ function createLoader(
 const ServicesContext = createContext<AppServices | null>(null);
 const NO_PREWARM: Prewarm = { ...EMPTY, loaded: false, error: false, retry: () => {} };
 const PrewarmContext = createContext<Prewarm>(NO_PREWARM);
+/** Counts the successful writes and Undos. Its own context, so only a reader of the tick re-renders on a write. */
+const WriteTickContext = createContext(0);
 
 /**
  * Gives every screen the services built at startup (phase-2 Task 22). `app/` reaches data only through these.
@@ -293,12 +295,23 @@ export function ServicesProvider({ services, children }: { services: AppServices
     return loader.stop;
   }, [loader]);
 
-  const observed = useMemo(() => withWriteNotice(services, loader.enqueue), [services, loader]);
+  const [writeTick, setWriteTick] = useState(0);
+  const onWrite = useCallback(
+    (scope: Scope) => {
+      loader.enqueue(scope);
+      setWriteTick((t) => t + 1);
+    },
+    [loader],
+  );
+
+  const observed = useMemo(() => withWriteNotice(services, onWrite), [services, onWrite]);
   const prewarm = useMemo<Prewarm>(() => ({ ...data, ...status, retry: loader.retry }), [data, status, loader]);
 
   return (
     <ServicesContext.Provider value={observed}>
-      <PrewarmContext.Provider value={prewarm}>{children}</PrewarmContext.Provider>
+      <PrewarmContext.Provider value={prewarm}>
+        <WriteTickContext.Provider value={writeTick}>{children}</WriteTickContext.Provider>
+      </PrewarmContext.Provider>
     </ServicesContext.Provider>
   );
 }
@@ -312,4 +325,26 @@ export function useServices(): AppServices {
 /** The add sheet's pre-warmed data (doc 21 §3). Reading it makes no service call. */
 export function usePrewarm(): Prewarm {
   return useContext(PrewarmContext);
+}
+
+/** A counter that goes up after every successful write and Undo made through `useServices()`. Read it to know that data moved. */
+export function useWriteTick(): number {
+  return useContext(WriteTickContext);
+}
+
+/**
+ * Runs `reload` after a write or Undo while the screen is focused. A screen that stays open under the add sheet (a
+ * Modal) gets no `focus` event, so this is how it learns. An unfocused screen skips the tick: its own focus reload
+ * (the `dataVersion` check) picks the write up when the user comes back.
+ */
+export function useReloadOnWrite(navigation: { isFocused: () => boolean }, reload: () => void): void {
+  const tick = useWriteTick();
+  const seen = useRef(tick);
+  const latest = useRef({ navigation, reload });
+  latest.current = { navigation, reload };
+  useEffect(() => {
+    if (tick === seen.current) return;
+    seen.current = tick;
+    if (latest.current.navigation.isFocused()) latest.current.reload();
+  }, [tick]);
 }

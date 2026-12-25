@@ -9,7 +9,7 @@ import { RowGroup } from '../../components/RowGroup';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList, TransactionListFilter } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useFilterState, type FilterState } from '../../viewmodels/filterModel';
 import {
@@ -31,7 +31,7 @@ import { FilterBar } from './FilterBar';
  * (FX-01); the search and filter bar (S-10, Task 33) is the list's header.
  */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionList'>, 'navigate' | 'addListener'>;
+  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionList'>, 'navigate' | 'addListener' | 'isFocused'>;
   route?: { params?: { filter?: TransactionListFilter } };
 };
 
@@ -170,6 +170,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
       })();
     });
   }, [load, navigation, transactionQuery]);
+
+  useReloadOnWrite(navigation, () => void load());
 
   const loadMore = useCallback(async (retry: boolean) => {
     const current = dataRef.current;

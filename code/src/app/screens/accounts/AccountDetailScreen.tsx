@@ -7,13 +7,13 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { ARCHIVED_BANNER, buildAccountDetailModel, type AccountDetailModel } from '../../viewmodels/accountDetailModel';
 
 /** Route `AccountDetail { accountId }` of the Home stack (S-12). The title is the account name, set once it loads. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'AccountDetail'>, 'navigate' | 'addListener' | 'setOptions'>;
+  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'AccountDetail'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
   route: { params: { accountId: string } };
 };
 
@@ -36,8 +36,11 @@ export function AccountDetailScreen({ navigation, route }: Props) {
   /** The `canonical_version` the screen was read at: a return reloads only when it has moved. */
   const loadedVersion = useRef<number | null>(null);
   const loading = useRef(false);
+  /** A newer load makes every older answer stale: two quick writes never let the older read land last. */
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const mine = ++generation.current;
     loading.current = true;
     try {
       // Read before the data, so a write that lands mid-load leaves the stored version behind and the next return reloads.
@@ -49,6 +52,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
         categories.list({ includeSystem: true }),
         preferences.get(),
       ]);
+      if (mine !== generation.current) return;
       const found = list.find(({ account }) => account.id === accountId);
       if (found === undefined) throw new Error('account not found');
       const next = buildAccountDetailModel(found.account, found.balance, page.rows, {
@@ -65,9 +69,9 @@ export function AccountDetailScreen({ navigation, route }: Props) {
       navigation.setOptions({ title: next.title });
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 section 5), never an exception.
-      setLoadFailed(true);
+      if (mine === generation.current) setLoadFailed(true);
     } finally {
-      loading.current = false;
+      if (mine === generation.current) loading.current = false;
     }
   }, [accounts, transactionQuery, categories, preferences, clock, accountId, navigation]);
 
@@ -85,6 +89,8 @@ export function AccountDetailScreen({ navigation, route }: Props) {
       })();
     });
   }, [load, navigation, transactionQuery]);
+
+  useReloadOnWrite(navigation, () => void load());
 
   const bringBack = useCallback(async () => {
     setNotice(null);

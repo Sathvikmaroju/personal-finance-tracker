@@ -9,7 +9,7 @@ import { buildD02 } from '../../../../testfixtures/d02';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset, type LoadedDataset } from '../../../../testfixtures/load';
 import { formatMoneyRow, MASKED, MASKED_LABEL } from '../../../format/money';
-import { ServicesProvider } from '../../../ServicesContext';
+import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { summaryLine } from '../../../viewmodels/transactionListModel';
 import { TransactionsScreen } from '../TransactionsScreen';
@@ -33,6 +33,7 @@ function mockNavigation() {
   const focusHandlers: (() => void)[] = [];
   return {
     navigate: jest.fn(),
+    isFocused: jest.fn(() => true),
     addListener: jest.fn((_event: string, handler: () => void) => {
       focusHandlers.push(handler);
       return () => {};
@@ -46,11 +47,18 @@ function mockNavigation() {
   };
 }
 
-async function renderScreen(services: AppServices, filter?: Parameters<typeof TransactionsScreen>[0]['route']) {
-  const navigation = mockNavigation();
+/** The write-observed services the screen itself gets, as the add sheet and the toast get them. */
+let observed: AppServices | null = null;
+function Grab() {
+  observed = useServices();
+  return null;
+}
+
+async function renderScreen(services: AppServices, filter?: Parameters<typeof TransactionsScreen>[0]['route'], navigation = mockNavigation()) {
   const utils = await render(
     <ThemeProvider>
       <ServicesProvider services={services}>
+        <Grab />
         <TransactionsScreen navigation={navigation} route={filter} />
       </ServicesProvider>
     </ThemeProvider>,
@@ -302,6 +310,59 @@ describe('TransactionsScreen states', () => {
       expect(list).not.toHaveBeenCalled();
       expect(summary).not.toHaveBeenCalled();
       expect(loadedItems()).toBe(before);
+    });
+
+    it('a save and then an Undo update the list without a focus event (Phase 2 close fix)', async () => {
+      const { s } = await withOneEntry();
+      await renderScreen(s);
+      await screen.findByText('1 transaction · ₹100 spent · ₹0 in');
+      const bank = (await s.accounts.listActive())[0]!;
+      const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
+      await act(async () => {
+        unwrap(await observed!.transactions.record({ chip: 'Spent', amount: paise(25000), date: '2026-08-16', accountId: bank.id, categoryId: food.id, payeeName: 'Udupi Cafe' }));
+      });
+      expect(await screen.findByText('Udupi Cafe')).toBeOnTheScreen();
+      expect(await screen.findByText('2 transactions · ₹350 spent · ₹0 in')).toBeOnTheScreen();
+      await act(async () => {
+        unwrap(await observed!.undo.apply());
+      });
+      await waitFor(() => expect(screen.queryByText('Udupi Cafe')).toBeNull());
+      expect(await screen.findByText('1 transaction · ₹100 spent · ₹0 in')).toBeOnTheScreen();
+    });
+
+    it('a delete elsewhere and then its Undo bring the row back without a focus event (Phase 2 close fix)', async () => {
+      const { s, spend } = await withOneEntry();
+      const id = await spend(250, 'Udupi Cafe');
+      await renderScreen(s);
+      expect(await screen.findByText('Udupi Cafe')).toBeOnTheScreen();
+      await act(async () => {
+        unwrap(await observed!.transactions.delete(id as never, false));
+      });
+      await waitFor(() => expect(screen.queryByText('Udupi Cafe')).toBeNull());
+      await act(async () => {
+        unwrap(await observed!.undo.apply());
+      });
+      expect(await screen.findByText('Udupi Cafe')).toBeOnTheScreen();
+    });
+
+    it('a write while unfocused does not reload; the next focus does', async () => {
+      const { s, spend } = await withOneEntry();
+      const navigation = mockNavigation();
+      navigation.isFocused.mockReturnValue(false);
+      await renderScreen(s, undefined, navigation);
+      await screen.findByText('1 transaction · ₹100 spent · ₹0 in');
+      const list = jest.spyOn(s.transactionQuery, 'list');
+      const bank = (await s.accounts.listActive())[0]!;
+      const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
+      await act(async () => {
+        unwrap(await observed!.transactions.record({ chip: 'Spent', amount: paise(25000), date: '2026-08-16', accountId: bank.id, categoryId: food.id, payeeName: 'Udupi Cafe' }));
+      });
+      expect(list).not.toHaveBeenCalled();
+      expect(screen.queryByText('Udupi Cafe')).toBeNull();
+      navigation.isFocused.mockReturnValue(true);
+      await navigation.focus();
+      expect(await screen.findByText('Udupi Cafe')).toBeOnTheScreen();
+      void spend;
     });
 
     it('after a write, a return reloads the list and the summary', async () => {

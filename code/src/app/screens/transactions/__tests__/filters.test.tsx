@@ -31,6 +31,7 @@ function mockNavigation() {
   const focusHandlers: (() => void)[] = [];
   return {
     navigate: jest.fn(),
+    isFocused: jest.fn(() => true),
     addListener: jest.fn((_event: string, handler: () => void) => {
       focusHandlers.push(handler);
       return () => {};

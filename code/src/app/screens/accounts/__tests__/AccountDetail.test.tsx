@@ -7,7 +7,7 @@ import type { Result } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { MASKED, MASKED_LABEL } from '../../../format/money';
-import { ServicesProvider } from '../../../ServicesContext';
+import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { ARCHIVED_BANNER } from '../../../viewmodels/accountDetailModel';
 import { AccountDetailScreen } from '../AccountDetailScreen';
@@ -31,6 +31,7 @@ function mockNavigation() {
   return {
     navigate: jest.fn(),
     setOptions: jest.fn(),
+    isFocused: jest.fn(() => true),
     addListener: jest.fn((_event: string, handler: () => void) => {
       focusHandlers.push(handler);
       return () => {};
@@ -43,11 +44,18 @@ function mockNavigation() {
   };
 }
 
-async function renderScreen(services: AppServices, accountId: string) {
-  const navigation = mockNavigation();
+/** The write-observed services the screen itself gets, as the add sheet and the toast get them. */
+let observed: AppServices | null = null;
+function Grab() {
+  observed = useServices();
+  return null;
+}
+
+async function renderScreen(services: AppServices, accountId: string, navigation = mockNavigation()) {
   const utils = await render(
     <ThemeProvider>
       <ServicesProvider services={services}>
+        <Grab />
         <AccountDetailScreen navigation={navigation} route={{ params: { accountId } }} />
       </ServicesProvider>
     </ThemeProvider>,
@@ -70,6 +78,59 @@ async function seedFifteen(s: AppServices) {
 const rowButtons = () => screen.queryAllByLabelText(/ spent, /);
 
 describe('AccountDetailScreen (S-12, G-61)', () => {
+  describe('a write while the screen stays open (Phase 2 close fix: no focus event)', () => {
+    const spendObserved = async (accountId: string, rupees: number) => {
+      const [category] = await observed!.categories.list({ kind: 'out' });
+      await act(async () => {
+        unwrap(await observed!.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date: '2026-08-16', accountId, categoryId: category!.id }));
+      });
+    };
+
+    it('shows the new balance after a save, without a focus event', async () => {
+      const s = await realServices();
+      const id = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+      await renderScreen(s, id);
+      expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+      await spendObserved(id, 500);
+      expect(await screen.findByText('₹42,000')).toBeOnTheScreen();
+    });
+
+    it('two quick writes: an older load that resolves last never overwrites the newer one', async () => {
+      const s = await realServices();
+      const id = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+      await renderScreen(s, id);
+      expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+      const real = s.accounts.listWithBalances.bind(s.accounts);
+      let releaseFirst: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (releaseFirst = resolve));
+      // The load after the first write reads ₹42,000 and is held back; the load after the second reads ₹41,900 at once.
+      jest.spyOn(s.accounts, 'listWithBalances').mockImplementationOnce(async (...args) => {
+        const stale = await real(...args);
+        await gate;
+        return stale;
+      });
+      await spendObserved(id, 500);
+      await spendObserved(id, 100);
+      expect(await screen.findByText('₹41,900')).toBeOnTheScreen();
+      await act(async () => releaseFirst());
+      expect(screen.getByText('₹41,900')).toBeOnTheScreen();
+      expect(screen.queryByText('₹42,000')).toBeNull();
+    });
+
+    it('does not reload on a write while unfocused', async () => {
+      const s = await realServices();
+      const id = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+      const navigation = mockNavigation();
+      navigation.isFocused.mockReturnValue(false);
+      await renderScreen(s, id, navigation);
+      expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+      const spy = jest.spyOn(s.accounts, 'listWithBalances');
+      await spendObserved(id, 500);
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.getByText('₹42,500')).toBeOnTheScreen();
+    });
+  });
+
   it('shows the asset balance line from the service, titled with the account name', async () => {
     const s = await realServices();
     const id = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));

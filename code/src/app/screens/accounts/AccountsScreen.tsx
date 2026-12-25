@@ -8,13 +8,13 @@ import { RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildAccountsModel, type AccountsModel, type AccountsSection } from '../../viewmodels/accountsModel';
 
 /** Route `Accounts` of the Home stack (S-11, title "Accounts", no params). */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Accounts'>, 'navigate' | 'addListener' | 'setOptions'>;
+  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Accounts'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
 };
 
 /** Brief S-01 and doc 18 §4: a skeleton shows only when the load takes longer than this. */
@@ -63,6 +63,8 @@ export function AccountsScreen({ navigation }: Props) {
     void load();
     return navigation.addListener('focus', () => void load());
   }, [load, navigation]);
+
+  useReloadOnWrite(navigation, () => void load());
 
   // Skeleton only after 300 ms, and only while the first load has neither finished nor failed.
   const waiting = loaded === null && !loadFailed;
