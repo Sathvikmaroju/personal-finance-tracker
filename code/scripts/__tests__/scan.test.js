@@ -44,6 +44,7 @@ test.each([
   ['zero-width space', 'const a' + ch(0x200b) + ' = 1;'],
   ['general punctuation space', "s.replace(/[" + ch(0x2000) + '-' + ch(0x206f) + "]/g, '');"],
   ['mojibake', '// doc 04 ' + ch(0xc2) + ch(0xa7) + '6'],
+  ['C1 control (NEL, a Windows-1252 ellipsis read as Latin-1)', "'Opening the database" + ch(0x85) + "'"],
 ])('SRC-CHARS fails on %s', (_name, source) => {
   expect(rules([{ path: 'src/domain/x.ts', source }])).toContain('SRC-CHARS');
   expect(rules([{ path: 'src/domain/__tests__/x.test.ts', source }])).toContain('SRC-CHARS');

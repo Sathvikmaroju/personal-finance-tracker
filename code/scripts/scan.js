@@ -43,9 +43,9 @@ function resolve(file, spec) {
 }
 
 // SRC-CHARS: characters that are invisible or corrupt in source (written as escapes so this file has none).
-// BOM; C0 controls except tab, LF, CR; combining marks; zero-width and General Punctuation spaces/joiners;
+// BOM; C0 controls except tab, LF, CR; C1 controls; combining marks; zero-width and General Punctuation spaces/joiners;
 // and the UTF-8-read-as-Latin-1 mojibake pair (e.g. the bytes of a section sign shown as two characters).
-const SRC_CHARS_RE = /[\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F\u0300-\u036F\u2000-\u200F\u2028-\u202F\u2060-\u206F]|\u00C2[\u0080-\u00BF]/;
+const SRC_CHARS_RE = /[\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F\u0080-\u009F\u0300-\u036F\u2000-\u200F\u2028-\u202F\u2060-\u206F]|\u00C2[\u0080-\u00BF]/;
 
 function scanSources(files) {
   const violations = [];
