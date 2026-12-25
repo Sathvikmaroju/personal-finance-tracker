@@ -2,12 +2,12 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { PressOverlay } from './PressOverlay';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'text';
 
 type Props = {
   label: string;
   onPress: () => void;
-  /** Primary `acc600` fill; secondary a bordered outline; destructive the `crit` fill (prototype 894, 914, 921-922). */
+  /** Primary `acc600` fill; secondary a bordered outline; destructive the `crit` fill (prototype 894, 914, 921-922). Text: no fill and no border, `n600` label ("Skip this", prototype 3939), 48 dp high. */
   variant?: ButtonVariant;
   /** A disabled button keeps its place, ignores presses and reports `disabled`. Its label says why (FX-26). */
   disabled?: boolean;
@@ -37,7 +37,9 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
       ? colors.onAccent
       : variant === 'destructive'
         ? colors.onCrit
-        : colors.n800;
+        : variant === 'text'
+          ? colors.n600
+          : colors.n800;
 
   return (
     <Pressable
@@ -50,7 +52,7 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
       style={[
         styles.button,
         {
-          minHeight: fullWidth ? 50 : 48,
+          minHeight: fullWidth && variant !== 'text' ? 50 : 48,
           borderRadius: radius.md,
           backgroundColor: fill,
           borderWidth: variant === 'secondary' && !inactive ? 1 : 0,

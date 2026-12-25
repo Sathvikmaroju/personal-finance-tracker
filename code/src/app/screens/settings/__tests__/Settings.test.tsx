@@ -45,15 +45,17 @@ const renderScreen = (s: AppServices = services) =>
   );
 
 describe('SettingsScreen', () => {
-  it('shows exactly the two working rows with count subtitles, no rupee amount, and the closing note', async () => {
+  it('shows exactly the three working rows with count subtitles, no rupee amount, and the closing note', async () => {
     const view = await renderScreen();
     const accountCount = (await services.accounts.listActive()).length;
     const categoryCount = (await services.categories.list()).length;
     await screen.findByText(`${accountCount} accounts`);
     expect(screen.getByRole('button', { name: `Account set-up, ${accountCount} accounts` })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Categories, ${categoryCount} categories` })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Getting started, Replay the first-run setup' })).toBeTruthy();
+    expect(screen.getAllByRole('button')).toHaveLength(3);
     expect(screen.getByText('Your money')).toBeTruthy();
+    expect(screen.getByText('App')).toBeTruthy();
     expect(
       screen.getByText('Everything lives on this device. There is no account, no sync, and no bank connection.'),
     ).toBeTruthy();
@@ -63,7 +65,7 @@ describe('SettingsScreen', () => {
   it('leaves out the undecided rows (G-60 theme and paise, G-41 month start) and the later-phase rows', async () => {
     await renderScreen();
     await screen.findByText(/accounts$/);
-    for (const text of [/paise/i, /theme/i, /month start/i, /Preferences/, /Hide all/, /About/, /Getting started/]) {
+    for (const text of [/paise/i, /theme/i, /month start/i, /Preferences/, /Hide all/, /About/]) {
       expect(screen.queryByText(text)).toBeNull();
     }
   });
@@ -75,6 +77,13 @@ describe('SettingsScreen', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('AccountSetup');
     await fireEvent.press(screen.getByRole('button', { name: /^Categories/ }));
     expect(navigation.navigate).toHaveBeenLastCalledWith('Categories');
+  });
+
+  it('opens Getting started on the Onboarding route (BD-36, S-31)', async () => {
+    await renderScreen();
+    await screen.findByText(/accounts$/);
+    await fireEvent.press(screen.getByRole('button', { name: /^Getting started/ }));
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Onboarding');
   });
 
   it('shows a plain message with Retry when a read rejects, then recovers', async () => {

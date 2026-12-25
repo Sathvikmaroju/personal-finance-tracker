@@ -16,6 +16,7 @@ import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
 import { formatDate, formatTime } from '../../format/dates';
 import { formatMoneyDetail, formatMoneyRow, formatTypedAmount } from '../../format/money';
+import { timedMark, useOpenMark } from '../../perf/marks';
 import { usePrewarm, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radiusFull } from '../../theme/tokens';
@@ -106,7 +107,8 @@ function sheetReducer(state: AddState, action: SheetAction): AddState {
   }
 }
 
-export type AddSheetSession = { id: number; preset?: AddPreset };
+/** `onSaved` belongs to one open: it runs after that entry is saved. */
+export type AddSheetSession = { id: number; preset?: AddPreset; onSaved?: () => void };
 
 type Props = {
   visible: boolean;
@@ -131,6 +133,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const toast = useToast();
   const prewarm = usePrewarm();
   const { height } = useWindowDimensions();
+  useOpenMark(session.id, visible); // dev-only timing (Task 41); a release build does nothing
   const compact = height < COMPACT_HEIGHT;
   const firstTile = useRef<HostInstance>(null);
   const allTile = useRef<HostInstance>(null);
@@ -294,11 +297,13 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     }
     saving.current = true;
     setMessage(null);
+    const { onSaved } = session; // read now: a later open must not change which callback this save runs
     onClose(); // optimistic: the sheet closes now and comes back intact if the write fails
     try {
-      const result = await services.transactions.record(cmd);
+      const result = await timedMark('save_ms', () => services.transactions.record(cmd));
       if (result.ok) {
         toast.show(successMessage(cmd), { undoable: true });
+        onSaved?.();
       } else {
         setMessage(result.error.message);
         onReopen();

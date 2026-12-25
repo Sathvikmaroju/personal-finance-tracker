@@ -32,7 +32,9 @@
     "web": "expo start --web",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "check": "node scripts/check.js"
+    "check": "node scripts/check.js",
+    "perf": "jest --config jest.perf.config.js",
+    "apk:size": "node scripts/apk-size.js"
   },
   "private": true,
   "jest": {

@@ -15,7 +15,7 @@ const NOTE = 'Everything lives on this device. There is no account, no sync, and
 
 /**
  * S-19 Settings (BD-36): only the rows that work in this phase. "Your money" holds Account set-up and Categories, each
- * with a count and no balance (D-14). Getting started arrives with Task 42.
+ * with a count and no balance (D-14). "App" holds Getting started, which replays onboarding (S-31, Task 42).
  */
 export function SettingsScreen({ navigation }: Props) {
   const { accounts, categories } = useServices();
@@ -66,6 +66,17 @@ export function SettingsScreen({ navigation }: Props) {
             iconName="tag"
             chevron
             onPress={() => navigation.navigate('Categories')}
+          />
+        </RowGroup>
+      </Section>
+      <Section title="App">
+        <RowGroup>
+          <Row
+            title="Getting started"
+            sub="Replay the first-run setup"
+            iconName="check"
+            chevron
+            onPress={() => navigation.navigate('Onboarding')}
           />
         </RowGroup>
       </Section>

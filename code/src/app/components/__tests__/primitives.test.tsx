@@ -13,7 +13,7 @@ function inTheme(node: React.ReactElement) {
 }
 
 describe('Button', () => {
-  it.each(['primary', 'secondary', 'destructive'] as const)('shows its label and calls onPress (%s)', async (variant) => {
+  it.each(['primary', 'secondary', 'destructive', 'text'] as const)('shows its label and calls onPress (%s)', async (variant) => {
     const onPress = jest.fn();
     await render(inTheme(<Button label="Save" variant={variant} onPress={onPress} />));
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));

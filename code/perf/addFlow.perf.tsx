@@ -1,0 +1,230 @@
+/// <reference types="node" />
+/**
+ * Add-flow cost gate and wall-clock record (phase-2 Task 41; BD-25 to BD-28, BD-33; doc 21 section 2a).
+ *
+ * GATED (deterministic, no timing): rows and cells read per save, and per add-sheet open, on D-14-shaped data at 1k
+ * and 10k rows, counted with `countingExecutor`. A change to a pinned number fails until it is re-pinned on purpose.
+ *
+ * RECORDED, never failing: wall-clock p50 and p95 of `transactions.record()` on node:sqlite and of an `<AddSheet>`
+ * first mount in the React test renderer. This is JavaScript and SQLite work only: no native layout, no paint, no phone CPU.
+ *
+ * Run with `npm run perf`. `npm test` does not match this file.
+ */
+import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import { createServices, type AppServices } from '../src/application/createServices';
+import { paise } from '../src/domain/money';
+import type { Result } from '../src/domain/result';
+import { ToastHost } from '../src/app/components/ToastHost';
+import { setPerfSink, timedMark } from '../src/app/perf/marks';
+import { AddSheetHost, useAddSheet } from '../src/app/screens/add/AddSheetHost';
+import { ServicesProvider, usePrewarm, type Prewarm } from '../src/app/ServicesContext';
+import { ThemeProvider } from '../src/app/theme/ThemeProvider';
+import { ANCHOR_DATE, ANCHOR_TIMESTAMP, testClock } from '../src/testfixtures/clock';
+import { countingExecutor, type Counted } from '../src/testfixtures/countingExecutor';
+import { loadD14, type LoadedD14 } from '../src/testfixtures/d14';
+import { seededIdGenerator } from '../src/testfixtures/ids';
+import type { SqlDatabase } from '../src/data/sqlite/sqlDatabase';
+
+// The documented Jest mock for safe-area-context (it has no native module under Jest).
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+jest.setTimeout(900000);
+
+const SIZES = [1000, 10000] as const;
+type Size = (typeof SIZES)[number];
+const WARMUP = 5;
+const SAVE_SAMPLES = 40;
+const MOUNT_SAMPLES = 8;
+/** Doc 21 section 2: the p95 budget for a save is 80 ms (BD-33 fallback trigger). */
+const SAVE_P95_BUDGET_MS = 80;
+
+interface Cost {
+  reads: number;
+  rows: number;
+  cells: number;
+}
+const costOf = (counted: Counted<SqlDatabase>): Cost => ({
+  reads: counted.reads.length,
+  rows: counted.reads.reduce((n, r) => n + r.rows, 0),
+  cells: counted.reads.reduce((n, r) => n + r.columnsPerRow.reduce((a, c) => a + c, 0), 0),
+});
+
+/**
+ * Pinned on the first green run (2026-12-26), dataset D-14 at the stated size (seed "pf-tracker-v1", D-02 account and
+ * category structure, scaled by density), one Spent save with a payee from the Card account (the account with the most rows).
+ * `save` is `transactions.record()` alone; `prewarm` is the three reads the add sheet's cache makes after that save
+ * (quick categories of kind out, the Spent default account, six recent payees).
+ * A change here changes the cost of every save: re-pin it on purpose.
+ */
+const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
+  1000: { save: { reads: 11, rows: 736, cells: 2392 }, prewarm: { reads: 5, rows: 241, cells: 683 } },
+  10000: { save: { reads: 11, rows: 8060, cells: 24364 }, prewarm: { reads: 5, rows: 2217, cells: 4635 } },
+};
+
+function unwrap<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
+  return r.value;
+}
+
+function percentile(sorted: number[], p: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+}
+const ms = (n: number): string => (Math.round(n * 10) / 10).toString();
+
+interface Row {
+  size: Size;
+  what: string;
+  p50: number;
+  p95: number;
+  n: number;
+}
+const table: Row[] = [];
+const extra: string[] = [];
+function record(size: Size, what: string, samples: number[]) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  table.push({ size, what, p50: percentile(sorted, 0.5), p95: percentile(sorted, 0.95), n: samples.length });
+}
+
+afterAll(() => {
+  const lines = [
+    '',
+    'desktop proxy (node:sqlite, test renderer); not the reference phone',
+    'rows  measure                      p50 ms   p95 ms   samples',
+    ...table.map((r) => `${String(r.size).padEnd(5)} ${r.what.padEnd(28)} ${ms(r.p50).padStart(6)}   ${ms(r.p95).padStart(6)}   ${r.n}`),
+    ...extra,
+    '',
+  ];
+  process.stdout.write(lines.join('\n'));
+});
+
+let seen: Prewarm;
+let openSheet: () => void;
+function Probe() {
+  seen = usePrewarm();
+  openSheet = useAddSheet().open;
+  return null;
+}
+
+async function mountSheet(services: AppServices) {
+  return render(
+    <ThemeProvider>
+      <ServicesProvider services={services}>
+        <ToastHost>
+          <AddSheetHost>
+            <Probe />
+          </AddSheetHost>
+        </ToastHost>
+      </ServicesProvider>
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+});
+
+test('a save mark prints a label and whole milliseconds only, and passes the result and a throw through', async () => {
+  const lines: string[] = [];
+  setPerfSink((line) => lines.push(line));
+  try {
+    await expect(timedMark('save_ms', async () => 'result')).resolves.toBe('result');
+    await expect(timedMark('save_ms', async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+  } finally {
+    setPerfSink(null);
+  }
+  expect(lines).toHaveLength(2);
+  for (const line of lines) expect(line).toMatch(/^\[perf\] save_ms=\d+$/);
+});
+
+describe.each(SIZES)('D-14 at %i rows', (size) => {
+  let data: LoadedD14;
+  let counted: Counted<SqlDatabase>;
+  let services: AppServices;
+  const saveCmd = () => ({
+    chip: 'Spent' as const,
+    amount: paise(34000),
+    date: ANCHOR_DATE,
+    accountId: data.accountIds.Card,
+    categoryId: data.categoryIds['Food & Groceries'],
+    payeeName: 'Fresh Mart',
+  });
+
+  beforeAll(async () => {
+    data = await loadD14(size);
+    counted = countingExecutor(data.db);
+    services = unwrap(
+      await createServices({ db: counted.executor, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator(`d14-count-${size}`) }),
+    );
+  });
+  afterAll(async () => {
+    await data.db.close();
+  });
+
+  test('the dataset holds the stated number of rows', () => {
+    expect(data.transactionCount).toBe(size);
+  });
+
+  test('a save reads exactly the pinned rows and cells, and its cache refresh too', async () => {
+    counted.reset();
+    unwrap(await services.transactions.record(saveCmd()));
+    const save = costOf(counted);
+    counted.reset();
+    await services.transactionQuery.quickCategories('out');
+    await services.transactionQuery.defaultAccount('Spent');
+    await services.payees.recent(6);
+    const prewarm = costOf(counted);
+    extra.push(`${size} rows: save reads ${JSON.stringify(save)}; cache refresh reads ${JSON.stringify(prewarm)}`);
+    expect({ save, prewarm }).toEqual(PINNED[size]);
+  });
+
+  test('an add-sheet open reads zero rows (service reads only; the Modal content remounts on a device)', async () => {
+    const openMs: number[] = [];
+    const marks: string[] = [];
+    setPerfSink((line) => marks.push(line));
+    try {
+      // One unrecorded mount first: the first one pays for module and JIT warm-up.
+      for (let i = -1; i < MOUNT_SAMPLES; i += 1) {
+        const view = await mountSheet(services);
+        await waitFor(() => expect(seen.loaded).toBe(true));
+        counted.reset();
+        const t0 = performance.now();
+        await act(async () => openSheet());
+        if (i >= 0) openMs.push(performance.now() - t0);
+        expect(screen.getByRole('header', { name: 'Record something' })).toBeOnTheScreen();
+        expect(counted.reads).toEqual([]);
+        await view.unmount();
+      }
+    } finally {
+      setPerfSink(null);
+    }
+    record(size, 'add sheet first mount+open', openMs);
+    // The dev mark names a label and whole milliseconds only (doc 20 section 3).
+    expect(marks.length).toBeGreaterThan(0);
+    for (const line of marks) expect(line).toMatch(/^\[perf\] add_sheet_open_ms=\d+$/);
+  });
+
+  test('records the Home first-use count read (summary over all rows), which is not gated', async () => {
+    counted.reset();
+    const t0 = performance.now();
+    const summary = await services.transactionQuery.summary({ period: 'all' });
+    const took = performance.now() - t0;
+    extra.push(`${size} rows: Home summary({period:'all'}) reads ${JSON.stringify(costOf(counted))} in ${ms(took)} ms (count ${summary.count})`);
+    expect(summary.count).toBeGreaterThan(0);
+  });
+
+  test('wall-clock of transactions.record() is recorded; BD-33 is reported if the p95 is over budget', async () => {
+    const plain = unwrap(
+      await createServices({ db: data.db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator(`d14-time-${size}`) }),
+    );
+    const samples: number[] = [];
+    for (let i = 0; i < WARMUP + SAVE_SAMPLES; i += 1) {
+      const t0 = performance.now();
+      unwrap(await plain.transactions.record(saveCmd()));
+      if (i >= WARMUP) samples.push(performance.now() - t0);
+    }
+    record(size, 'transactions.record()', samples);
+    const p95 = percentile([...samples].sort((a, b) => a - b), 0.95);
+    if (p95 > SAVE_P95_BUDGET_MS) extra.push(`BD-33 TRIGGER: ${size} rows save p95 ${ms(p95)} ms is over ${SAVE_P95_BUDGET_MS} ms; report to the owner`);
+  });
+});

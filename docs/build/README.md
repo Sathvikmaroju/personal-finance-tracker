@@ -59,3 +59,17 @@ A parallel agent may run in its own git worktree (Agent isolation "worktree"). R
 3. The main thread never runs `git worktree remove --force` on a worktree that still holds a link. Check first: `Get-Item <wt>\code\node_modules` must not exist or must not be a Junction. A forced remove follows the junction and deletes the real `node_modules` (this happened once; repaired with `npm ci`).
 4. The main thread copies or applies the agent's diff, runs `npm run check` in the main tree, then removes the worktree and its branch.
 
+
+## Build size check (BD-25, BD-42)
+
+The release APK for one ABI (arm64) must be at most 25,000,000 bytes (the stricter reading of "25 MB"; the owner may choose 25 MiB).
+
+- After any release build, run `npm run apk:size -- <path-to-apk>` in `code/` and record the size in the task log. The script exits 1 above the limit.
+- A local build needs an Android toolchain. None exists (BD-42), so do not set one up for this.
+- Otherwise the owner runs one EAS cloud build at phase close: `npx eas-cli build -p android --profile preview`. It uploads the project and counts against the 15 free builds. Download the APK from the build page, then run the size check on it.
+- The `preview` profile in `code/eas.json` builds an APK with `-PreactNativeArchitectures=arm64-v8a` (the React Native Gradle property, verified in the installed `@react-native/gradle-plugin`). The EAS docs name no architecture key, so after the first build confirm that the APK holds only `lib/arm64-v8a`.
+- The app has no networking and no OTA updates: `eas.json` sets no `channel`, and no `eas update` is ever run.
+
+## Add-flow cost gate (BD-28, BD-33)
+
+`npm run check` runs `npm run perf` after the tests. It gates the rows and cells that one save and one add-sheet open read, on D-14-shaped data at 1k and 10k rows (`code/perf/addFlow.perf.tsx`). It also prints a wall-clock table under the heading "desktop proxy (node:sqlite, test renderer); not the reference phone". The wall-clock numbers never fail the check. Device timing comes from the dev-only `[perf] add_sheet_open_ms=N` and `[perf] save_ms=N` lines in the Metro console; frame rate comes from Expo Go's Perf Monitor.

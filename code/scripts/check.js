@@ -51,4 +51,6 @@ if (!runScans()) process.exit(1);
 if (scanOnly) process.exit(0);
 if (!run('typecheck', 'node_modules/typescript/bin/tsc', ['--noEmit'])) process.exit(1);
 if (!run('tests', 'node_modules/jest/bin/jest.js', [])) process.exit(1);
+// The add-flow read-count gate (phase-2 Task 41). It also prints a wall-clock record that never fails the check.
+if (!run('perf (add-flow read counts; wall-clock is recorded only)', 'node_modules/jest/bin/jest.js', ['--config', 'jest.perf.config.js'])) process.exit(1);
 process.exit(0);
