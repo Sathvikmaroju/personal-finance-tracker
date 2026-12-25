@@ -74,7 +74,7 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [ ] T40 Settings (S-19, BD-36)
 - [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
 - [ ] T42 Onboarding (S-31, BD-37) and Getting started
-- [~] T43 Edit transaction (S-09, C-33)
+- [x] T43 Edit transaction (S-09, C-33) (10401ae)
 - [ ] T44 Polish and accessibility review
 
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
@@ -131,6 +131,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Q (P2-T32): approve new copy "+ Add an account" (account picker, Moved with fewer than two accounts) and the quick-sheet button "Add {name}" when it was not opened by Save (the prototype only has "Add {name} and save the entry").
 - Q (P2-T33): approve new filter copy: "Filter by account", "Every account" (account filter is in G-65/doc 17 §2 but has no prototype sheet), "Clear search" (screen-reader label), singular "1 payment", and the "Spending" / "Money in" headings in the Every-category filter picker (prototype groups: Everyday, Home & Bills, Health & Family, Other, Income — BD-47 flattens spending; option: use the prototype's "Income" for the second heading).
 - Q (P2-T35): approve the screen-reader count "N suggestions" / "1 suggestion" for typed payee suggestions (brief ND-3; the prototype has no typed suggestions, only the 6 recent chips).
+- Q (P2-T43): editing a private/hidden amount — built the brief line 108 reading (D-05c/D-05e): the edit sheet, edit toast and linked-amount sheet keep the amount masked until you type a new one. The prototype (editTx 4446) shows it in full. Keep masked?
+- Q (P2-T43): Edit is hidden on start rows (service refuses start_row; start balances change in the account editor, EX-08) while the prototype (4437) shows Edit on every row. Keep hidden?
+- Q (P2-T43): money-back and correction rows — the prototype (2127-2128) lets their account change; C-33 says they keep their accounts. Built per C-33 (spec). Confirm.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
