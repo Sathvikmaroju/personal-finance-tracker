@@ -4,6 +4,7 @@
  */
 import type { Account, AccountClass, AccountId, AccountSubtype, Transaction, TransactionId } from '../entities';
 import { SYSTEM_IDS } from '../entities';
+import { isIconKey } from '../icons';
 import { constraintViolation, validationError } from '../errors';
 import { absMoney, isNegative, isZero, negateMoney, type Money } from '../money';
 import { err, ok, type Result } from '../result';
@@ -56,6 +57,10 @@ function checkNameLength(name: string) {
   return n < 1 || n > ACCOUNT_NAME_MAX ? validationError('name', 'name_length') : null;
 }
 
+function checkIcon(icon: string) {
+  return isIconKey(icon) ? null : validationError('icon', 'icon_unknown');
+}
+
 function checkNameFree(name: string, activeNames: readonly string[]) {
   const wanted = name.toLowerCase();
   return activeNames.some((existing) => existing.trim().toLowerCase() === wanted) ? validationError('name', 'name_taken') : null;
@@ -69,7 +74,7 @@ function checkDueDay(d: NewAccountDraft) {
 }
 
 /**
- * Validates a new account in a fixed order: system, loan, name length, name taken, due day.
+ * Validates a new account in a fixed order: system, loan, name length, name taken, icon, due day.
  * Returns the draft normalised: `name` trimmed (`ck_accounts_name`), `countsAsAvailable` false
  * unless the class is asset (T-103, `ck_accounts_available`), `dueDay` null unless owed
  * (`ck_accounts_due_day_owed`). `activeNames` are the names of non-archived accounts.
@@ -77,7 +82,7 @@ function checkDueDay(d: NewAccountDraft) {
 export function validateNewAccount(d: NewAccountDraft, activeNames: readonly string[]): Result<NewAccountDraft> {
   const name = d.name.trim();
   const failure =
-    checkNotSystem(d) ?? checkNotLoan(d) ?? checkNameLength(name) ?? checkNameFree(name, activeNames) ?? checkDueDay(d);
+    checkNotSystem(d) ?? checkNotLoan(d) ?? checkNameLength(name) ?? checkNameFree(name, activeNames) ?? checkIcon(d.icon) ?? checkDueDay(d);
   if (failure) return err(failure);
   const cls = classForSubtype(d.subtype);
   return ok({

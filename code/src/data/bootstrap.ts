@@ -42,7 +42,7 @@ export async function initializeDatabase(
         await tx.run(CATEGORY_INSERT_SQL, [
           deps.newId(),
           c.name,
-          'tag',
+          c.icon,
           c.kind,
           c.essentialDefault ? 1 : 0,
           c.repeatingDefault ? 1 : 0,

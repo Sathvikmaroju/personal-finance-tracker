@@ -185,6 +185,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-42 | Builds (Q10a) | **No local Android toolchain setup for now.** Day-to-day device testing stays in Expo Go. The BD-25 APK size check uses a local release build only if a toolchain is already set up; otherwise **one EAS cloud build** at Phase 2 close. No `expo-dev-client`. | [Certain] Owner, 2026-12-25; supersedes the same-day "local setup" answer. |
 | BD-43 | Owner's device (Q10b) | **Owner's phone is the reference phone:** 3-4 GB RAM class, Android 14+. Note: newer than BD-26's Android 10 floor, so older-Android behaviour is not device-tested. | [Certain] Owner, 2026-12-25 (Phase 2 plan questions). |
 | BD-44 | Savings account icon | **Reuse the bank glyph** (`accountIconForSubtype('savings')` → `bank`). The prototype draws no Savings glyph. | [Certain] Owner, 2026-12-25 (P2-T09). |
+| BD-45 | System category icons (conflict) | Doc 03 §14 seeds `interest` and `not_recorded` with icon `tag`; the prototype draws them with their own `interest` and `not_recorded` glyphs. **The prototype wins (D-29):** seed those two rows with icons `interest` and `not_recorded`. Applied in P2-T11 (schema v1 amendment, BD-34) with a deliberate D-02 re-pin. Doc 03 §14 to be amended then. | [Certain] Resolved by source precedence; found in the P2-T09 review. |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through

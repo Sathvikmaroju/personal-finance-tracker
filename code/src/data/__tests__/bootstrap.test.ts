@@ -126,3 +126,15 @@ test('a failed seed reports a code only, never the error text (doc 20 §3)', asy
   expect(r.error.rule).toBe('write_failed');
   expect((r.error as { cause: string }).cause).toBe('Error');
 });
+
+test('bootstrap stores the prototype icon for each default category and tag for system categories', async () => {
+  const db = openNodeSqliteDatabase(':memory:');
+  await initializeDatabase(db, deps());
+  expect(
+    (await db.all<{ icon: string }>('SELECT icon FROM categories WHERE is_system = 0 ORDER BY sort_order')).map((r) => r.icon),
+  ).toEqual(DEFAULT_CATEGORIES.map((c) => c.icon));
+  expect(await db.all('SELECT id, icon FROM categories WHERE is_system = 1 ORDER BY id')).toEqual([
+    { id: 'interest', icon: 'tag' },
+    { id: 'not_recorded', icon: 'tag' },
+  ]);
+});

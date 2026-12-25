@@ -217,3 +217,16 @@ describe('validateNewAccount, further rows of doc 03 §1', () => {
     expect(rule({ subtype: 'card', name: 'bank', dueDay: null })).toBe('name_taken');
   });
 });
+
+test('an unknown icon is rejected with icon_unknown, after the name checks', () => {
+  expect(validateNewAccount({ ...draft, icon: 'rocket' }, [])).toEqual({
+    ok: false,
+    error: expect.objectContaining({ field: 'icon', rule: 'icon_unknown' }),
+  });
+  expect(validateNewAccount({ ...draft, icon: 'wallet' }, []).ok).toBe(true);
+  // A taken name is reported before an unknown icon.
+  expect(validateNewAccount({ ...draft, name: 'Bank', icon: 'rocket' }, ['Bank'])).toEqual({
+    ok: false,
+    error: expect.objectContaining({ rule: 'name_taken' }),
+  });
+});
