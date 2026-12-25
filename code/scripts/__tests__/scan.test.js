@@ -33,6 +33,31 @@ test.each([
   expect(rules([{ path: p, source }])).toContain(rule);
 });
 
+// SRC-CHARS: invisible or corrupt characters (heredoc and escape accidents put these in source three times).
+// Built with fromCharCode so this test file itself contains none of them.
+const ch = (c) => String.fromCharCode(c);
+test.each([
+  ['BOM', ch(0xfeff) + 'const a = 1;'],
+  ['backspace control', 'const re = /x' + ch(0x08) + '/;'],
+  ['form feed control', '// ' + ch(0x0c) + 'ull'],
+  ['combining mark', "s.replace(/[" + ch(0x300) + '-' + ch(0x36f) + "]/g, '');"],
+  ['zero-width space', 'const a' + ch(0x200b) + ' = 1;'],
+  ['general punctuation space', "s.replace(/[" + ch(0x2000) + '-' + ch(0x206f) + "]/g, '');"],
+  ['mojibake', '// doc 04 ' + ch(0xc2) + ch(0xa7) + '6'],
+])('SRC-CHARS fails on %s', (_name, source) => {
+  expect(rules([{ path: 'src/domain/x.ts', source }])).toContain('SRC-CHARS');
+  expect(rules([{ path: 'src/domain/__tests__/x.test.ts', source }])).toContain('SRC-CHARS');
+});
+
+test('SRC-CHARS allows ordinary symbols and escapes', () => {
+  const source = [
+    '// doc 04 ' + ch(0xa7) + '6, ' + ch(0x20b9) + '340 ' + ch(0x2212) + '1 ' + ch(0x2026) + ' ' + ch(0x2022),
+    "s.replace(/[\\u0300-\\u036f]/g, '');" + ch(9) + 'const a = 1;',
+  ].join(ch(13) + ch(10));
+  // The rupee sign trips B-FORMAT outside src/app/format; this test is only about SRC-CHARS.
+  expect(rules([{ path: 'src/domain/x.ts', source }])).not.toContain('SRC-CHARS');
+});
+
 test('clean files pass', () => {
   expect(scanSources([
     { path: 'src/domain/money.ts', source: "import { ok } from './result';" },

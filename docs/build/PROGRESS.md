@@ -11,7 +11,7 @@
 
 ## Next action
 
-Start group G. Before UI tasks (T20 on), add the source scan rule (BOM/control chars/invisible marks) to check.js — repeated raw-character corruption. T18 hooks transactionService commit() for changeSet + canonicalVersion; register undo after commit.
+Start group G: T18 UndoService (high risk; hooks transactionService commit()), T19 add-sheet view model, T20 add-sheet components (+ formatTypedAmount, OQ-10). UI tasks read docs/build/design/phase-2-ui-brief.md; frontend-design skill for build phase (global F9).
 
 ## Phases
 
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 904 passed; new SRC-CHARS scan rule (planted BOM file → scan exit 1, names SRC-CHARS U+FEFF).
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
@@ -122,7 +123,6 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
 - Copy review: start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
-- Add a scan rule to check.js: reject a BOM or control characters in source files (heredoc escapes corrupted two files in P2-T02/T04).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
 - Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
 - Copy review: back_parent_not_out reused for a kind change on a parent with backs ("Money back must link to spending"; P2-T08).
