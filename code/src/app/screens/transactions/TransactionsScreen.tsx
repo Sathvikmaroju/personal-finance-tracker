@@ -1,6 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TransactionCursor } from '../../../application/transactionQueryService';
 import type { Account, Category, Transaction, TransactionId } from '../../../domain/entities';
 import { Button } from '../../components/Button';
@@ -10,6 +10,7 @@ import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList, TransactionListFilter } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
+import { useFilterState, type FilterState } from '../../viewmodels/filterModel';
 import {
   buildListItems,
   emptyCopy,
@@ -17,23 +18,24 @@ import {
   summaryLine,
   toQueryFilter,
   type DayItem,
-  type ListFilter,
   type RowContext,
   type SummaryItem,
 } from '../../viewmodels/transactionListModel';
 import { useAddSheet } from '../add/AddSheetHost';
+import { FilterBar } from './FilterBar';
 
 /**
  * The Transactions tab root (`Transactions`, no params) and the Home stack's drill-down (`TransactionList { filter }`)
- * (S-07). `route` is absent on the tab root. The drill-down keeps its own filter (FX-01); Task 33 adds the tab's filter
- * state and the search and filter bar.
+ * (S-07). `route` is absent on the tab root. Each instance holds its own filter, so a drill-down never changes the tab's
+ * (FX-01); the search and filter bar (S-10, Task 33) is the list's header.
  */
 type Props = {
   navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionList'>, 'navigate' | 'addListener'>;
   route?: { params?: { filter?: TransactionListFilter } };
 };
 
-const THIS_MONTH: ListFilter = { period: 'this' };
+const THIS_MONTH: FilterState = { period: 'this' };
+const NO_CATEGORIES: ReadonlyMap<string, Category> = new Map();
 /** Brief S-01 and doc 18 §4: a skeleton shows only when the load takes longer than this. */
 const SKELETON_DELAY_MS = 300;
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last row. */
@@ -43,9 +45,9 @@ const INITIAL_RENDER = 12;
 const RENDER_BATCH = 10;
 const WINDOW = 7;
 
-/** The index of the summary line in the list data: it is the one sticky element (prototype 188). */
-const SUMMARY_INDEX = 0;
-const stickyIndices = [SUMMARY_INDEX];
+/** The summary line is the one sticky element (prototype 188). The filter bar is the list header and counts as index 0. */
+const SUMMARY_STICKY_INDEX = 1;
+const stickyIndices = [SUMMARY_STICKY_INDEX];
 
 interface EmptyItem {
   type: 'empty';
@@ -77,7 +79,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
   const { transactionQuery, accounts, categories, preferences, clock } = useServices();
   const { open: openAddSheet } = useAddSheet();
   const { colors, space } = useTheme();
-  const [filter, setFilter] = useState<ListFilter>(route?.params?.filter ?? THIS_MONTH);
+  const controls = useFilterState(route?.params?.filter ?? THIS_MONTH);
+  const { filter, clearAll } = controls;
   const [status, setStatus] = useState<Status>('loading');
   const [more, setMore] = useState<More>('idle');
   const [data, setData] = useState<Loaded | null>(null);
@@ -205,7 +208,6 @@ export function TransactionsScreen({ navigation, route }: Props) {
   }, [waiting]);
 
   const openDetail = useCallback((id: string) => navigation.navigate('TransactionDetail', { id }), [navigation]);
-  const clearFilters = useCallback(() => setFilter({ period: filter.period }), [filter.period]);
 
   const items = useMemo<ScreenItem[]>(() => {
     if (data === null) return [];
@@ -221,6 +223,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
     const body = buildListItems(data.rows, ctx);
     return [{ type: 'summary', key: 'summary', text: data.summary }, ...(body.length === 0 ? [{ type: 'empty', key: 'empty' } as const] : body)];
   }, [data, filter.accountId]);
+
+  const allAccounts = useMemo(() => (data === null ? [] : [...data.lookups.accounts.values()]), [data]);
 
   const renderItem = useCallback(
     ({ item }: { item: ScreenItem }) => {
@@ -238,20 +242,40 @@ export function TransactionsScreen({ navigation, route }: Props) {
               variant="plain"
               message={copy.message}
               actionLabel={copy.action}
-              onAction={isFilteredList(filter) ? clearFilters : () => openAddSheet()}
+              onAction={isFilteredList(filter) ? clearAll : () => openAddSheet()}
             />
           );
         }
       }
     },
-    [openDetail, filter, clearFilters, openAddSheet],
+    [openDetail, filter, clearAll, openAddSheet],
+  );
+
+  // The bar stays on screen when a read fails, so a filtered user can still clear the filters (a filter may be the cause).
+  const filterBar = (
+    <FilterBar
+      filter={filter}
+      searchText={controls.searchText}
+      onSearchText={controls.setSearchText}
+      onClearSearch={controls.clearSearch}
+      onPatch={controls.patch}
+      onClearAll={clearAll}
+      today={data?.lookups.today ?? clock.today()}
+      categories={data?.lookups.categories ?? NO_CATEGORIES}
+      accounts={allAccounts}
+      payeeName={controls.payeeName}
+      onPayeeName={controls.setPayeeName}
+    />
   );
 
   if (status === 'error') {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.bg }} accessibilityLiveRegion="assertive">
-        <EmptyState variant="plain" message="Your transactions could not be loaded." actionLabel="Retry" onAction={() => void load()} />
-      </View>
+      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled">
+        {filterBar}
+        <View accessibilityLiveRegion="assertive">
+          <EmptyState variant="plain" message="Your transactions could not be loaded." actionLabel="Retry" onAction={() => void load()} />
+        </View>
+      </ScrollView>
     );
   }
   if (data === null) return showSkeleton ? <ListSkeleton /> : null;
@@ -265,6 +289,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
       renderItem={renderItem}
       keyExtractor={keyOf}
       stickyHeaderIndices={stickyIndices}
+      keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={filterBar}
       onEndReached={() => void loadMore(false)}
       onEndReachedThreshold={0.6}
       initialNumToRender={INITIAL_RENDER}

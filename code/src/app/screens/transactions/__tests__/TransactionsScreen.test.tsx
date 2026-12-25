@@ -153,10 +153,10 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
   it('tapping a row opens its detail', async () => {
     const { navigation } = await renderScreen(loaded.services);
     await screen.findByText('Today');
-    const first = loadedRows()[0];
+    const first = loadedRows()[0] as unknown as { key: string; row: { label: string } };
     const id = first.key.replace('tx:', '');
-    const rows = screen.getAllByRole('button');
-    await fireEvent.press(rows[0]);
+    // The filter bar's controls come before the rows, so the row is found by its label.
+    await fireEvent.press(screen.getByRole('button', { name: first.row.label }));
     expect(navigation.navigate).toHaveBeenCalledWith('TransactionDetail', { id });
   });
 });
