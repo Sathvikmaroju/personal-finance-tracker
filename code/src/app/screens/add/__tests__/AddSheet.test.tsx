@@ -462,14 +462,13 @@ describe('add sheet: one sheet, reset on open (review item 4)', () => {
 });
 
 describe('add sheet: controls that do nothing yet are not offered (review item 5)', () => {
-  it('draws the account rows as plain labelled text and leaves out the All categories tile', async () => {
+  it('draws the account rows as plain labelled text and draws the All categories tile (Task 29)', async () => {
     await renderApp(await realServices());
     await openSheet();
     expect(screen.getByLabelText('Paid from, Cash')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /^Paid from/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /All categories/ })).toBeNull();
-    // the tiles count themselves without the missing tile
-    expect(screen.getByRole('button', { name: 'Food & Groceries, 1 of 7' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'All categories, 8 of 8' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Food & Groceries, 1 of 8' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
     expect(screen.queryByRole('button', { name: /^(From|To),/ })).toBeNull();
   });
@@ -492,7 +491,7 @@ describe('add sheet: Save is aria-disabled and explains itself when pressed (rev
     const focused = send.mock.calls
       .filter(([, event]) => event === 'focus')
       .map(([node]) => (node as unknown as { props: { accessibilityLabel?: string } }).props.accessibilityLabel);
-    expect(focused).toContain('Food & Groceries, 1 of 7');
+    expect(focused).toContain('Food & Groceries, 1 of 8');
 
     await fireEvent.press(screen.getByRole('button', { name: FOOD })); // choosing a category clears the line
     expect(screen.queryByRole('alert')).toBeNull();

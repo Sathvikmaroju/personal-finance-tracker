@@ -18,6 +18,7 @@ import { useToast } from '../../components/ToastHost';
 import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
+import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from './settingsParts';
 import { RenameCategorySheet } from './RenameCategorySheet';
 
@@ -112,7 +113,7 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
     categories
       .list({ includeSystem: true })
       .then((all) => {
-        if (active) setTaken(new Set(all.map((c) => c.name.trim().toLowerCase())));
+        if (active) setTaken(takenCategoryNames(all));
       })
       .catch(() => {});
     return () => {
@@ -121,8 +122,8 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
   }, [categories]);
 
   const trimmed = name.trim();
-  const clash = taken.has(trimmed.toLowerCase());
-  const ready = trimmed !== '' && !clash;
+  const nameState = categoryNameState(name, taken);
+  const ready = nameState === 'ready';
 
   const create = async () => {
     if (!ready || busy.current) return;
@@ -187,7 +188,7 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
         </Section>
       ) : null}
       <Button
-        label={ready ? `Create ${trimmed}` : clash ? 'That name is taken' : 'Pick a name first'}
+        label={createButtonLabel(nameState, name, 'Pick a name first')}
         disabled={!ready}
         onPress={() => void create()}
       />

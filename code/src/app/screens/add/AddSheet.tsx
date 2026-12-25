@@ -30,6 +30,8 @@ import {
   type AddState,
   type SaveBlock,
 } from '../../viewmodels/addSheetModel';
+import { CategoryPickerSheet } from './CategoryPickerSheet';
+import { CreateCategorySheet } from './CreateCategorySheet';
 
 const CHIPS: readonly ChipOption<AddChip>[] = [
   { value: 'Spent', label: 'Spent' },
@@ -111,8 +113,6 @@ type Props = {
   returnFocusTo?: RefObject<HostInstance | null>;
   /** Opens the account picker (Task 32). Without it the account rows are plain text, not buttons. */
   onPickAccount?: (field: 'from' | 'to') => void;
-  /** Opens the full category picker (Task 29). Without it the "All categories" tile is not drawn. */
-  onAllCategories?: () => void;
 };
 
 /**
@@ -120,7 +120,7 @@ type Props = {
  * service call on open. Save closes the sheet at once and shows the Undo toast; a refused or failed write puts the
  * sheet back with the entry intact and the reason in an alert (brief S-02 "Saving").
  */
-export function AddSheet({ visible, session, saving, onClose, onReopen, returnFocusTo, onPickAccount, onAllCategories }: Props) {
+export function AddSheet({ visible, session, saving, onClose, onReopen, returnFocusTo, onPickAccount }: Props) {
   const { colors, type, space, radius } = useTheme();
   const services = useServices();
   const toast = useToast();
@@ -128,6 +128,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const { height } = useWindowDimensions();
   const compact = height < COMPACT_HEIGHT;
   const firstTile = useRef<HostInstance>(null);
+  const allTile = useRef<HostInstance>(null);
 
   const fresh = (preset: AddPreset | undefined): AddState =>
     initialAddState({
@@ -143,6 +144,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const [state, dispatchRaw] = useReducer(sheetReducer, undefined, () => fresh(session.preset));
   const [message, setMessage] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // S-04: the full category picker, and the inline create it opens (which starts from what was typed in search).
+  const [catSheet, setCatSheet] = useState<'closed' | 'list' | 'create'>('closed');
+  const [createName, setCreateName] = useState('');
   // Whether the entry was seeded from a loaded cache. If not, it is seeded again when the cache loads.
   const [seeded, setSeeded] = useState(prewarm.loaded);
   const [seenSession, setSeenSession] = useState(session.id);
@@ -153,6 +157,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     setSeeded(prewarm.loaded);
     setMessage(null);
     setDiscardOpen(false);
+    setCatSheet('closed');
     dispatchRaw({ type: 'reset', state: fresh(session.preset) });
   }
 
@@ -346,8 +351,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
             value={state.categoryId}
             compact={compact}
             firstTileRef={firstTile}
+            allTileRef={allTile}
             onPick={(id) => dispatch({ type: 'category', categoryId: id as CategoryId })}
-            onAll={onAllCategories}
+            onAll={() => setCatSheet('list')}
           />
         )}
 
@@ -415,6 +421,34 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
           </View>
         ) : null}
       </BottomSheet>
+
+      <CategoryPickerSheet
+        visible={catSheet === 'list'}
+        kind={chipKind}
+        selectedId={state.categoryId}
+        onClose={() => setCatSheet('closed')}
+        returnFocusTo={allTile}
+        onPick={(categoryId) => {
+          dispatch({ type: 'category', categoryId });
+          setCatSheet('closed');
+        }}
+        onCreate={(typed) => {
+          setCreateName(typed);
+          setCatSheet('create');
+        }}
+      />
+
+      <CreateCategorySheet
+        visible={catSheet === 'create'}
+        kind={chipKind}
+        initialName={createName}
+        onBack={() => setCatSheet('list')}
+        returnFocusTo={allTile}
+        onCreated={(categoryId) => {
+          dispatch({ type: 'category', categoryId });
+          setCatSheet('closed');
+        }}
+      />
 
       <BottomSheet visible={discardOpen} title="Discard this entry?" onRequestClose={() => setDiscardOpen(false)}>
         <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>

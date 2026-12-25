@@ -27,6 +27,8 @@ type Props = {
   onAll?: () => void;
   /** The first tile's node, so a caller can move screen-reader focus into the grid (a blocked Save, prototype 2066). */
   firstTileRef?: Ref<HostInstance>;
+  /** The "All categories" tile's node, so a sheet it opens can return focus to it (doc 25 §8). */
+  allTileRef?: Ref<HostInstance>;
   /** Replaces the default SVG glyph renderer (tests use it to see which key is drawn). */
   renderIcon?: RenderIcon;
   /** The short-viewport tier (brief §2.4): tiles at least 52 dp high instead of 58. */
@@ -51,6 +53,7 @@ export function CategoryGrid({
   onPick,
   onAll,
   firstTileRef,
+  allTileRef,
   renderIcon = drawIcon,
   compact = false,
   label = 'Category',
@@ -82,7 +85,7 @@ export function CategoryGrid({
             return (
               <Pressable
                 key={cell.key}
-                ref={r === 0 && c === 0 ? firstTileRef : undefined}
+                ref={cell.key === 'all' ? allTileRef : r === 0 && c === 0 ? firstTileRef : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={`${cell.name}, ${position} of ${total}`}
                 accessibilityState={{ selected: cell.selected }}
