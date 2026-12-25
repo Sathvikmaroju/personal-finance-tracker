@@ -62,7 +62,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
       const version = await transactionQuery.dataVersion();
       const [detail, accountList, categoryList, prefs] = await Promise.all([
         transactionQuery.getDetail(id),
-        accounts.listWithBalances(true),
+        accounts.listUser(true),
         categories.list({ includeSystem: true }),
         preferences.get(),
       ]);
@@ -73,7 +73,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         return;
       }
       const lookups: DetailLookups = {
-        accounts: new Map(accountList.map(({ account }) => [account.id, account] as const)),
+        accounts: new Map(accountList.map((account) => [account.id, account] as const)),
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         hideAll: prefs.hideAll,
         today: clock.today(),

@@ -118,13 +118,13 @@ export function TransactionsScreen({ navigation, route }: Props) {
       );
       const [page, accountList, categoryList, prefs] = await Promise.all([
         transactionQuery.list(query),
-        accounts.listWithBalances(true),
+        accounts.listUser(true),
         categories.list({ includeSystem: true }),
         preferences.get(),
       ]);
       if (mine !== generation.current) return;
       const lookups: Lookups = {
-        accounts: new Map(accountList.map(({ account }) => [account.id, account] as const)),
+        accounts: new Map(accountList.map((account) => [account.id, account] as const)),
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         hideAll: prefs.hideAll,
         showNotes: prefs.showNotes,

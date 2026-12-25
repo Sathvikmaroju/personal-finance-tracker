@@ -257,6 +257,18 @@ describe('AccountsScreen: errors', () => {
     expect(screen.queryByText('Your accounts could not be loaded.')).toBeNull();
   });
 
+  it('hands the listed balances to summary, so one load is one balance read', async () => {
+    const s = await realServices();
+    await seed(s);
+    const list = jest.spyOn(s.accounts, 'listWithBalances');
+    const summary = jest.spyOn(s.accounts, 'summary');
+    await renderScreen(s);
+    expect(await screen.findByRole('button', { name: BANK })).toBeOnTheScreen();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(summary).toHaveBeenCalledTimes(1);
+    expect(summary).toHaveBeenCalledWith(await list.mock.results[0]!.value);
+  });
+
   it('shows the service message and keeps the switch off when the Hide all write fails', async () => {
     const s = await realServices();
     await seed(s);

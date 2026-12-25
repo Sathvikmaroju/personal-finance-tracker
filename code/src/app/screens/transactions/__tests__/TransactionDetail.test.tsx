@@ -95,6 +95,13 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
   const row = (key: string, value?: string) =>
     screen.getByLabelText(value === undefined ? new RegExp(`^${key}, `) : `${key}, ${value}`);
 
+  it('looks account names up without reading any balances', async () => {
+    const withBalances = jest.spyOn(s.accounts, 'listWithBalances');
+    await renderDetail(spentFromBank().id);
+    expect(await screen.findByLabelText('Paid from, Bank')).toBeOnTheScreen();
+    expect(withBalances).not.toHaveBeenCalled();
+  });
+
   it('a Spent row: the signed amount, the payee as the headline, the rows and the account effect', async () => {
     const t = spentFromBank();
     const payee = (await s.transactionQuery.getDetail(t.id))!.payeeNames[t.id];

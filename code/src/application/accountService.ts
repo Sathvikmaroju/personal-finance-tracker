@@ -89,10 +89,18 @@ export interface AccountService {
   delete(id: AccountId): Promise<Result<void>>;
   /** User accounts that are not archived, by display order. */
   listActive(): Promise<Account[]>;
+  /**
+   * User accounts (never system rows) by display order, without balances: one read of the accounts table and no
+   * transaction row. For screens that need only names, subtypes and flags.
+   */
+  listUser(includeArchived: boolean): Promise<Account[]>;
   /** User accounts (never system rows) by display order, each with its exact balance from one lean read. */
   listWithBalances(includeArchived: boolean): Promise<AccountWithBalance[]>;
-  /** Home and Accounts totals, from the same single balance read as the list. */
-  summary(): Promise<AccountSummary>;
+  /**
+   * Home and Accounts totals. Called with no argument it reads the balances once. A caller that already holds
+   * `listWithBalances(false)` passes it in: no second read, and the same totals (archived accounts are never in a total).
+   */
+  summary(listed?: readonly AccountWithBalance[]): Promise<AccountSummary>;
   balance(id: AccountId): Promise<Result<Money>>;
 }
 
@@ -164,11 +172,16 @@ export function createAccountService(deps: {
    */
   const NOTHING_TO_WRITE: DomainError = constraintViolation('stale_write');
 
-  /** User accounts by display order and the balance of each, from one lean read (BD-33). */
-  async function readUserBalances(ex: SqlExecutor): Promise<{ accounts: Account[]; balances: ReadonlyMap<AccountId, Money> }> {
-    const accounts = (await accountRepository(ex).listAll())
+  /** User accounts by display order, from the accounts table only. */
+  async function readUserAccounts(ex: SqlExecutor): Promise<Account[]> {
+    return (await accountRepository(ex).listAll())
       .filter((a) => !a.isSystem)
       .sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  /** User accounts by display order and the balance of each, from one lean read (BD-33). */
+  async function readUserBalances(ex: SqlExecutor): Promise<{ accounts: Account[]; balances: ReadonlyMap<AccountId, Money> }> {
+    const accounts = await readUserAccounts(ex);
     const ids = accounts.map((a) => a.id);
     return { accounts, balances: balancesFromInputs(ids, await transactionRepository(ex).balanceInputs(ids)) };
   }
@@ -372,13 +385,20 @@ export function createAccountService(deps: {
 
     listActive: () => accountRepository(db).listActiveUser(),
 
+    async listUser(includeArchived) {
+      return (await readUserAccounts(db)).filter((a) => includeArchived || !a.isArchived);
+    },
+
     async listWithBalances(includeArchived) {
       const { accounts, balances } = await readUserBalances(db);
       return accounts.filter((a) => includeArchived || !a.isArchived).map((account) => ({ account, balance: balances.get(account.id)! }));
     },
 
-    async summary() {
-      const { accounts, balances } = await readUserBalances(db);
+    async summary(listed) {
+      const { accounts, balances } =
+        listed === undefined
+          ? await readUserBalances(db)
+          : { accounts: listed.map((l) => l.account), balances: new Map(listed.map((l) => [l.account.id, l.balance] as const)) };
       return {
         available: moneyAvailable(accounts, balances),
         owed: owedTotal(accounts, balances),

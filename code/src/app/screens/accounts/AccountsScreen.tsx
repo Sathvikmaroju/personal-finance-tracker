@@ -46,11 +46,9 @@ export function AccountsScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [items, summary, prefs] = await Promise.all([
-        accounts.listWithBalances(false),
-        accounts.summary(),
-        preferences.get(),
-      ]);
+      // One balance read: the totals come from the listed balances, not from a second read.
+      const [items, prefs] = await Promise.all([accounts.listWithBalances(false), preferences.get()]);
+      const summary = await accounts.summary(items);
       setLoaded({ model: buildAccountsModel(items, summary, prefs.hideAll), hideAll: prefs.hideAll });
       setLoadFailed(false);
     } catch {

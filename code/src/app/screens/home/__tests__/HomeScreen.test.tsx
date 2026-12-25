@@ -184,6 +184,17 @@ describe('HomeScreen (S-01, BD-38)', () => {
     expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
   });
 
+  it('reads balances once per load: the account count comes from the accounts table, the totals from summary', async () => {
+    const s = await emptyServices();
+    await seedBankAndCard(s);
+    const all = jest.spyOn(s.accounts, 'listWithBalances');
+    const summary = jest.spyOn(s.accounts, 'summary');
+    await renderHome(s);
+    expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+    expect(all).not.toHaveBeenCalled();
+    expect(summary).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads on focus only when data was written', async () => {
     const s = await emptyServices();
     const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));

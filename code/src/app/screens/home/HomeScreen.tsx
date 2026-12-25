@@ -50,8 +50,9 @@ export function HomeScreen({ navigation }: Props) {
     try {
       // Read the version first: a write that lands mid-load leaves it behind, so the next focus reloads.
       const version = await transactionQuery.dataVersion();
-      const [items, summary, hasEntries, prefs] = await Promise.all([
-        accounts.listWithBalances(false),
+      // The count needs no balances; the totals read them once, inside summary.
+      const [listed, summary, hasEntries, prefs] = await Promise.all([
+        accounts.listUser(false),
         accounts.summary(),
         transactionQuery.hasAny(),
         preferences.get(),
@@ -60,7 +61,7 @@ export function HomeScreen({ navigation }: Props) {
       setModel(
         buildHomeModel({
           summary,
-          accountCount: items.filter((i) => !i.account.isArchived && !i.account.isSystem).length,
+          accountCount: listed.length,
           entryCount: hasEntries ? 1 : 0,
           today: clock.today(),
           monthStartDay: prefs.monthStartDay,

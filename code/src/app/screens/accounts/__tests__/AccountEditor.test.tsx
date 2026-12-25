@@ -248,6 +248,15 @@ describe('AccountEditor, edit (S-13)', () => {
   const seedBank = async () =>
     unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(100000) }));
 
+  it('loads the account and its own balance without reading every account balance', async () => {
+    const id = await seedBank();
+    const all = jest.spyOn(services.accounts, 'listWithBalances');
+    await renderEditor(id);
+    expect((await screen.findByLabelText('Account name')).props.value).toBe('HDFC Bank');
+    expect(all).not.toHaveBeenCalled();
+    all.mockRestore();
+  });
+
   it('renames the account and keeps the balance', async () => {
     const id = await seedBank();
     await renderEditor(id);
@@ -492,6 +501,15 @@ describe('AccountSetupScreen (S-13, D-14, BD-07)', () => {
     expect(screen.getByRole('button', { name: /^Old bank, Bank account/ })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /^Bring this account back/ })).toBeOnTheScreen();
     expect(screen.queryByText(/₹/)).toBeNull();
+  });
+
+  it('lists accounts without reading any balances', async () => {
+    unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+    const all = jest.spyOn(services.accounts, 'listWithBalances');
+    await renderSetup();
+    expect(await screen.findByRole('button', { name: /^HDFC Bank, Bank account/ })).toBeOnTheScreen();
+    expect(all).not.toHaveBeenCalled();
+    all.mockRestore();
   });
 
   it('opens the editor for an account and for a new one', async () => {

@@ -93,6 +93,17 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('looks account names up from the accounts table: no balance read on load (doc 21, 3-4 GB phone)', async () => {
+    const withBalances = jest.spyOn(loaded.services.accounts, 'listWithBalances');
+    const names = jest.spyOn(loaded.services.accounts, 'listUser');
+    await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });
+    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    expect(withBalances).not.toHaveBeenCalled();
+    expect(names).toHaveBeenCalledWith(true);
+    withBalances.mockRestore();
+    names.mockRestore();
+  });
+
   it('does not ask for a page twice while one is on its way', async () => {
     const list = jest.spyOn(loaded.services.transactionQuery, 'list');
     await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });

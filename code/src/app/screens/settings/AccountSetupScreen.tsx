@@ -30,7 +30,7 @@ export function AccountSetupScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      setRows((await accounts.listWithBalances(true)).map((a) => a.account));
+      setRows(await accounts.listUser(true));
       setFailed(false);
     } catch {
       // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).

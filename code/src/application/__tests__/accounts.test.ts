@@ -9,6 +9,7 @@ import type { AccountId } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { Result } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { createServices, type AppServices } from '../createServices';
 
 /** AccountService.update and the starting-balance edit (phase-2 Task 14; T-96, T-103, FX-17, EX-08). */
@@ -519,5 +520,39 @@ describe('AccountService.listWithBalances and summary (M-02, M-03)', () => {
 
   test('with no accounts every total is zero', async () => {
     expect(await s.accounts.summary()).toEqual({ available: 0, owed: 0, inCredit: 0, whatYouHave: 0 });
+  });
+});
+
+describe('AccountService.listUser and summary(listed): no transaction rows read for a list without balances', () => {
+  test('listUser lists the same accounts in the same order as listWithBalances, and reads the accounts table only', async () => {
+    await newAccount('Cash', 'cash', 5000);
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await spend(bank, 1234);
+    const old = await newAccount('Old', 'bank', 0);
+    unwrap(await s.accounts.archive(old));
+    for (const includeArchived of [false, true]) {
+      expect(await s.accounts.listUser(includeArchived)).toEqual((await s.accounts.listWithBalances(includeArchived)).map((r) => r.account));
+    }
+    const counted = countingExecutor(db);
+    const own = unwrap(await createServices({ db: counted.executor, clock, newId: counterIds() }));
+    counted.reset();
+    expect(await own.accounts.listUser(true)).toHaveLength(3);
+    expect(counted.reads.map((r) => r.sql.includes('FROM transactions'))).toEqual([false]);
+  });
+
+  test('summary(listed) returns the same totals as summary() and reads no rows', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await newAccount('Rainy day', 'savings', 900000);
+    const card = await newCard('Card', 30000);
+    const other = await newCard('Other card', 20000);
+    await move(bank, other, 25000);
+    await move(bank, card, 30000);
+    unwrap(await s.accounts.archive(card));
+    const listed = await s.accounts.listWithBalances(false);
+    const counted = countingExecutor(db);
+    const own = unwrap(await createServices({ db: counted.executor, clock, newId: counterIds() }));
+    counted.reset();
+    expect(await own.accounts.summary(listed)).toEqual(await s.accounts.summary());
+    expect(counted.reads).toEqual([]);
   });
 });

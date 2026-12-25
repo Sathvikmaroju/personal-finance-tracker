@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Text, View } from 'react-native';
-import type { AccountWithBalance } from '../../../application/accountService';
 import type { Account, AccountSubtype } from '../../../domain/entities';
 import { constraintViolation, storageError, validationError, type DomainError } from '../../../domain/errors';
 import { accountIconForSubtype } from '../../../domain/icons';
@@ -250,16 +249,22 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
 
   const load = useCallback(async () => {
     try {
-      const found: AccountWithBalance | undefined = (await accounts.listWithBalances(true)).find((a) => a.account.id === accountId);
+      // The accounts table gives the account; only its own rows give its balance (no other account's rows are read).
+      const found = (await accounts.listUser(true)).find((a) => a.id === accountId);
       if (found === undefined) {
         setLoaded(null);
       } else {
-        const [{ count }, prefs] = await Promise.all([
+        const [{ count }, prefs, balance] = await Promise.all([
           transactionQuery.summary({ accountId, period: 'all', includeArchived: true }),
           preferences.get(),
+          accounts.balance(accountId),
         ]);
-        setLoaded({ account: found.account, balance: found.balance, count, hideAll: prefs.hideAll });
-        navigation.setOptions({ title: found.account.name });
+        if (!balance.ok) {
+          setLoaded(null); // deleted between the two reads
+        } else {
+          setLoaded({ account: found, balance: balance.value, count, hideAll: prefs.hideAll });
+          navigation.setOptions({ title: found.name });
+        }
       }
       setFailed(false);
     } catch {

@@ -10,6 +10,7 @@
  *
  * Run with `npm run perf`. `npm test` does not match this file.
  */
+import type { ReactElement } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../src/application/createServices';
@@ -18,6 +19,8 @@ import type { Result } from '../src/domain/result';
 import { ToastHost } from '../src/app/components/ToastHost';
 import { setPerfSink, timedMark } from '../src/app/perf/marks';
 import { AddSheetHost, useAddSheet } from '../src/app/screens/add/AddSheetHost';
+import { HomeScreen } from '../src/app/screens/home/HomeScreen';
+import { TransactionsScreen } from '../src/app/screens/transactions/TransactionsScreen';
 import { ServicesProvider, usePrewarm, type Prewarm } from '../src/app/ServicesContext';
 import { ThemeProvider } from '../src/app/theme/ThemeProvider';
 import { ANCHOR_DATE, ANCHOR_TIMESTAMP, testClock } from '../src/testfixtures/clock';
@@ -33,6 +36,8 @@ jest.setTimeout(900000);
 
 const SIZES = [1000, 10000] as const;
 type Size = (typeof SIZES)[number];
+/** Rows in the accounts table of a D-14 database: the 4 user accounts and 2 system accounts. */
+const ACCOUNT_TABLE_ROWS = 6;
 const WARMUP = 5;
 const SAVE_SAMPLES = 40;
 const MOUNT_SAMPLES = 8;
@@ -220,6 +225,68 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     extra.push(`${size} rows: Home hasAny() reads ${JSON.stringify(cost)}`);
     expect(cost.reads).toBe(1);
     expect(cost.rows).toBeLessThanOrEqual(1);
+  });
+
+  /** Reads that fetch account rows, and reads that fetch balance inputs (every transaction row of the listed accounts). */
+  const accountReads = () => counted.reads.filter((r) => /FROM accounts/.test(r.sql) && !/FROM transactions/.test(r.sql));
+  const balanceReads = () => counted.reads.filter((r) => /^\s*SELECT amount_paise, from_account_id, to_account_id FROM transactions/.test(r.sql));
+
+  /**
+   * Mounts the add-sheet host first and waits for its cache pre-warm, so the pre-warm's own account read is not counted;
+   * then resets the counter and mounts `screen`. Returns the view for unmount.
+   */
+  async function mountScreenCounted(screenNode: ReactElement) {
+    const tree = (show: boolean) => (
+      <ThemeProvider>
+        <ServicesProvider services={services}>
+          <ToastHost>
+            <AddSheetHost>
+              <Probe />
+              {show ? screenNode : null}
+            </AddSheetHost>
+          </ToastHost>
+        </ServicesProvider>
+      </ThemeProvider>
+    );
+    const view = await render(tree(false));
+    await waitFor(() => expect(seen.loaded).toBe(true));
+    counted.reset();
+    await view.rerender(tree(true));
+    return view;
+  }
+  const navigation = { navigate: jest.fn(), isFocused: () => true, addListener: () => () => {} };
+
+  test('a Transactions load (every filter or search change) looks account names up in one read of the accounts table, with no balance read', async () => {
+    const view = await mountScreenCounted(
+      <TransactionsScreen navigation={navigation as never} route={{ params: { filter: { period: 'all' } } }} />,
+    );
+    await waitFor(() => expect(screen.getByTestId('transaction-list').props.data.some((i: { type: string }) => i.type === 'row')).toBe(true));
+    const lookup = accountReads();
+    extra.push(
+      `${size} rows: Transactions load account lookup ${lookup.length} read(s), ${lookup.reduce((n, r) => n + r.rows, 0)} row(s); balance reads ${balanceReads().length}`,
+    );
+    expect(balanceReads()).toHaveLength(0);
+    // The name lookup, plus one account read each inside the list and the summary (the privacy rule), 6 rows each.
+    expect(lookup).toHaveLength(3);
+    for (const read of lookup) expect(read.rows).toBe(ACCOUNT_TABLE_ROWS);
+    await view.unmount();
+  });
+
+  test('the account name lookup is one read of the accounts table and no transaction row', async () => {
+    counted.reset();
+    expect(await services.accounts.listUser(true)).toHaveLength(Object.keys(data.accountIds).length);
+    expect(counted.reads).toHaveLength(1);
+    expect(counted.reads[0]!.rows).toBe(ACCOUNT_TABLE_ROWS);
+    expect(balanceReads()).toHaveLength(0);
+  });
+
+  test('a Home load reads the balance inputs once (the summary), not twice', async () => {
+    const view = await mountScreenCounted(<HomeScreen navigation={navigation as never} />);
+    await screen.findByRole('button', { name: /^Money available, / });
+    const balances = balanceReads();
+    extra.push(`${size} rows: Home load balance reads ${balances.length} (${balances.reduce((n, r) => n + r.rows, 0)} rows)`);
+    expect(balances).toHaveLength(1);
+    await view.unmount();
   });
 
   test('wall-clock of transactions.record() is recorded; BD-33 is reported if the p95 is over budget', async () => {
