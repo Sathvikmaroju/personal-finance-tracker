@@ -5,7 +5,7 @@
  * the hero and the section totals stay visible.
  */
 import type { AccountSummary, AccountWithBalance } from '../../application/accountService';
-import type { AccountSubtype } from '../../domain/entities';
+import type { Account, AccountSubtype } from '../../domain/entities';
 import { isMaskedBalance } from '../../domain/masking';
 import { isNegative, type Money } from '../../domain/money';
 import { formatBalance, formatMoneyRow, MASKED, MASKED_LABEL } from '../format/money';
@@ -65,22 +65,20 @@ function figure(amount: Money): string {
   return formatMoneyRow(amount, isNegative(amount) ? '−' : 'none');
 }
 
+/**
+ * The balance text of an account and what a screen reader says in its place: the masked text for a private account
+ * or under Hide all (BD-46), else the formatted balance with its "overdrawn" note. Lists and pickers share it.
+ */
+export function balanceText(account: Account, balance: Money, hideAll: boolean): { amount: string; amountLabel?: string } {
+  if (isMaskedBalance(account, hideAll)) return { amount: MASKED, amountLabel: MASKED_LABEL };
+  const shown = formatBalance(account.class, balance);
+  return { amount: shown.text, amountLabel: shown.label === null ? undefined : `${shown.text}, ${shown.label}` };
+}
+
 function rowFor({ account, balance }: AccountWithBalance, hideAll: boolean): AccountRowModel {
   const subtypeLabel = SUBTYPE_LABEL[account.subtype];
   const sub = account.class === 'asset' && account.isPrivate ? `Private · ${subtypeLabel}` : subtypeLabel;
-  const iconName = SUBTYPE_ICON[account.subtype];
-  if (isMaskedBalance(account, hideAll)) {
-    return { id: account.id, title: account.name, sub, amount: MASKED, amountLabel: MASKED_LABEL, iconName };
-  }
-  const shown = formatBalance(account.class, balance);
-  return {
-    id: account.id,
-    title: account.name,
-    sub,
-    amount: shown.text,
-    amountLabel: shown.label === null ? undefined : `${shown.text}, ${shown.label}`,
-    iconName,
-  };
+  return { id: account.id, title: account.name, sub, ...balanceText(account, balance, hideAll), iconName: SUBTYPE_ICON[account.subtype] };
 }
 
 export function buildAccountsModel(

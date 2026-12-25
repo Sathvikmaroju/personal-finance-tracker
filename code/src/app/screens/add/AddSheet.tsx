@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View, type HostInstance } from 'react-native';
-import type { AccountId, CategoryId } from '../../../domain/entities';
+import { SYSTEM_IDS, type AccountId, type CategoryId } from '../../../domain/entities';
 import { ERROR_MESSAGES } from '../../../domain/errors';
 import { isIconKey } from '../../../domain/icons';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -22,6 +22,7 @@ import {
   amount,
   initialAddState,
   isDirty,
+  primaryAccountId,
   saveBlock,
   toRecordCommand,
   type AddAction,
@@ -30,8 +31,11 @@ import {
   type AddState,
   type SaveBlock,
 } from '../../viewmodels/addSheetModel';
+import { AccountPickerSheet, OUTSIDE_NAME } from './AccountPickerSheet';
 import { CategoryPickerSheet } from './CategoryPickerSheet';
 import { CreateCategorySheet } from './CreateCategorySheet';
+import { OutsideLabelSheet } from './OutsideLabelSheet';
+import { QuickAccountSheet } from './QuickAccountSheet';
 
 const CHIPS: readonly ChipOption<AddChip>[] = [
   { value: 'Spent', label: 'Spent' },
@@ -58,8 +62,6 @@ const TRIED_LINE: Partial<Record<SaveBlock, string>> = {
   self_transfer: 'Pick two different accounts',
 };
 
-/** Brief S-03 and plan Task 26: with no account, Save says this until Task 32 opens the quick account sheet. */
-const ADD_ACCOUNT_FIRST = 'Add an account first';
 /** New copy (not in the brief; for the owner's review): the pre-warm read failed and the sheet cannot show its data. */
 const PREWARM_FAILED = 'Accounts and categories could not be loaded. Close this sheet and open it again.';
 
@@ -111,8 +113,6 @@ type Props = {
   onClose: () => void;
   onReopen: () => void;
   returnFocusTo?: RefObject<HostInstance | null>;
-  /** Opens the account picker (Task 32). Without it the account rows are plain text, not buttons. */
-  onPickAccount?: (field: 'from' | 'to') => void;
 };
 
 /**
@@ -120,7 +120,7 @@ type Props = {
  * service call on open. Save closes the sheet at once and shows the Undo toast; a refused or failed write puts the
  * sheet back with the entry intact and the reason in an alert (brief S-02 "Saving").
  */
-export function AddSheet({ visible, session, saving, onClose, onReopen, returnFocusTo, onPickAccount }: Props) {
+export function AddSheet({ visible, session, saving, onClose, onReopen, returnFocusTo }: Props) {
   const { colors, type, space, radius } = useTheme();
   const services = useServices();
   const toast = useToast();
@@ -129,6 +129,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   const compact = height < COMPACT_HEIGHT;
   const firstTile = useRef<HostInstance>(null);
   const allTile = useRef<HostInstance>(null);
+  const fromField = useRef<HostInstance>(null);
+  const toField = useRef<HostInstance>(null);
+  const labelField = useRef<HostInstance>(null);
 
   const fresh = (preset: AddPreset | undefined): AddState =>
     initialAddState({
@@ -147,6 +150,16 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   // S-04: the full category picker, and the inline create it opens (which starts from what was typed in search).
   const [catSheet, setCatSheet] = useState<'closed' | 'list' | 'create'>('closed');
   const [createName, setCreateName] = useState('');
+  // S-03: the account picker and the quick create. `accField` stays after a close, so focus returns to the right row.
+  // `accSave` is set when Save opened the quick sheet: the entry then saves.
+  const [accSheet, setAccSheet] = useState<'closed' | 'pick' | 'quick'>('closed');
+  const [accField, setAccField] = useState<'from' | 'to'>('from');
+  const [accSave, setAccSave] = useState(false);
+  // An account made here: its name shows at once, before the pre-warm read has caught up. `saveAfter` is its id while a save waits.
+  const [justAdded, setJustAdded] = useState<{ id: AccountId; name: string } | null>(null);
+  const [saveAfter, setSaveAfter] = useState<AccountId | null>(null);
+  // S-03 `outlabel`: the "What is it for?" sheet of a move to Somewhere else.
+  const [labelOpen, setLabelOpen] = useState(false);
   // Whether the entry was seeded from a loaded cache. If not, it is seeded again when the cache loads.
   const [seeded, setSeeded] = useState(prewarm.loaded);
   const [seenSession, setSeenSession] = useState(session.id);
@@ -158,6 +171,10 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     setMessage(null);
     setDiscardOpen(false);
     setCatSheet('closed');
+    setAccSheet('closed');
+    setLabelOpen(false);
+    setJustAdded(null);
+    setSaveAfter(null);
     dispatchRaw({ type: 'reset', state: fresh(session.preset) });
   }
 
@@ -175,7 +192,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   };
 
   const chipKind = state.chip === 'Received' ? 'in' : 'out';
-  const accountName = (id: AccountId | null): string | null => prewarm.accounts.find((a) => a.id === id)?.name ?? null;
+  const accountName = (id: AccountId | null): string | null =>
+    (id === SYSTEM_IDS.outside ? OUTSIDE_NAME : null) ??
+    prewarm.accounts.find((a) => a.id === id)?.name ?? (justAdded !== null && justAdded.id === id ? justAdded.name : null);
 
   const tiles = useMemo<CategoryTile[]>(() => {
     if (state.chip === 'Moved') return [];
@@ -198,6 +217,27 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     const usual = prewarm.categories.find((c) => c.id === known?.usualCategoryId && c.kind === chipKind);
     dispatch({ type: 'payee', name, usualCategoryId: usual?.id ?? null });
   };
+
+  const openAccountSheet = (sheet: 'pick' | 'quick', field: 'from' | 'to', save = false) => {
+    setAccField(field);
+    setAccSave(save);
+    setAccSheet(sheet);
+  };
+
+  /** The account row was pressed: the picker, or the quick create when there is no account to pick (S-03). */
+  const onAccountField = (field: 'from' | 'to') => {
+    if (!prewarm.loaded) return; // the accounts are still being read
+    openAccountSheet(prewarm.accounts.length === 0 ? 'quick' : 'pick', field);
+  };
+
+  // The quick sheet made the account Save was waiting for: the entry saves now that its state holds it.
+  useEffect(() => {
+    if (saveAfter === null || primaryAccountId(state) !== saveAfter) return;
+    setSaveAfter(null);
+    void onSave(true);
+    // `onSave` reads the same state as the dependencies listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveAfter, state]);
 
   const requestClose = () => {
     if (isDirty(state)) setDiscardOpen(true);
@@ -223,7 +263,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     if (reason === 'category_required' && firstTile.current) AccessibilityInfo.sendAccessibilityEvent(firstTile.current, 'focus');
   };
 
-  const onSave = async () => {
+  const onSave = async (afterCreate = false) => {
     if (saving.current) return;
     if (block !== null) {
       onBlockedSave(block);
@@ -233,7 +273,12 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     const cmd = toRecordCommand(state);
     if (cmd === null) {
       // Save is not blocked here only when an account is missing (no account at all, or Moved without a "To").
-      setMessage(prewarm.accounts.length === 0 ? ADD_ACCOUNT_FIRST : ERROR_MESSAGES.account_required!);
+      // With no account at all, the quick sheet takes the entry's account (S-03); the entry is kept.
+      if (prewarm.accounts.length === 0 && !afterCreate) {
+        openAccountSheet('quick', state.chip === 'Received' ? 'to' : 'from', true);
+      } else {
+        setMessage(ERROR_MESSAGES.account_required!);
+      }
       return;
     }
     saving.current = true;
@@ -269,7 +314,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         value={name ?? 'Add an account'}
         placeholder={name === null}
         wide={!(compact && state.chip === 'Moved')}
-        onPress={onPickAccount ? () => onPickAccount(key) : undefined}
+        buttonRef={key === 'from' ? fromField : toField}
+        onPress={() => onAccountField(key)}
       />
     );
   };
@@ -280,6 +326,20 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
       : state.chip === 'Received'
         ? [field('to', 'Into', state.toId)]
         : [field('from', 'From', state.fromId), field('to', 'To', state.toId)];
+  // Prototype 2898: money sent somewhere untracked takes an optional label.
+  if (state.chip === 'Moved' && state.toId === SYSTEM_IDS.outside) {
+    fields.push(
+      <FieldRow
+        key="outside-label"
+        label="What for"
+        value={state.outsideLabel === '' ? 'Give it a label' : state.outsideLabel}
+        placeholder={state.outsideLabel === ''}
+        wide
+        buttonRef={labelField}
+        onPress={() => setLabelOpen(true)}
+      />,
+    );
+  }
 
   const payeeChips = state.payeeName === '' ? prewarm.recentPayees : [];
 
@@ -450,6 +510,42 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         }}
       />
 
+      <AccountPickerSheet
+        visible={accSheet === 'pick'}
+        field={accField}
+        selectedId={accField === 'from' ? state.fromId : state.toId}
+        allowOutside={state.chip === 'Moved' && accField === 'to'}
+        returnFocusTo={accField === 'from' ? fromField : toField}
+        onClose={() => setAccSheet('closed')}
+        onPick={(accountId) => {
+          dispatch({ type: 'account', field: accField, accountId });
+          setAccSheet('closed');
+        }}
+        onAdd={state.chip === 'Moved' && prewarm.accounts.length < 2 ? () => openAccountSheet('quick', accField) : undefined}
+      />
+
+      <OutsideLabelSheet
+        visible={labelOpen}
+        label={state.outsideLabel}
+        returnFocusTo={labelField}
+        onChange={(label) => dispatch({ type: 'outsideLabel', label })}
+        onClose={() => setLabelOpen(false)}
+      />
+
+      <QuickAccountSheet
+        visible={accSheet === 'quick'}
+        field={accField}
+        savesEntry={accSave}
+        returnFocusTo={accField === 'from' ? fromField : toField}
+        onBack={() => setAccSheet('closed')}
+        onCreated={(accountId, name) => {
+          setJustAdded({ id: accountId, name });
+          dispatch({ type: 'account', field: accField, accountId });
+          setAccSheet('closed');
+          if (accSave) setSaveAfter(accountId);
+        }}
+      />
+
       <BottomSheet visible={discardOpen} title="Discard this entry?" onRequestClose={() => setDiscardOpen(false)}>
         <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
           What you typed has not been saved.
@@ -469,13 +565,21 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   );
 }
 
-type FieldRowProps = { label: string; value: string; placeholder: boolean; wide: boolean; onPress?: () => void };
+type FieldRowProps = {
+  label: string;
+  value: string;
+  placeholder: boolean;
+  wide: boolean;
+  onPress: () => void;
+  /** The row's node: the pickers return focus to it when they close. */
+  buttonRef: RefObject<HostInstance | null>;
+};
 
 /**
- * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized). It is a button with a
- * chevron only when `onPress` is given; until the account picker exists (Task 32) it is plain labelled text.
+ * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized), a button with a chevron
+ * that opens the account picker (S-03).
  */
-function FieldRow({ label, value, placeholder, wide, onPress }: FieldRowProps) {
+function FieldRow({ label, value, placeholder, wide, onPress, buttonRef }: FieldRowProps) {
   const { colors, type, space, radius } = useTheme();
   const boxStyle = [
     styles.field,
@@ -506,15 +610,8 @@ function FieldRow({ label, value, placeholder, wide, onPress }: FieldRowProps) {
       </Text>
     </>
   );
-  if (onPress === undefined) {
-    return (
-      <View accessible accessibilityLabel={`${label}, ${value}`} style={boxStyle}>
-        {texts}
-      </View>
-    );
-  }
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} onPress={onPress} style={boxStyle}>
+    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} onPress={onPress} style={boxStyle}>
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />

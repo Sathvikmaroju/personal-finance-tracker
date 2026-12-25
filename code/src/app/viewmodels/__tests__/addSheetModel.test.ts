@@ -232,6 +232,29 @@ describe('commands', () => {
     s = addSheetReducer(s, { type: 'account', field: 'to', accountId: 'cash' });
     expect(toRecordCommand(s)).toMatchObject({ chip: 'Moved', accountId: 'bank', destinationAccountId: 'cash' });
   });
+  it('carries a trimmed outside label for a move to the Outside account, and only then', () => {
+    let s = addSheetReducer(fresh(), { type: 'chip', chip: 'Moved' });
+    s = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'bank' });
+    s = press(s, ['5']);
+    s = addSheetReducer(s, { type: 'account', field: 'to', accountId: 'outside' });
+    expect(toRecordCommand(s)).toEqual({
+      chip: 'Moved',
+      amount: paise(500),
+      date: '2026-12-25',
+      time: '09:07',
+      accountId: 'bank',
+      destinationAccountId: 'outside',
+    });
+    s = addSheetReducer(s, { type: 'outsideLabel', label: '  Mutual fund ' });
+    expect(toRecordCommand(s)).toMatchObject({ destinationAccountId: 'outside', outsideLabel: 'Mutual fund' });
+    // A blank label is no label.
+    expect(toRecordCommand(addSheetReducer(s, { type: 'outsideLabel', label: '   ' }))).not.toHaveProperty('outsideLabel');
+    // Choosing a real account, or another chip, drops the label.
+    const back = addSheetReducer(s, { type: 'account', field: 'to', accountId: 'cash' });
+    expect(back.outsideLabel).toBe('');
+    expect(toRecordCommand(back)).not.toHaveProperty('outsideLabel');
+    expect(addSheetReducer(s, { type: 'chip', chip: 'Spent' }).outsideLabel).toBe('');
+  });
   it('builds an edit command with the stale-write token', () => {
     const s = addSheetReducer(initialAddState({ defaults, editing }), { type: 'payee', name: '' });
     expect(toEditCommand(s)).toMatchObject({

@@ -276,7 +276,7 @@ describe('add sheet (S-02, T-71)', () => {
     expect(screen.getByRole('button', { name: FOOD }).props.accessibilityState.selected).toBe(true);
   });
 
-  it('says "Add an account first" when there is no account', async () => {
+  it('opens the "Add an account first" sheet when Save is pressed with no account, and writes nothing', async () => {
     const services = await realServices([]);
     await renderApp(services);
     await fireEvent.press(fab());
@@ -284,7 +284,7 @@ describe('add sheet (S-02, T-71)', () => {
     await type('3');
     await fireEvent.press(screen.getByRole('button', { name: FOOD }));
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    expect(within(await screen.findByRole('alert')).getByText('Add an account first')).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: 'Add an account first' })).toBeOnTheScreen();
     expect(await allRows(services)).toHaveLength(0);
   });
 });
@@ -461,16 +461,16 @@ describe('add sheet: one sheet, reset on open (review item 4)', () => {
   });
 });
 
-describe('add sheet: controls that do nothing yet are not offered (review item 5)', () => {
-  it('draws the account rows as plain labelled text and draws the All categories tile (Task 29)', async () => {
+describe('add sheet: every control that is drawn does something (review item 5)', () => {
+  it('draws the account rows as buttons that open the picker (Task 32) and the All categories tile (Task 29)', async () => {
     await renderApp(await realServices());
     await openSheet();
-    expect(screen.getByLabelText('Paid from, Cash')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /^Paid from/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Paid from, Cash' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'All categories, 8 of 8' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Food & Groceries, 1 of 8' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
-    expect(screen.queryByRole('button', { name: /^(From|To),/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^From,/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^To,/ })).toBeOnTheScreen();
   });
 });
 

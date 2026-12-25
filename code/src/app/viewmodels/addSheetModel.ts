@@ -6,12 +6,13 @@
  * so the keypad can show "34." (FX-30 a).
  *
  * Accounts: Spent and Moved read `fromId` ("Paid from" and "From"); Received reads `toId` ("Into"); Moved also
- * reads `toId` ("To"). Moved to or from the Outside account (`outsideLabel`) is out of Phase 2 scope (Phase 3
- * Outside destinations), so no command here carries it. The account field of the active chip is `primaryAccountId(state)`.
+ * reads `toId` ("To"). A Moved entry may go to the Outside account (`SYSTEM_IDS.outside`, "Somewhere else (not
+ * tracked)", S-03) with an optional label of at most 40 characters (`outsideLabel`); the record command carries it.
+ * The per-label "Somewhere else" screen is Phase 3. The account field of the active chip is `primaryAccountId(state)`.
  */
 import type { EditTransactionCommand, RecordTransactionCommand } from '../../application/transactionService';
 import { evaluateExpression, parseAmountInput, typedDigitCap, type AmountChip } from '../../domain/calculator';
-import type { Category, CategoryId, AccountId } from '../../domain/entities';
+import { SYSTEM_IDS, type Category, type CategoryId, type AccountId } from '../../domain/entities';
 import { rankQuickCategories } from '../../domain/listing';
 import { ZERO_MONEY, type Money } from '../../domain/money';
 import type { HhMm, IsoDate } from '../../domain/time';
@@ -72,7 +73,12 @@ interface Baseline {
   essential: boolean | null;
 }
 
+/** The longest outside label (doc 03 §4, T32). The service and the schema refuse more. */
+export const OUTSIDE_LABEL_MAX = 40;
+
 export interface AddState extends Baseline {
+  /** Moved to the Outside account only: what the money is for. Empty when none was given. */
+  outsideLabel: string;
   /** Operand text before the operator, for example "340 + 120 × ". Empty when no sum is open. */
   expr: string;
   moreOpen: boolean;
@@ -92,6 +98,7 @@ export type AddAction =
   | { type: 'chip'; chip: AddChip }
   | { type: 'category'; categoryId: CategoryId | null }
   | { type: 'account'; field: 'from' | 'to'; accountId: AccountId | null }
+  | { type: 'outsideLabel'; label: string }
   | { type: 'payee'; name: string; usualCategoryId?: CategoryId | null }
   | { type: 'note'; note: string }
   | { type: 'date'; date: IsoDate }
@@ -164,6 +171,7 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
   }
   return {
     ...base,
+    outsideLabel: '',
     expr: '',
     moreOpen: false,
     calcMessage: '',
@@ -233,6 +241,7 @@ function switchChip(state: AddState, chip: AddChip): AddState {
     essential: null,
     fromId: chip === 'Received' ? null : primary,
     toId: chip === 'Received' ? primary : null,
+    outsideLabel: '',
     // The prototype keeps digits and a pending sum on a chip change; only a number over the new cap is dropped.
     typed: state.typed.split('.')[0]!.length > typedDigitCap(amountChip(chip)) ? '' : state.typed,
     calcMessage: '',
@@ -251,7 +260,17 @@ export function addSheetReducer(state: AddState, action: AddAction): AddState {
     case 'account':
       return action.field === 'from'
         ? { ...state, fromId: action.accountId, accountTouched: true }
-        : { ...state, toId: action.accountId, accountTouched: true };
+        : {
+            ...state,
+            toId: action.accountId,
+            accountTouched: true,
+            // The label belongs to the Outside destination only.
+            outsideLabel: action.accountId === SYSTEM_IDS.outside ? state.outsideLabel : '',
+          };
+    case 'outsideLabel':
+      return state.chip === 'Moved' && state.toId === SYSTEM_IDS.outside
+        ? { ...state, outsideLabel: action.label.slice(0, OUTSIDE_LABEL_MAX) }
+        : state;
     case 'payee': {
       // G-33: picking a payee fills its usual category when none is chosen (the caller passes it only when the kind matches).
       const fill = state.categoryId === null && state.chip !== 'Moved' && action.usualCategoryId != null;
@@ -336,7 +355,11 @@ export function toRecordCommand(state: AddState): RecordTransactionCommand | nul
     accountId,
   };
   if (state.time !== null) cmd.time = state.time;
-  if (state.chip === 'Moved') cmd.destinationAccountId = state.toId ?? undefined;
+  if (state.chip === 'Moved') {
+    cmd.destinationAccountId = state.toId ?? undefined;
+    const label = state.outsideLabel.trim();
+    if (state.toId === SYSTEM_IDS.outside && label !== '') cmd.outsideLabel = label;
+  }
   else cmd.categoryId = state.categoryId ?? undefined;
   if (payeeName !== '') cmd.payeeName = payeeName;
   if (note !== '') cmd.note = note;

@@ -7,8 +7,6 @@ import { constraintViolation, storageError, validationError, type DomainError } 
 import { accountIconForSubtype } from '../../../domain/icons';
 import { isMaskedBalance } from '../../../domain/masking';
 import { ZERO_MONEY, absMoney, isNegative, isZero, negateMoney, type Money } from '../../../domain/money';
-import { parseAmountInput } from '../../../domain/calculator';
-import { ACCOUNT_NAME_MAX, charLength, classForSubtype } from '../../../domain/validation/accountRules';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DueDayPicker } from '../../components/DueDayPicker';
@@ -16,7 +14,6 @@ import { EmptyState } from '../../components/EmptyState';
 import { OptionList } from '../../components/OptionList';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
-import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
 import { formatBalance, formatMoneyRow, MASKED, MASKED_LABEL } from '../../format/money';
 import type { HomeStackParamList, SettingsStackParamList } from '../../navigation/routes';
@@ -26,6 +23,19 @@ import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { typedFromMoney } from '../../viewmodels/addSheetModel';
 import { useAddSheet } from '../add/AddSheetHost';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../settings/settingsParts';
+import {
+  BalanceField,
+  NameField,
+  Notice,
+  SUBTYPES,
+  nameProblem,
+  parseBalance,
+  placeError,
+  typeOptions,
+  useTakenNames,
+  type Class,
+  type FormErrors,
+} from './accountFormParts';
 
 /** `AccountEditor` is registered in both the Home and Settings stacks (OQ-8); the params are the same. */
 type Props =
@@ -33,24 +43,10 @@ type Props =
   | NativeStackScreenProps<HomeStackParamList, 'AccountEditor'>;
 type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions'>;
 
-type Class = 'asset' | 'owed';
-
 const KIND_OPTIONS = [
   { key: 'asset', label: 'Money you have', sub: 'Bank, cash, wallet, savings' },
   { key: 'owed', label: 'Money you owe', sub: 'Credit card' },
 ] as const;
-
-/** G-35: the subtypes of each class. Loan is hidden while loans are deferred (D-03c, EX-07). */
-const SUBTYPES: Record<Class, readonly AccountSubtype[]> = {
-  asset: ['bank', 'cash', 'upi_wallet', 'savings'],
-  owed: ['card'],
-};
-
-const typeOptions = (cls: Class) =>
-  SUBTYPES[cls].map((s) => ({ key: s, label: SUBTYPE_LABEL[s], iconName: accountIconForSubtype(s) }));
-
-const balanceTitle = (cls: Class) => (cls === 'owed' ? 'Amount currently owed' : 'Balance right now');
-const balanceSub = (cls: Class) => (cls === 'owed' ? 'Your latest statement figure' : 'Count it or read it off the app');
 
 /** Shown when no name or balance is ready yet (prototype 4054). */
 const NAME_AND_BALANCE = 'Name it and set a balance';
@@ -58,121 +54,6 @@ const PRIVACY_NOTE_TAIL = 'still counts in every total. Only its own balance and
 /** Prototype 4081: the note names the account once it is private. */
 const privacyNote = (privateName?: string) => `${privateName ?? 'A private balance'} ${PRIVACY_NOTE_TAIL}`;
 
-type Balance = { kind: 'empty' } | { kind: 'bad' } | { kind: 'ok'; amount: Money };
-
-/**
- * What the balance field holds. Digits, one dot and two decimals go through the domain parser; grouping commas and
- * spaces are ignored; a leading minus makes an overdrawn asset (BD-30: the service refuses it for a card).
- */
-function parseBalance(text: string): Balance {
-  const clean = text.replace(/[\s,]/g, '');
-  if (clean === '') return { kind: 'empty' };
-  const negative = /^[-−]/.test(clean);
-  const parsed = parseAmountInput(negative ? clean.slice(1) : clean);
-  if (parsed === null) return { kind: 'bad' };
-  return { kind: 'ok', amount: negative && !isZero(parsed) ? negateMoney(parsed) : parsed };
-}
-
-/** The message for a name that cannot be used, or undefined. `taken` holds lower-cased names of the other active accounts. */
-function nameProblem(trimmed: string, taken: ReadonlySet<string>): string | undefined {
-  if (charLength(trimmed) > ACCOUNT_NAME_MAX) return validationError('name', 'name_length').message;
-  if (trimmed !== '' && taken.has(trimmed.toLowerCase())) return validationError('name', 'name_taken').message;
-  return undefined;
-}
-
-/** Where a service refusal shows: under the field it is about, else as a general line and a toast. */
-type FormErrors = { name?: string; balance?: string; dueDay?: string; general?: string };
-function placeError(error: DomainError): FormErrors {
-  const { rule, message } = error;
-  if (rule === 'name_taken' || rule === 'name_length') return { name: message };
-  if (rule === 'start_shape' || rule === 'start_locked' || rule === 'start_duplicate') return { balance: message };
-  if (rule === 'due_day_required' || rule === 'due_day_range') return { dueDay: message };
-  return { general: message };
-}
-
-/** The names of the other active accounts, lower-cased, for the "taken" state (T-96). The service stays the backstop. */
-function useTakenNames(exceptName?: string): ReadonlySet<string> {
-  const { accounts } = useServices();
-  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    let active = true;
-    accounts
-      .listActive()
-      .then((all) => {
-        if (!active) return;
-        const own = exceptName?.trim().toLowerCase();
-        setTaken(new Set(all.map((a) => a.name.trim().toLowerCase()).filter((n) => n !== own)));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [accounts, exceptName]);
-  return taken;
-}
-
-/** A field heading: the title and its sub line (prototype 4051), above a `TextField` that carries the accessible name. */
-function FieldLabel({ title, sub }: { title: string; sub?: string }) {
-  const { colors, type } = useTheme();
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Text style={{ color: colors.n900, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontWeight: '500' }}>{title}</Text>
-      {sub !== undefined ? (
-        <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
-      ) : null}
-    </View>
-  );
-}
-
-function BalanceField({
-  cls,
-  value,
-  onChange,
-  error,
-}: {
-  cls: Class;
-  value: string;
-  onChange: (text: string) => void;
-  error?: string;
-}) {
-  const { space } = useTheme();
-  return (
-    <View style={{ gap: space[8] }}>
-      <FieldLabel title={balanceTitle(cls)} sub={balanceSub(cls)} />
-      <TextField
-        label={balanceTitle(cls)}
-        accessibilityHint={balanceSub(cls)}
-        placeholder="0"
-        // An asset may open overdrawn, so it needs a minus sign; a card takes an amount owed of zero or more.
-        keyboardType={cls === 'owed' ? 'decimal-pad' : 'numeric'}
-        value={value}
-        onChangeText={onChange}
-        error={error}
-      />
-    </View>
-  );
-}
-
-function NameField({
-  value,
-  onChange,
-  error,
-}: {
-  value: string;
-  onChange: (text: string) => void;
-  error?: string;
-}) {
-  return (
-    <TextField
-      label="Account name"
-      placeholder="Name it, e.g. Salary bank"
-      value={value}
-      onChangeText={onChange}
-      error={error}
-      returnKeyType="done"
-    />
-  );
-}
 
 function PrivacySection({
   value,
@@ -197,15 +78,6 @@ function PrivacySection({
       </RowGroup>
       <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{privacyNote(value ? accountName : undefined)}</Text>
     </Section>
-  );
-}
-
-function Notice({ children }: { children: string }) {
-  const { colors, type } = useTheme();
-  return (
-    <Text accessibilityRole="alert" style={{ color: colors.att, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
-      {children}
-    </Text>
   );
 }
 
