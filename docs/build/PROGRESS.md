@@ -47,8 +47,8 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
 - [x] T14 AccountService.update and starting-balance edit (EX-08) (d315756)
 - [~] T15 record() with payees; edit, delete and duplicate
-- [~] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain)
-- [ ] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03)
+- [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
+- [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
 - [ ] T18 UndoService (D-02, C-21)
 - [ ] T19 Add-sheet view model
 - [ ] T20 Add-sheet components: chip group, keypad, category grid
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
 - 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
 - 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
@@ -116,7 +117,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
-- P2-T17: AccountService.update must refuse an archived account (S-12: archived is read-only behind an Unarchive banner); found in the P2-T14 review.
+- Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
 - Copy review: start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
 - Add a scan rule to check.js: reject a BOM or control characters in source files (heredoc escapes corrupted two files in P2-T02/T04).
