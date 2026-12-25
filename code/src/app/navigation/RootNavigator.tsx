@@ -20,6 +20,7 @@ import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
+import { TransactionDetailScreen } from '../screens/transactions/TransactionDetailScreen';
 import { TransactionsScreen } from '../screens/transactions/TransactionsScreen';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
@@ -73,7 +74,7 @@ function HomeStackScreens() {
         options={({ route }) => ({ title: route.params?.accountId ? 'Account' : 'Add an account' })}
       />
       <HomeStack.Screen name="TransactionList" component={TransactionsScreen} options={{ title: 'Transactions' }} />
-      <HomeStack.Screen name="TransactionDetail" component={PendingScreen} options={{ title: 'Transaction' }} />
+      <HomeStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
     </HomeStack.Navigator>
   );
 }
@@ -82,7 +83,7 @@ function TransactionsStackScreens() {
   return (
     <TransactionsStack.Navigator initialRouteName="Transactions" screenOptions={stackScreenOptions}>
       <TransactionsStack.Screen name="Transactions" component={TransactionsScreen} options={{ title: 'Transactions' }} />
-      <TransactionsStack.Screen name="TransactionDetail" component={PendingScreen} options={{ title: 'Transaction' }} />
+      <TransactionsStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
     </TransactionsStack.Navigator>
   );
 }
