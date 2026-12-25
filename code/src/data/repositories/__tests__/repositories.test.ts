@@ -6,7 +6,7 @@ import type { Clock, IdGenerator } from '../../../domain/time';
 import { initializeDatabase } from '../../bootstrap';
 import { openNodeSqliteDatabase } from '../../sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../sqlite/sqlDatabase';
-import { accountRepository, mapAccountRow } from '../accountRepository';
+import { accountRepository, accountSnapshot, mapAccountRow } from '../accountRepository';
 import { categoryRepository } from '../categoryRepository';
 import { diagnosticsRepository } from '../diagnosticsRepository';
 import { metaRepository } from '../metaRepository';
@@ -131,6 +131,14 @@ afterEach(async () => {
 });
 
 describe('accountRepository', () => {
+  test('accountSnapshot equals the stored row read by SELECT * (all 13 columns; review item 2)', async () => {
+    for (const a of [bank, cash, card, archived]) {
+      const row = await db.get<Record<string, unknown>>('SELECT * FROM accounts WHERE id = ?', [a.id]);
+      expect(Object.keys(row!)).toHaveLength(13);
+      expect(accountSnapshot(a)).toEqual({ ...row });
+    }
+  });
+
   test('round-trips every field, including booleans and nulls', async () => {
     const repo = accountRepository(db);
     expect(await repo.getById(BANK)).toEqual(bank);
@@ -311,6 +319,59 @@ describe('transactionRepository', () => {
     });
     await transactionRepository(db).insert(t);
     expect(await transactionRepository(db).getById(t.id)).toEqual(t);
+  });
+
+  test('update rewrites every column of the row with that ID and reports 1 change (phase-2 Task 7)', async () => {
+    const repo = transactionRepository(db);
+    await repo.insert(spend3000);
+    const other = tx({ id: idFor(209), kind: 'in', amount: paise(100), toAccountId: CASH, categoryId: salary.id });
+    await repo.insert(other);
+    const edited: Transaction = {
+      ...spend3000,
+      kind: 'move',
+      amount: paise(123456),
+      date: '2026-08-15',
+      time: null,
+      fromAccountId: CASH,
+      toAccountId: BANK,
+      categoryId: null,
+      note: null,
+      essential: null,
+      repeating: null,
+      groupId: 'g2',
+      excludeFromTypical: true,
+      updatedAt: '2026-08-16T13:00:00+05:30',
+    };
+    const before = (await db.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
+    await repo.update(edited);
+    expect((await db.get<{ n: number }>('SELECT total_changes() AS n'))!.n - before).toBe(1);
+    expect(await repo.getById(spend3000.id)).toEqual(edited);
+    expect(await repo.getById(other.id)).toEqual(other);
+  });
+
+  test('update of a missing ID changes nothing', async () => {
+    const before = (await db.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
+    await transactionRepository(db).update(spend3000);
+    expect((await db.get<{ n: number }>('SELECT total_changes() AS n'))!.n - before).toBe(0);
+    expect(await transactionRepository(db).listAll()).toEqual([]);
+  });
+
+  test('deleteById removes only that row', async () => {
+    const repo = transactionRepository(db);
+    const other = tx({ id: idFor(209), kind: 'in', amount: paise(100), toAccountId: CASH, categoryId: salary.id });
+    await repo.insert(spend3000);
+    await repo.insert(other);
+    await repo.deleteById(spend3000.id);
+    expect(await repo.getById(spend3000.id)).toBeNull();
+    expect(await repo.listAll()).toEqual([other]);
+  });
+
+  test('deleteById of a parent that still has a back fails on the foreign key (back_of_id is ON DELETE RESTRICT)', async () => {
+    const repo = transactionRepository(db);
+    await repo.insert(spend3000);
+    await repo.insert(tx({ id: idFor(210), kind: 'back', amount: paise(100), toAccountId: BANK, backOfId: spend3000.id }));
+    await expect(repo.deleteById(spend3000.id)).rejects.toThrow(/FOREIGN KEY constraint failed/);
+    expect(await repo.getById(spend3000.id)).toEqual(spend3000);
   });
 
   describe('queries', () => {

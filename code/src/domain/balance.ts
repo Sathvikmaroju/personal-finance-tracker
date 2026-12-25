@@ -52,3 +52,31 @@ export function balanceDeltas(txs: readonly Transaction[]): ReadonlyMap<AccountI
   }
   return deltas;
 }
+
+/**
+ * The net change a write plan makes to every account its rows name (phase-2 Task 7):
+ * effect of each inserted row + effect of each `after` − effect of each `before` − effect of each deleted row.
+ * Every account any of those rows names is a key, with 0 when the effects cancel, so the Writer asserts it.
+ * Money operations only, so a bad amount throws MoneyIntegrityError; the Writer checks INV-15 first.
+ */
+export function planDeltas(
+  inserted: readonly Transaction[],
+  updated: readonly { before: Transaction; after: Transaction }[],
+  deleted: readonly Transaction[],
+): ReadonlyMap<AccountId, Money> {
+  const deltas = new Map<AccountId, Money>();
+  // A row adds its amount to its to-account and takes it from its from-account; removing a row does the reverse.
+  const apply = (t: Transaction, sign: 1 | -1) => {
+    const intoTo = sign === 1 ? addMoney : subtractMoney;
+    const outOfFrom = sign === 1 ? subtractMoney : addMoney;
+    if (t.toAccountId !== null) deltas.set(t.toAccountId, intoTo(deltas.get(t.toAccountId) ?? ZERO_MONEY, t.amount));
+    if (t.fromAccountId !== null) deltas.set(t.fromAccountId, outOfFrom(deltas.get(t.fromAccountId) ?? ZERO_MONEY, t.amount));
+  };
+  for (const t of inserted) apply(t, 1);
+  for (const u of updated) {
+    apply(u.after, 1);
+    apply(u.before, -1);
+  }
+  for (const t of deleted) apply(t, -1);
+  return deltas;
+}

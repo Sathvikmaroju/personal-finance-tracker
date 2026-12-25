@@ -4,11 +4,13 @@
  * Every user action is one transaction on one queue slot. Inside it:
  *   0. run the caller's `prepare(tx)`: it reads every precondition through `tx` and returns the plan and the
  *      statements (P1-SR finding 1). An `err` from it rolls back and is returned unchanged, with no log row,
- *   1. check the declared amounts (INV-15), then read the balance of every account the plan names (before),
- *   2. run the caller's writes,
+ *   1. check every amount the write stores (INV-15), check the plan's shape, and check that every declared `before`
+ *      and deleted row is the stored row; then read the balance of every account the plan names (before),
+ *   2. read `total_changes()`, run the caller's writes, read `total_changes()` again,
  *   3. read the balances again (after) and assert INV-01: after = before + the plan's delta, exactly,
- *   4. reject any undeclared or altered row, then assert the row invariants of the STORED rows over the
- *      declared rows and their `back` ledger,
+ *   4. reject any undeclared change (the change count must equal the declared rows; phase-2 Task 7, P1-SR finding 3),
+ *      read every stored row back, every deleted ID as absent and every declared other row as its `after`, then
+ *      assert the row invariants of the STORED rows over their `back` ledger,
  *   5. bump `canonical_version`.
  * A failed assertion throws, so the transaction rolls back and nothing is left behind. The
  * `diagnostics_log` row is written AFTER that rollback, outside the transaction, so it survives.
@@ -17,31 +19,41 @@
  * Balances come from the lean read (phase-2 Task 4, P1-SR finding 2, BD-33): the amount and the two account columns
  * of each touched row, summed in domain/. The INV-01 assertion itself is never skipped or weakened (doc 30, doc 21 §3).
  */
+import type { ChangeSet, RowChange, RowSnapshot } from '../domain/changeSet';
 import type { AccountId, Transaction, TransactionId } from '../domain/entities';
 import { invariantViolation, storageError, type DomainError } from '../domain/errors';
 import { assertBalanceIdentity, checkRows } from '../domain/invariants';
 import { ZERO_MONEY, type Money } from '../domain/money';
-import { balanceDeltas, balancesFromInputs } from '../domain/balance';
+import { balancesFromInputs, planDeltas } from '../domain/balance';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock } from '../domain/time';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
 import { metaRepository } from './repositories/metaRepository';
-import { transactionRepository } from './repositories/transactionRepository';
+import { rowSnapshotRepository } from './repositories/rowSnapshotRepository';
+import { transactionRepository, type TransactionRepository } from './repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from './sqlite/sqlDatabase';
 import { createWriteQueue, type WriteQueue } from './writeQueue';
 
 /** What the caller says the write will do. The Writer checks that the stored result matches it. */
 export interface WritePlan {
-  /** Accounts whose balance the write may change. Every account in the inserted rows is asserted as well. */
+  /** Accounts whose balance the write may change. Every account any declared row names is asserted as well. */
   touchedAccountIds: readonly AccountId[];
-  /** The new rows (inserts only; edits are out of Phase 1 scope). Their amounts are the declared delta that INV-01 is checked against. */
+  /** The new rows. With the updates and deletes they make the declared delta that INV-01 is checked against. */
   insertedTransactions: readonly Transaction[];
+  /** Edited rows: `before` is the stored row as `prepare` read it; `after` is what the write stores. */
+  updatedTransactions?: readonly { before: Transaction; after: Transaction }[];
+  /** Deleted rows, as `prepare` read them. */
+  deletedTransactions?: readonly Transaction[];
+  /** Rows the write changes in other tables, with their snapshots (Task 6). Each is one change in the count. */
+  otherRows?: readonly RowChange[];
 }
 
 export interface WriteOutcome<T> {
   value: T;
   assertedAccountIds: AccountId[];
   canonicalVersion: number;
+  /** The plan as a change set, for the undo a service registers after commit. */
+  changeSet: ChangeSet;
 }
 
 /** What `prepare` hands back: the plan the Writer asserts, and the statements that carry it out. */
@@ -82,16 +94,72 @@ class InvariantAbort extends Error {
   }
 }
 
-/** A code for the returned error, never a value: keep only the SQLite "<kind> constraint failed: <name>" part. */
-function causeOf(e: unknown): string {
-  const message = e instanceof Error ? e.message : '';
-  const constraint = /^[A-Z ]+ constraint failed(?:: [A-Za-z0-9_.]+)?/.exec(message);
+/** "UNIQUE constraint failed: index 'uq_x'", "NOT NULL constraint failed: t.a", "UNIQUE constraint failed: t.a, t.b". */
+const CONSTRAINT_TEXT = /\b[A-Z]+(?: [A-Z]+)* constraint failed(?:: (?:index '[A-Za-z0-9_]+'|[A-Za-z0-9_.]+(?:, [A-Za-z0-9_.]+)*))?/;
+
+/**
+ * A code for the returned error, never a value: keep only the SQLite "<KIND> constraint failed[: <names>]" part.
+ * node:sqlite puts it at the start of the message; expo-sqlite puts it after a wrapper and "Error code 19: ".
+ * The names are columns, an index or a CHECK name; SQLite never puts a row value in this text.
+ * The error is read by shape, not `instanceof Error`: a native module's error can come from another realm (node:sqlite
+ * under Jest does), and `instanceof` then fails. Otherwise the error's name, only if it is one word, so no value can
+ * ride on it. Exported as a test seam for the expo message shape.
+ */
+export function causeOf(e: unknown): string {
+  const field = (key: 'message' | 'name'): string | null => {
+    const v = typeof e === 'object' && e !== null ? (e as Record<string, unknown>)[key] : undefined;
+    return typeof v === 'string' ? v : null;
+  };
+  const constraint = CONSTRAINT_TEXT.exec(field('message') ?? '');
   if (constraint) return constraint[0];
-  return e instanceof Error ? e.name : 'unknown';
+  const name = field('name');
+  return name !== null && /^\w+$/.test(name) ? name : 'unknown';
 }
 
 function sameRow(a: Transaction, b: Transaction): boolean {
   return (Object.keys(a) as (keyof Transaction)[]).every((k) => a[k] === b[k]);
+}
+
+/** Same columns, same values. */
+function sameSnapshot(a: RowSnapshot, b: RowSnapshot): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+}
+
+/**
+ * The rows a stored row's INV-06 and INV-11 depend on, read by ID wherever they sit (deduplicated by ID); checkRows
+ * lays the stored rows over them. The ledger holds:
+ *   - the parent of every stored back, and that parent's backs (a new or edited back: INV-06, INV-11),
+ *   - the backs of every edited row (an edited parent: INV-06),
+ *   - the old parent of an edited back, and its backs.
+ * A new row has no stored backs (a back's parent must exist when the back is written), so its backs are not read.
+ */
+async function loadLedger(
+  txRepo: TransactionRepository,
+  stored: readonly Transaction[],
+  updated: readonly { before: Transaction; after: Transaction }[],
+): Promise<Transaction[]> {
+  const ledger = new Map<TransactionId, Transaction>();
+  const storedIds = new Set<TransactionId>(stored.map((t) => t.id));
+  const backsLoaded = new Set<TransactionId>();
+  const loadBacks = async (parentId: TransactionId) => {
+    if (backsLoaded.has(parentId)) return;
+    backsLoaded.add(parentId);
+    for (const back of await txRepo.listBacksOf(parentId)) ledger.set(back.id, back);
+  };
+  const loadParent = async (parentId: TransactionId) => {
+    if (!storedIds.has(parentId) && !ledger.has(parentId)) {
+      const parent = await txRepo.getById(parentId);
+      if (parent !== null) ledger.set(parent.id, parent);
+    }
+    await loadBacks(parentId);
+  };
+  for (const row of stored) if (row.backOfId !== null) await loadParent(row.backOfId);
+  for (const u of updated) {
+    await loadBacks(u.after.id);
+    if (u.before.backOfId !== null) await loadParent(u.before.backOfId);
+  }
+  return [...ledger.values()];
 }
 
 /** One queue per database, so two writers on one connection still never overlap their transactions. */
@@ -110,25 +178,55 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
     return balancesFromInputs(ids, await transactionRepository(ex).balanceInputs(ids));
   }
 
+  async function totalChanges(ex: SqlExecutor): Promise<number> {
+    return (await ex.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
+  }
+
   async function runInTransaction<T>(
     tx: SqlExecutor,
     plan: WritePlan,
     fn: (tx: SqlExecutor) => Promise<T>,
   ): Promise<WriteOutcome<T>> {
     const txRepo = transactionRepository(tx);
-    const planned = plan.insertedTransactions;
+    const inserted = plan.insertedTransactions;
+    const updated = plan.updatedTransactions ?? [];
+    const deleted = plan.deletedTransactions ?? [];
+    const otherRows = plan.otherRows ?? [];
+    const mismatch = (recordIds: string[]) => new InvariantAbort({ invariant: PLAN_MISMATCH, recordIds });
 
-    // INV-15 first: a bad amount must be reported as a failure, before any Money operation can throw on it.
-    const badAmount = checkRows(planned, planned).find((f) => f.invariant === 'INV-15');
+    // INV-15 first, on every amount the write stores: a bad amount must be reported as a failure, before any
+    // Money operation can throw on it.
+    const stores = [...inserted, ...updated.map((u) => u.after)];
+    const badAmount = checkRows(stores, stores).find((f) => f.invariant === 'INV-15');
     if (badAmount) throw new InvariantAbort(badAmount);
 
+    // The plan names each transaction once.
+    const declaredIds = new Set<TransactionId>();
+    for (const id of [...inserted.map((t) => t.id), ...updated.map((u) => u.before.id), ...deleted.map((t) => t.id)]) {
+      if (declaredIds.has(id)) throw mismatch([id]);
+      declaredIds.add(id);
+    }
+    // An update keeps its ID and changes the row: a no-op update would add one change that cancels an undeclared one.
+    for (const u of updated) if (u.after.id !== u.before.id || sameRow(u.after, u.before)) throw mismatch([u.before.id]);
+
+    // Defensive: `prepare` read every `before` and deleted row through tx, so each equals the stored row and only a
+    // bug reaches this. It runs before planDeltas, so every amount planDeltas takes from them is a stored, checked one.
+    for (const row of [...updated.map((u) => u.before), ...deleted]) {
+      const found = await txRepo.getById(row.id);
+      if (found === null || !sameRow(row, found)) throw mismatch([row.id]);
+    }
+
     // Assert every account the declared rows name, not only the caller's list.
-    const deltas = balanceDeltas(planned);
+    const deltas = planDeltas(inserted, updated, deleted);
     const accounts = [...new Set<AccountId>([...plan.touchedAccountIds, ...deltas.keys()])];
 
     const before = await balances(tx, accounts);
-    const mark = (await tx.get<{ m: number }>('SELECT COALESCE(MAX(rowid), 0) AS m FROM transactions'))!.m;
+    // total_changes() counts every row that an INSERT, UPDATE or DELETE changed on this connection, in any table,
+    // rows changed by a foreign-key action included (measured, Task 7). Reads do not move it, so the two reads
+    // bracket exactly `fn`.
+    const changesBefore = await totalChanges(tx);
     const value = await fn(tx);
+    const changesAfter = await totalChanges(tx);
     const after = await balances(tx, accounts);
 
     // INV-01: each balance moved by exactly the declared amounts.
@@ -137,35 +235,46 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       if (failed) throw new InvariantAbort(failed);
     }
 
-    // The write added exactly the declared rows: no transaction row the plan did not name.
-    const plannedIds = new Set(planned.map((t) => t.id));
-    const added = await tx.all<{ id: string }>('SELECT id FROM transactions WHERE rowid > ? ORDER BY rowid', [mark]);
-    const undeclared = added.map((r) => r.id).filter((id) => !plannedIds.has(id));
-    if (undeclared.length > 0) throw new InvariantAbort({ invariant: PLAN_MISMATCH, recordIds: undeclared });
+    // The write changed exactly as many rows as it declared, so an undeclared insert, update or delete, in any
+    // table, is caught. The count cannot name the extra row, so this failure carries no record ID.
+    if (changesAfter - changesBefore !== stores.length + deleted.length + otherRows.length) throw mismatch([]);
 
-    // Read every declared row back: it must exist and equal its declared version.
+    // Read every stored row back: it must exist and equal its declared version. Every deleted ID is gone.
     const stored: Transaction[] = [];
-    for (const row of planned) {
+    for (const row of stores) {
       const found = await txRepo.getById(row.id);
-      if (found === null || !sameRow(row, found)) throw new InvariantAbort({ invariant: PLAN_MISMATCH, recordIds: [row.id] });
+      if (found === null || !sameRow(row, found)) throw mismatch([row.id]);
       stored.push(found);
     }
+    for (const row of deleted) if ((await txRepo.getById(row.id)) !== null) throw mismatch([row.id]);
 
-    // Row invariants over what is stored. The ledger view is each inserted back's parent and sibling backs, read
-    // by ID wherever they sit (deduplicated by ID); checkRows lays the stored rows over it. That is every row an
-    // inserted row's INV-06 and INV-11 depend on, so no other row is decoded.
-    const ledger = new Map<TransactionId, Transaction>();
-    for (const row of stored) {
-      if (row.backOfId === null) continue;
-      const parent = await txRepo.getById(row.backOfId);
-      if (parent !== null) ledger.set(parent.id, parent);
-      for (const back of await txRepo.listBacksOf(row.backOfId)) ledger.set(back.id, back);
+    // Read every declared other row back: it equals its `after`, or is gone when `after` is null. With the count,
+    // this means a declared row that fn never wrote cannot be cancelled by one undeclared change.
+    const snapshots = rowSnapshotRepository(tx);
+    for (const change of otherRows) {
+      const found = await snapshots.get(change.table, change.id);
+      const matches = change.after === null ? found === null : found !== null && sameSnapshot(change.after, found);
+      if (!matches) throw mismatch([change.id]);
     }
-    const rowFailures = checkRows(stored, [...ledger.values()]);
+
+    // Row invariants over what is stored, laid over the ledger the stored rows depend on.
+    const rowFailures = checkRows(stored, await loadLedger(txRepo, stored, updated));
     if (rowFailures.length > 0) throw new InvariantAbort(rowFailures[0]);
 
+    // INV-11 for a deleted parent: no stored back may still point at it. The RESTRICT foreign key refuses this
+    // first; this check holds even on a connection that runs without foreign keys.
+    for (const row of deleted) {
+      const orphans = await txRepo.listBacksOf(row.id);
+      if (orphans.length > 0) throw new InvariantAbort({ invariant: 'INV-11', recordIds: orphans.map((b) => b.id) });
+    }
+
     const canonicalVersion = await metaRepository(tx).bumpCanonicalVersion();
-    return { value, assertedAccountIds: accounts, canonicalVersion };
+    return {
+      value,
+      assertedAccountIds: accounts,
+      canonicalVersion,
+      changeSet: { inserted: [...inserted], updated: [...updated], deleted: [...deleted], otherRows: [...otherRows] },
+    };
   }
 
   async function logFailure(f: AbortFailure): Promise<void> {

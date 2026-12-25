@@ -1,6 +1,10 @@
 /** @jest-environment node */
 /// <reference types="node" />
-import type { Account, Transaction } from '../../domain/entities';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { balancesFromInputs } from '../../domain/balance';
+import type { RowChange } from '../../domain/changeSet';
+import { SYSTEM_IDS, type Account, type Transaction } from '../../domain/entities';
 import { constraintViolation, notFound } from '../../domain/errors';
 import { paise, type Money } from '../../domain/money';
 import { err, ok } from '../../domain/result';
@@ -9,13 +13,13 @@ import { countingExecutor, type Counted } from '../../testfixtures/countingExecu
 import { buildD02 } from '../../testfixtures/d02';
 import { loadDataset } from '../../testfixtures/load';
 import { initializeDatabase } from '../bootstrap';
-import { accountRepository } from '../repositories/accountRepository';
+import { accountRepository, accountSnapshot } from '../repositories/accountRepository';
 import { categoryRepository } from '../repositories/categoryRepository';
 import { metaRepository } from '../repositories/metaRepository';
 import { transactionRepository } from '../repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../sqlite/nodeSqliteDatabase';
 import type { SqlDatabase, SqlExecutor } from '../sqlite/sqlDatabase';
-import { createWriter, type WritePlan, type Writer } from '../writer';
+import { causeOf, createWriter, type WritePlan, type Writer } from '../writer';
 
 const AT = '2026-08-16T12:00:00+05:30';
 const clock: Clock = { today: () => '2026-08-16', nowTime: () => '12:00', nowTimestamp: () => AT };
@@ -105,7 +109,15 @@ describe('Writer.write', () => {
   test('a valid write commits, asserts the touched accounts and bumps canonical_version by exactly 1', async () => {
     const spend3000 = spend(1, 300000);
     const r = await writer.write(planFor(spend3000), insert(spend3000));
-    expect(r).toEqual({ ok: true, value: { value: undefined, assertedAccountIds: [BANK], canonicalVersion: 1 } });
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        value: undefined,
+        assertedAccountIds: [BANK],
+        canonicalVersion: 1,
+        changeSet: { inserted: [spend3000], updated: [], deleted: [], otherRows: [] },
+      },
+    });
     expect(await transactionRepository(db).getById(spend3000.id)).toEqual(spend3000);
     expect(await metaRepository(db).canonicalVersion()).toBe(1);
     expect(await db.all('SELECT * FROM diagnostics_log')).toEqual([]);
@@ -255,7 +267,8 @@ describe('Writer.write', () => {
       await transactionRepository(ex).insert(declared);
       await transactionRepository(ex).insert(extra);
     });
-    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', recordIds: [extra.id] });
+    // Caught by the change count (total_changes), which cannot name the extra row: no record ID (phase-2 Task 7).
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [] });
     expect(await transactionRepository(db).listAll()).toEqual([]);
     expect(await metaRepository(db).canonicalVersion()).toBe(0);
   });
@@ -367,6 +380,8 @@ describe('INV-01 from a lean read; read counts pinned (phase-2 Task 4, P1-SR fin
     expect(fullRowsRead()).toBe(1);
     // Pinned on first green (2026-12-25): 2,000 + 2,001 lean rows of 3 cells, the declared row (19 cells), and three
     // 1-cell reads (rowid mark, added IDs, canonical_version). Before Task 4 it was 4,005 rows and 76,041 cells.
+    // Task 7 replaced the rowid mark and added-IDs reads with two total_changes() reads (1 cell each), so the pin is
+    // unchanged.
     // A change here changes the cost of every save: re-pin it on purpose.
     expect({ rows: totalRows(), cells: totalCells() }).toEqual({ rows: 4005, cells: 12025 });
   });
@@ -380,6 +395,12 @@ describe('INV-01 from a lean read; read counts pinned (phase-2 Task 4, P1-SR fin
     expect(plan).toMatch(/SEARCH transactions USING (COVERING )?INDEX idx_tx_account_date/);
     expect(plan).toMatch(/SEARCH transactions USING (COVERING )?INDEX idx_tx_to_account_date/);
     expect(plan).not.toMatch(/SCAN transactions/);
+  });
+
+  test('a plain save runs no back lookup (review item 6: backs are read only for an edited row)', async () => {
+    const t = spend(1, 300000);
+    expect((await measured.write(planFor(t), insert(t))).ok).toBe(true);
+    expect(counted.reads.filter((r) => /back_of_id = \?/.test(r.sql))).toEqual([]);
   });
 
   test('a back decodes in full only the declared row and its back ledger (parent and sibling backs)', async () => {
@@ -422,4 +443,404 @@ describe('INV-01 from a lean read; read counts pinned (phase-2 Task 4, P1-SR fin
       await loaded.db.close();
     }
   }, 120000);
+});
+
+describe('WritePlan updates, deletes and other rows; total_changes() (phase-2 Task 7, P1-SR finding 3)', () => {
+  const balanceOfAccount = async (id: string) =>
+    balancesFromInputs([id], await transactionRepository(db).balanceInputs([id])).get(id)!;
+  const store = async (...rows: Transaction[]) => {
+    for (const t of rows) expect((await writer.write(planFor(t), insert(t))).ok).toBe(true);
+  };
+  const noRows: WritePlan = { touchedAccountIds: [], insertedTransactions: [] };
+  const update = (t: Transaction) => (ex: SqlExecutor) => transactionRepository(ex).update(t);
+  const remove = (t: Transaction) => (ex: SqlExecutor) => transactionRepository(ex).deleteById(t.id);
+  const cashSpend = (n: number, amount: number): Transaction => ({ ...spend(n, amount), fromAccountId: CASH });
+
+  test('an fn that updates an undeclared existing row (same rowid) is plan_mismatch and stores nothing', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const r = await writer.write(noRows, update({ ...stored, note: 'changed' }));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+    expect(await transactionRepository(db).getById(stored.id)).toEqual(stored);
+    expect(await metaRepository(db).canonicalVersion()).toBe(1);
+  });
+
+  test('an fn that deletes an undeclared row is plan_mismatch', async () => {
+    const stored = cashSpend(1, 1000);
+    await store(stored);
+    const r = await writer.write(noRows, remove(stored));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+    expect(await transactionRepository(db).getById(stored.id)).toEqual(stored);
+  });
+
+  test('an fn that deletes an undeclared row and reuses its rowid for the declared insert is plan_mismatch', async () => {
+    const stored = cashSpend(1, 1000);
+    await store(stored);
+    const declared = spend(2, 500);
+    const r = await writer.write(planFor(declared), async (ex) => {
+      await transactionRepository(ex).deleteById(stored.id);
+      await transactionRepository(ex).insert(declared);
+    });
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+    expect(await transactionRepository(db).listAll()).toEqual([stored]);
+  });
+
+  test('an fn that writes an undeclared row in another table is plan_mismatch', async () => {
+    const r = await writer.write(noRows, (ex) => accountRepository(ex).insert(account({ id: idFor(103), name: 'Wallet' })));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+    expect(await accountRepository(db).getById(idFor(103))).toBeNull();
+  });
+
+  test('a declared update that moves Rs 500 from CASH to BANK commits; both balances move by exactly the declared deltas', async () => {
+    const before = cashSpend(1, 50000);
+    await store(before);
+    const [bank0, cash0] = [await balanceOfAccount(BANK), await balanceOfAccount(CASH)];
+    const after: Transaction = { ...before, fromAccountId: BANK, updatedAt: '2026-08-16T13:00:00+05:30' };
+    const r = await writer.write(
+      { touchedAccountIds: [], insertedTransactions: [], updatedTransactions: [{ before, after }] },
+      update(after),
+    );
+    expect(r.ok && [...r.value.assertedAccountIds].sort()).toEqual([BANK, CASH].sort());
+    expect(r.ok && r.value.changeSet).toEqual({ inserted: [], updated: [{ before, after }], deleted: [], otherRows: [] });
+    expect(await balanceOfAccount(BANK)).toBe(bank0 - 50000);
+    expect(await balanceOfAccount(CASH)).toBe(cash0 + 50000);
+    expect(await transactionRepository(db).getById(before.id)).toEqual(after);
+    expect(await metaRepository(db).canonicalVersion()).toBe(2);
+  });
+
+  test('a declared update whose stored result differs from after is plan_mismatch', async () => {
+    const before = spend(1, 1000);
+    await store(before);
+    const after = { ...before, note: 'declared' };
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before, after }] },
+      update({ ...after, note: 'written' }),
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [before.id] });
+    expect(await transactionRepository(db).getById(before.id)).toEqual(before);
+  });
+
+  test('a declared before that is not the stored row is plan_mismatch, and fn never runs', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const after = { ...stored, amount: paise(800) };
+    const fn = jest.fn(update(after));
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before: { ...stored, amount: paise(900) }, after }] },
+      fn,
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [stored.id] });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test('a declared deleted row that is not the stored row is plan_mismatch', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], deletedTransactions: [{ ...stored, note: 'other' }] },
+      remove(stored),
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [stored.id] });
+    expect(await transactionRepository(db).getById(stored.id)).toEqual(stored);
+  });
+
+  test('one ID declared twice in a plan is plan_mismatch', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const after = { ...stored, note: 'x' };
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before: stored, after }], deletedTransactions: [stored] },
+      async (ex) => {
+        await transactionRepository(ex).update(after);
+        await transactionRepository(ex).deleteById(stored.id);
+      },
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [stored.id] });
+    expect(await transactionRepository(db).getById(stored.id)).toEqual(stored);
+  });
+
+  test('a declared update whose before and after IDs differ is plan_mismatch', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before: stored, after: { ...stored, id: idFor(299) } }] },
+      update(stored),
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+  });
+
+  test('INV-06 on a parent edit: lowering the parent below what already came back fails, nothing stored', async () => {
+    const parent = spend(1, 1000);
+    const back = backOf(1, parent, 600);
+    await store(parent, back);
+    const after = { ...parent, amount: paise(500) };
+    const r = await writer.write(
+      { touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before: parent, after }] },
+      update(after),
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-06', recordIds: [parent.id, back.id] });
+    expect(await transactionRepository(db).getById(parent.id)).toEqual(parent);
+    expect(await metaRepository(db).canonicalVersion()).toBe(2);
+    expect(await db.all('SELECT rule, record_id FROM diagnostics_log')).toEqual([{ rule: 'INV-06', record_id: parent.id }]);
+  });
+
+  test('INV-06 on a back edit: raising one back past the parent, counting its siblings, fails', async () => {
+    const parent = spend(1, 1000);
+    const first = backOf(1, parent, 600);
+    const second = backOf(2, parent, 300);
+    await store(parent, first, second);
+    const after = { ...second, amount: paise(500) };
+    const r = await writer.write(
+      { touchedAccountIds: [CASH], insertedTransactions: [], updatedTransactions: [{ before: second, after }] },
+      update(after),
+    );
+    expect(r.ok === false && r.error).toMatchObject({
+      type: 'InvariantViolation',
+      invariant: 'INV-06',
+      recordIds: [parent.id, first.id, second.id],
+    });
+  });
+
+  test('INV-06 on a re-parented back: the new parent is checked with its own backs', async () => {
+    const p1 = spend(1, 1000);
+    const p2 = spend(2, 700);
+    const onP2 = backOf(1, p2, 400);
+    const moving = backOf(2, p1, 600);
+    await store(p1, p2, onP2, moving);
+    const after = { ...moving, backOfId: p2.id };
+    const r = await writer.write(
+      { touchedAccountIds: [CASH], insertedTransactions: [], updatedTransactions: [{ before: moving, after }] },
+      update(after),
+    );
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-06', recordIds: [p2.id, onP2.id, moving.id] });
+    expect(await transactionRepository(db).getById(moving.id)).toEqual(moving);
+  });
+
+  test('a re-parented back that fits its new parent commits', async () => {
+    const p1 = spend(1, 1000);
+    const p2 = spend(2, 700);
+    const moving = backOf(1, p1, 600);
+    await store(p1, p2, moving);
+    const after = { ...moving, backOfId: p2.id };
+    const r = await writer.write(
+      { touchedAccountIds: [CASH], insertedTransactions: [], updatedTransactions: [{ before: moving, after }] },
+      update(after),
+    );
+    expect(r.ok).toBe(true);
+    expect(await transactionRepository(db).listBacksOf(p2.id)).toEqual([after]);
+  });
+
+  test('an after amount of 1.5 is INV-15 before any delta is computed (not a StorageError), and fn never runs', async () => {
+    const before = spend(1, 1000);
+    await store(before);
+    const after = { ...before, amount: 1.5 as unknown as Money };
+    const fn = jest.fn(update(before));
+    const r = await writer.write({ touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before, after }] }, fn);
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-15', recordIds: [before.id] });
+    expect(fn).not.toHaveBeenCalled();
+    expect(await db.all('SELECT rule, record_id FROM diagnostics_log')).toEqual([{ rule: 'INV-15', record_id: before.id }]);
+  });
+
+  describe('a start row deleted with its account (account row in otherRows)', () => {
+    const WALLET = idFor(103);
+    const wallet = account({ id: WALLET, name: 'Wallet', sortOrder: 3 });
+    const walletRow: RowChange = {
+      table: 'accounts',
+      id: WALLET,
+      before: {
+        id: WALLET,
+        name: 'Wallet',
+        icon: 'wallet',
+        class: 'asset',
+        subtype: 'bank',
+        counts_as_available: 1,
+        due_day: null,
+        is_system: 0,
+        is_archived: 0,
+        is_private: 0,
+        sort_order: 3,
+        created_at: AT,
+        updated_at: AT,
+      },
+      after: null,
+    };
+    const start = tx({ id: idFor(500), kind: 'start', amount: paise(90000), fromAccountId: SYSTEM_IDS.startingBalance, toAccountId: WALLET });
+    const deleteBoth = async (ex: SqlExecutor) => {
+      await transactionRepository(ex).deleteById(start.id);
+      await ex.run('DELETE FROM accounts WHERE id = ?', [WALLET]);
+    };
+
+    beforeEach(async () => {
+      await accountRepository(db).insert(wallet);
+      await store(start);
+    });
+
+    test('declared: commits, both rows are gone, StartingBalance moves back by the start amount', async () => {
+      const sb0 = await balanceOfAccount(SYSTEM_IDS.startingBalance);
+      const plan: WritePlan = { touchedAccountIds: [WALLET], insertedTransactions: [], deletedTransactions: [start], otherRows: [walletRow] };
+      const r = await writer.write(plan, deleteBoth);
+      expect(r.ok && r.value.changeSet).toEqual({ inserted: [], updated: [], deleted: [start], otherRows: [walletRow] });
+      expect(await transactionRepository(db).getById(start.id)).toBeNull();
+      expect(await accountRepository(db).getById(WALLET)).toBeNull();
+      expect(await balanceOfAccount(SYSTEM_IDS.startingBalance)).toBe(sb0 + 90000);
+    });
+
+    test('otherRows one short: plan_mismatch, nothing deleted', async () => {
+      const plan: WritePlan = { touchedAccountIds: [WALLET], insertedTransactions: [], deletedTransactions: [start], otherRows: [] };
+      const r = await writer.write(plan, deleteBoth);
+      expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch' });
+      expect(await transactionRepository(db).getById(start.id)).toEqual(start);
+      expect(await accountRepository(db).getById(WALLET)).toEqual(wallet);
+    });
+  });
+
+  test('a declared delete that fn skips, with count and balances matched by an undeclared delete, is plan_mismatch', async () => {
+    const declared = spend(1, 1000);
+    const twin = spend(2, 1000); // same account, same amount: INV-01 and the count cannot tell them apart
+    await store(declared, twin);
+    const r = await writer.write({ touchedAccountIds: [BANK], insertedTransactions: [], deletedTransactions: [declared] }, remove(twin));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [declared.id] });
+    expect(await transactionRepository(db).listAll()).toEqual([declared, twin]);
+  });
+
+  test('a parent deleted with its back, both declared, commits', async () => {
+    const parent = spend(1, 1000);
+    const back = backOf(1, parent, 600);
+    await store(parent, back);
+    const r = await writer.write({ touchedAccountIds: [], insertedTransactions: [], deletedTransactions: [parent, back] }, async (ex) => {
+      await transactionRepository(ex).deleteById(back.id);
+      await transactionRepository(ex).deleteById(parent.id);
+    });
+    expect(r.ok).toBe(true);
+    expect(await transactionRepository(db).listAll()).toEqual([]);
+  });
+
+  test('a parent deleted while its back stays fails on the foreign key (RESTRICT) as a StorageError', async () => {
+    const parent = spend(1, 1000);
+    const back = backOf(1, parent, 600);
+    await store(parent, back);
+    const r = await writer.write({ touchedAccountIds: [], insertedTransactions: [], deletedTransactions: [parent] }, remove(parent));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'StorageError', cause: 'FOREIGN KEY constraint failed' });
+    expect(await transactionRepository(db).getById(parent.id)).toEqual(parent);
+  });
+
+  test('with foreign keys off (a connection without the pragma), the Writer still refuses an orphaned back: INV-11', async () => {
+    const parent = spend(1, 1000);
+    const back = backOf(1, parent, 600);
+    await store(parent, back);
+    await db.run('PRAGMA foreign_keys = OFF');
+    const r = await writer.write({ touchedAccountIds: [], insertedTransactions: [], deletedTransactions: [parent] }, remove(parent));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-11', recordIds: [back.id] });
+    expect(await transactionRepository(db).getById(parent.id)).toEqual(parent);
+  });
+
+  test('pins an environment assumption the change count depends on: rows nulled by ON DELETE SET NULL count in total_changes() (measured on Node 22 / SQLite 3.49; the phone\'s SQLite 3.53.3 documents the same)', async () => {
+    await db.run('INSERT INTO payees (id, name, normalized_name, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)', [
+      idFor(600),
+      'Shop',
+      'shop',
+      AT,
+      AT,
+    ]);
+    await store({ ...spend(1, 100), payeeId: idFor(600) }, { ...spend(2, 200), payeeId: idFor(600) });
+    const n = async () => (await db.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
+    const before = await n();
+    await db.run('DELETE FROM payees WHERE id = ?', [idFor(600)]);
+    // 1 deleted payee + 2 transactions set to NULL. Task 21 declares those transaction rows to match.
+    expect((await n()) - before).toBe(3);
+  });
+
+  test('review item 3: an update whose after equals before is plan_mismatch, and fn never runs', async () => {
+    const stored = spend(1, 1000);
+    await store(stored);
+    const fn = jest.fn(update(stored));
+    const r = await writer.write({ touchedAccountIds: [BANK], insertedTransactions: [], updatedTransactions: [{ before: stored, after: { ...stored } }] }, fn);
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [stored.id] });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test('review item 1: fn writes a different account row than the declared one (count matches) is plan_mismatch', async () => {
+    const declared = account({ id: idFor(103), name: 'Wallet', sortOrder: 3 });
+    const written = account({ id: idFor(104), name: 'Spare', sortOrder: 4 });
+    const plan: WritePlan = {
+      touchedAccountIds: [],
+      insertedTransactions: [],
+      otherRows: [{ table: 'accounts', id: declared.id, before: null, after: accountSnapshot(declared) }],
+    };
+    const r = await writer.write(plan, (ex) => accountRepository(ex).insert(written));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [declared.id] });
+    expect(await accountRepository(db).getById(written.id)).toBeNull();
+  });
+
+  test('review item 1: a declared other row stored with different values than its after is plan_mismatch', async () => {
+    const declared = account({ id: idFor(103), name: 'Wallet', sortOrder: 3 });
+    const plan: WritePlan = {
+      touchedAccountIds: [],
+      insertedTransactions: [],
+      otherRows: [{ table: 'accounts', id: declared.id, before: null, after: accountSnapshot(declared) }],
+    };
+    const r = await writer.write(plan, (ex) => accountRepository(ex).insert({ ...declared, isPrivate: true }));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [declared.id] });
+  });
+
+  test('review item 1: a declared other-row delete that fn skips, the count matched by another change, is plan_mismatch', async () => {
+    const wallet = account({ id: idFor(103), name: 'Wallet', sortOrder: 3 });
+    await accountRepository(db).insert(wallet);
+    const plan: WritePlan = {
+      touchedAccountIds: [],
+      insertedTransactions: [],
+      otherRows: [{ table: 'accounts', id: wallet.id, before: accountSnapshot(wallet), after: null }],
+    };
+    const r = await writer.write(plan, (ex) => ex.run('UPDATE accounts SET icon = ? WHERE id = ?', ['cash', CASH]).then(() => undefined));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'plan_mismatch', recordIds: [wallet.id] });
+    expect(await accountRepository(db).getById(wallet.id)).toEqual(wallet);
+  });
+
+  test('review item 4: no file under src/data uses OR REPLACE or ON CONFLICT (REPLACE deletes are not counted by total_changes())', () => {
+    const dataDir = join(__dirname, '..');
+    const files = (readdirSync(dataDir, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && !f.split(/[\\/]/).includes('__tests__'))
+      .map((f) => join(dataDir, f));
+    expect(files.length).toBeGreaterThan(5);
+    const offenders = files.filter((f) => /\bOR\s+REPLACE\b|\bON\s+CONFLICT\b|\bREPLACE\s+INTO\b/i.test(readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+
+  describe('a UNIQUE failure keeps the SQLite constraint text as its cause (no value)', () => {
+    test('account name, through the node adapter', async () => {
+      const r = await writer.write(noRows, (ex) => accountRepository(ex).insert(account({ id: idFor(103), name: 'BANK' })));
+      expect(r.ok === false && r.error).toMatchObject({
+        type: 'StorageError',
+        cause: "UNIQUE constraint failed: index 'uq_accounts_name_active'",
+      });
+    });
+
+    test('category name, through the node adapter', async () => {
+      const food = (await categoryRepository(db).list()).find((c) => c.id === foodId)!;
+      const r = await writer.write(noRows, (ex) =>
+        categoryRepository(ex).insert({ ...food, id: idFor(700), name: food.name.toUpperCase(), isSystem: false }),
+      );
+      expect(r.ok === false && r.error).toMatchObject({ type: 'StorageError', cause: "UNIQUE constraint failed: index 'uq_categories_name'" });
+    });
+
+    test('the expo adapter message shape ("Error code 19: ..." inside a wrapper) and the node shape', () => {
+      const expo = (m: string) => new Error(`Calling the 'runAsync' function has failed\n→ Caused by: Error code 19: ${m}`);
+      expect(causeOf(expo("UNIQUE constraint failed: index 'uq_accounts_name_active'"))).toBe(
+        "UNIQUE constraint failed: index 'uq_accounts_name_active'",
+      );
+      expect(causeOf(expo("UNIQUE constraint failed: index 'uq_categories_name'"))).toBe("UNIQUE constraint failed: index 'uq_categories_name'");
+      expect(causeOf(expo('UNIQUE constraint failed: accounts.name'))).toBe('UNIQUE constraint failed: accounts.name');
+      expect(causeOf(new Error('UNIQUE constraint failed: t.a, t.b'))).toBe('UNIQUE constraint failed: t.a, t.b');
+      expect(causeOf(new Error('CHECK constraint failed: ck_tx_essential_bool'))).toBe('CHECK constraint failed: ck_tx_essential_bool');
+      expect(causeOf(expo('FOREIGN KEY constraint failed'))).toBe('FOREIGN KEY constraint failed');
+      expect(causeOf(new Error('boom'))).toBe('Error');
+      expect(causeOf('not an error')).toBe('unknown');
+    });
+
+    test('review item 8: a name is returned only when it is one word, so no value can ride on it', () => {
+      expect(causeOf({ name: 'MoneyIntegrityError', message: 'x' })).toBe('MoneyIntegrityError');
+      expect(causeOf({ name: 'amount 300000 for Shop', message: 'x' })).toBe('unknown');
+      expect(causeOf({ name: '', message: 'x' })).toBe('unknown');
+    });
+  });
 });

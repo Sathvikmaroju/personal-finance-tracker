@@ -1,3 +1,4 @@
+import type { RowSnapshot } from '../../domain/changeSet';
 import type { Account, AccountId } from '../../domain/entities';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
 import { RowDecodeError } from './rowDecodeError';
@@ -44,9 +45,46 @@ export function mapAccountRow(r: AccountRow): Account {
   };
 }
 
-const COLUMNS =
-  'id, name, icon, class, subtype, counts_as_available, due_day, is_system, is_archived, is_private, ' +
-  'sort_order, created_at, updated_at';
+/** Domain to row: every column of `accounts`, in COLUMNS order. */
+function toAccountRow(a: Account): AccountRow {
+  return {
+    id: a.id,
+    name: a.name,
+    icon: a.icon,
+    class: a.class,
+    subtype: a.subtype,
+    counts_as_available: a.countsAsAvailable ? 1 : 0,
+    due_day: a.dueDay,
+    is_system: a.isSystem ? 1 : 0,
+    is_archived: a.isArchived ? 1 : 0,
+    is_private: a.isPrivate ? 1 : 0,
+    sort_order: a.sortOrder,
+    created_at: a.createdAt,
+    updated_at: a.updatedAt,
+  };
+}
+
+/** The `accounts` row as a column-keyed snapshot (phase-2 Task 7): what a write declares in `otherRows`. */
+export function accountSnapshot(a: Account): RowSnapshot {
+  return { ...toAccountRow(a) };
+}
+
+const COLUMN_NAMES: readonly (keyof AccountRow)[] = [
+  'id',
+  'name',
+  'icon',
+  'class',
+  'subtype',
+  'counts_as_available',
+  'due_day',
+  'is_system',
+  'is_archived',
+  'is_private',
+  'sort_order',
+  'created_at',
+  'updated_at',
+];
+const COLUMNS = COLUMN_NAMES.join(', ');
 
 export interface AccountRepository {
   insert(a: Account): Promise<void>;
@@ -64,21 +102,11 @@ export interface AccountRepository {
 export function accountRepository(ex: SqlExecutor): AccountRepository {
   return {
     async insert(a) {
-      await ex.run(`INSERT INTO accounts (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-        a.id,
-        a.name,
-        a.icon,
-        a.class,
-        a.subtype,
-        a.countsAsAvailable ? 1 : 0,
-        a.dueDay,
-        a.isSystem ? 1 : 0,
-        a.isArchived ? 1 : 0,
-        a.isPrivate ? 1 : 0,
-        a.sortOrder,
-        a.createdAt,
-        a.updatedAt,
-      ]);
+      const row = toAccountRow(a);
+      await ex.run(
+        `INSERT INTO accounts (${COLUMNS}) VALUES (${COLUMN_NAMES.map(() => '?').join(', ')})`,
+        COLUMN_NAMES.map((c) => row[c]),
+      );
     },
     async getById(id) {
       const row = await ex.get<AccountRow>(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`, [id]);

@@ -1,7 +1,7 @@
 import type { BalanceInput } from '../../domain/balance';
 import type { AccountId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
 import { paise } from '../../domain/money';
-import type { SqlExecutor } from '../sqlite/sqlDatabase';
+import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
 import { RowDecodeError } from './rowDecodeError';
 
@@ -68,15 +68,43 @@ export function mapTransactionRow(r: TransactionRow): Transaction {
   };
 }
 
-const COLUMNS =
-  'id, kind, amount_paise, date, time, from_account_id, to_account_id, category_id, payee_id, note, ' +
-  'essential, repeating, back_of_id, commitment_id, group_id, outside_label, exclude_from_typical, ' +
-  'created_at, updated_at';
-
 const flag = (b: boolean | null): number | null => (b === null ? null : b ? 1 : 0);
+
+/** The one source of the stored columns and their values, in order (`id` first). Every read, insert and update uses it. */
+const FIELDS: readonly (readonly [column: keyof TransactionRow, value: (t: Transaction) => SqlValue])[] = [
+  ['id', (t) => t.id],
+  ['kind', (t) => t.kind],
+  ['amount_paise', (t) => t.amount],
+  ['date', (t) => t.date],
+  ['time', (t) => t.time],
+  ['from_account_id', (t) => t.fromAccountId],
+  ['to_account_id', (t) => t.toAccountId],
+  ['category_id', (t) => t.categoryId],
+  ['payee_id', (t) => t.payeeId],
+  ['note', (t) => t.note],
+  ['essential', (t) => flag(t.essential)],
+  ['repeating', (t) => flag(t.repeating)],
+  ['back_of_id', (t) => t.backOfId],
+  ['commitment_id', (t) => t.commitmentId],
+  ['group_id', (t) => t.groupId],
+  ['outside_label', (t) => t.outsideLabel],
+  ['exclude_from_typical', (t) => (t.excludeFromTypical ? 1 : 0)],
+  ['created_at', (t) => t.createdAt],
+  ['updated_at', (t) => t.updatedAt],
+];
+const NON_ID_FIELDS = FIELDS.slice(1);
+
+const COLUMNS = FIELDS.map(([c]) => c).join(', ');
+const INSERT_SQL = `INSERT INTO transactions (${COLUMNS}) VALUES (${FIELDS.map(() => '?').join(', ')})`;
+/** Every column but `id`, then the id in the WHERE clause. */
+const UPDATE_SQL = `UPDATE transactions SET ${NON_ID_FIELDS.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?`;
 
 export interface TransactionRepository {
   insert(t: Transaction): Promise<void>;
+  /** Rewrites every column of the row with `t.id` except `id` (one statement, at most one row changed). */
+  update(t: Transaction): Promise<void>;
+  /** Deletes the row with `id` (one statement). A `back` that still points at it fails the RESTRICT foreign key. */
+  deleteById(id: TransactionId): Promise<void>;
   getById(id: TransactionId): Promise<Transaction | null>;
   /** Rows whose from or to account is in `ids`, each once, ordered by id. */
   listTouching(ids: readonly AccountId[]): Promise<Transaction[]>;
@@ -95,30 +123,13 @@ export interface TransactionRepository {
 export function transactionRepository(ex: SqlExecutor): TransactionRepository {
   return {
     async insert(t) {
-      await ex.run(
-        `INSERT INTO transactions (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          t.id,
-          t.kind,
-          t.amount,
-          t.date,
-          t.time,
-          t.fromAccountId,
-          t.toAccountId,
-          t.categoryId,
-          t.payeeId,
-          t.note,
-          flag(t.essential),
-          flag(t.repeating),
-          t.backOfId,
-          t.commitmentId,
-          t.groupId,
-          t.outsideLabel,
-          t.excludeFromTypical ? 1 : 0,
-          t.createdAt,
-          t.updatedAt,
-        ],
-      );
+      await ex.run(INSERT_SQL, FIELDS.map(([, value]) => value(t)));
+    },
+    async update(t) {
+      await ex.run(UPDATE_SQL, [...NON_ID_FIELDS.map(([, value]) => value(t)), t.id]);
+    },
+    async deleteById(id) {
+      await ex.run('DELETE FROM transactions WHERE id = ?', [id]);
     },
     async getById(id) {
       const row = await ex.get<TransactionRow>(`SELECT ${COLUMNS} FROM transactions WHERE id = ?`, [id]);

@@ -7,7 +7,7 @@ import { loadDataset } from '../../testfixtures/load';
 import type { AccountId, Transaction } from '../entities';
 import { SYSTEM_IDS } from '../entities';
 import { MoneyIntegrityError, paise, type Money } from '../money';
-import { balanceDeltas, balanceOf, balancesFromInputs, type BalanceInput } from '../balance';
+import { balanceDeltas, balanceOf, balancesFromInputs, planDeltas, type BalanceInput } from '../balance';
 
 const AT = '2026-08-16T12:00:00+05:30';
 
@@ -104,6 +104,63 @@ describe('balanceDeltas', () => {
   test('agrees with balanceOf for every account', () => {
     const txs = [start(BANK, 1000), startOwed(CARD, 700), out(CARD, 50), move(BANK, WALLET, 300)];
     for (const [id, delta] of balanceDeltas(txs)) expect(delta).toBe(balanceOf(id, txs));
+  });
+});
+
+describe('planDeltas (phase-2 Task 7)', () => {
+  const asObject = (m: ReadonlyMap<AccountId, Money>) => Object.fromEntries(m);
+
+  test('inserted rows only: same as balanceDeltas', () => {
+    const rows = [start(BANK, 1000), out(BANK, 300), move(BANK, CASH, 200)];
+    expect(asObject(planDeltas(rows, [], []))).toEqual(asObject(balanceDeltas(rows)));
+  });
+
+  test('an update that changes the account moves the amount off the old account and onto the new one', () => {
+    const before = out(CASH, 50000);
+    const after = { ...before, fromAccountId: BANK };
+    expect(asObject(planDeltas([], [{ before, after }], []))).toEqual({ [CASH]: 50000, [BANK]: -50000 });
+  });
+
+  test('an update that changes the amount gives the difference, and an unchanged row names its account with 0', () => {
+    const before = out(BANK, 1000);
+    const same = inTx(CASH, 700);
+    expect(
+      asObject(
+        planDeltas(
+          [],
+          [
+            { before, after: { ...before, amount: paise(1500) } },
+            { before: same, after: same },
+          ],
+          [],
+        ),
+      ),
+    ).toEqual({ [BANK]: -500, [CASH]: 0 });
+  });
+
+  test('an update that changes the kind (out to in) reverses the effect', () => {
+    const before = out(BANK, 400);
+    const after: Transaction = { ...before, kind: 'in', fromAccountId: null, toAccountId: BANK, essential: null, repeating: null };
+    expect(asObject(planDeltas([], [{ before, after }], []))).toEqual({ [BANK]: 800 });
+  });
+
+  test('a delete removes the row effect, on both sides of a move and of a start', () => {
+    const m = move(BANK, CASH, 200);
+    const s = start(WALLET, 900);
+    expect(asObject(planDeltas([], [], [m, s]))).toEqual({ [BANK]: 200, [CASH]: -200, [WALLET]: -900, [SB]: 900 });
+  });
+
+  test('inserted + after - before - deleted, together', () => {
+    const before = out(BANK, 100);
+    const deleted = out(CASH, 30);
+    const inserted = inTx(CARD, 5);
+    const result = planDeltas([inserted], [{ before, after: { ...before, amount: paise(160) } }], [deleted]);
+    expect(asObject(result)).toEqual({ [CARD]: 5, [BANK]: -60, [CASH]: 30 });
+  });
+
+  test('a bad amount throws MoneyIntegrityError (callers check INV-15 first)', () => {
+    const bad = { ...out(BANK, 1), amount: 1.5 as unknown as Money };
+    expect(() => planDeltas([], [{ before: out(BANK, 1), after: bad }], [])).toThrow(MoneyIntegrityError);
   });
 });
 

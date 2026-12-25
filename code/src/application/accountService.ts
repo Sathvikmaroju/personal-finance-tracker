@@ -2,7 +2,7 @@
  * AccountService, minimal (phase-1 Task 10; doc 26 §2, EX-08, FX-17, D-03c).
  * Exists in Phase 1 because `record()` needs an account to write into.
  */
-import { accountRepository } from '../data/repositories/accountRepository';
+import { accountRepository, accountSnapshot } from '../data/repositories/accountRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
@@ -114,6 +114,7 @@ export function createAccountService(deps: {
           plan: {
             touchedAccountIds: [account.id, SYSTEM_IDS.startingBalance],
             insertedTransactions: start === null ? [] : [start],
+            otherRows: [{ table: 'accounts', id: account.id, before: null, after: accountSnapshot(account) }],
           },
           run: async (ex: SqlExecutor) => {
             await accountRepository(ex).insert(account);
