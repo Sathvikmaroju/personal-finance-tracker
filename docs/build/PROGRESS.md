@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 1 (Foundation)
-- **Task:** P1-T11, generators D-01/D-02 + T-93
-- **Status:** [~] step 5: review fixes with the worker (staged files are the pre-fix version)
+- **Task:** P1-T12 (next) and P1-T14 (running, worker)
+- **Status:** [~] T14 worker running; T12 starting
 - **Updated:** 2026-12-25
 
 ## Next action
 
-When the T11 fix worker reports: re-run `npx jest src/testfixtures` and `npm run check`, confirm the re-pinned hash was reviewed, commit + push. If the worker is gone, re-dispatch the fix list in tasks/P1-T11.md step 5.
+Wait for the T12 fix worker (it must keep T14's `clock` in createServices.ts). Then: commit T12; run `npx expo install --fix` (BD-24) + expo-doctor + npm run check; review + commit T14; then P1-SR (fable senior review); then owner phone test.
 
 ## Phases
 
@@ -40,15 +40,17 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T08 Repositories + canonical dump (0332c5c)
 - [x] T09 Single writer, atomic write, post-write INV-01 (3f7ec40)
 - [x] T10 Application services (06b6ee4)
-- [~] T11 Generators D-01/D-02 + T-93
-- [ ] T12 T-86 replay + startup checks
+- [x] T11 Generators D-01/D-02 + T-93 (802c684)
+- [~] T12 T-86 replay + startup checks
 - [x] T13 Money formatter (19 tests; 5319fe3)
-- [ ] T14 expo-sqlite adapter + developer harness
+- [~] T14 expo-sqlite adapter + developer harness
+- [ ] P1-SR Senior-engineer review of the whole Phase 1 build (model: fable; expert in RN/Expo SDK 58/TS/SQLite/Jest) — owner request 2026-12-25: run after T12+T14 are committed and BEFORE the Expo device smoke test; fix confirmed findings first
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 484 passed (after T11, T13).
 - 2026-11-29: `npm run check` → exit 0, 448 passed (after T10).
 - 2026-11-29: `npm run check` → exit 0, 398 passed (after T09).
 - 2026-11-29: `npm run check` → exit 0, 380 passed (after T08).
@@ -70,6 +72,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Deferred
 
+- Give the repository flag-decode failure a typed error (accountRepository boolFromInt) so startupChecks need not match message text.
 - Phase 4: add doc 23 requirement 3 metrics (Received, Kept, typical, top-3 share) to the dataset manifests.
 - Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
 - Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).

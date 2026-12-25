@@ -1,7 +1,9 @@
-/** Composition root for the application layer (phase-1 Task 10). Task 12 adds startup checks here. */
+/** Composition root for the application layer (phase-1 Tasks 10 and 12). */
 import { initializeDatabase } from '../data/bootstrap';
 import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
+import { runStartupChecks } from '../data/startupChecks';
 import { createWriter, type Writer } from '../data/writer';
+import { storageError } from '../domain/errors';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator } from '../domain/time';
 import { createAccountService, type AccountService } from './accountService';
@@ -9,13 +11,17 @@ import { createCategoryService, type CategoryService } from './categoryService';
 import { createTransactionService, type TransactionService } from './transactionService';
 
 export interface AppServices {
+  /** The clock the services use, so a caller dates its commands by the same "today" (the harness does). */
+  clock: Clock;
   transactions: TransactionService;
   accounts: AccountService;
   categories: CategoryService;
 }
 
 /**
- * Opens the database (first-open bootstrap, or a refusal of a newer schema) and builds the services.
+ * Opens the database (first-open bootstrap, or a refusal of a newer schema), runs the startup checks
+ * (doc 14 §8) and builds the services. A failed check returns `startup_check_failed`; the recovery
+ * screen is Phase 8.
  * `writer` defaults to one built on `db`, so every service shares one write queue.
  */
 export async function createServices(deps: {
@@ -27,8 +33,16 @@ export async function createServices(deps: {
   const { db, clock, newId } = deps;
   const booted = await initializeDatabase(db, { clock, newId });
   if (!booted.ok) return err(booted.error);
+  try {
+    const report = await runStartupChecks(db, { clock });
+    if (!report.ok) return err(storageError('startup_check_failed', report.failures.map((f) => f.check).join(',')));
+  } catch (e) {
+    // The cause is a code only: an error message could echo user data (doc 20 §3).
+    return err(storageError('startup_check_failed', e instanceof Error ? e.name : 'unknown'));
+  }
   const writer = deps.writer ?? createWriter(db, { clock });
   return ok({
+    clock,
     transactions: createTransactionService({ db, clock, newId, writer }),
     accounts: createAccountService({ db, clock, newId, writer }),
     categories: createCategoryService(db),
