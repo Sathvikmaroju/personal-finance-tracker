@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Group G: P2-T18 (UndoService), P2-T19 (add-sheet model), P2-T20 (add-sheet components)
-- **Status:** [~] groups A-F done; 17/44 committed
+- **Task:** Group H: P2-T21 (CategoryService through the Writer), P2-T22 (navigation shell, React Navigation + react-native-svg; inline in plan)
+- **Status:** [~] groups A-G done; 20/44 committed; owner asleep — unattended rule active
 - **Updated:** 2026-12-25
 
 ## Next action
 
-Start group G: T18 UndoService (high risk; hooks transactionService commit()), T19 add-sheet view model, T20 add-sheet components (+ formatTypedAmount, OQ-10). UI tasks read docs/build/design/phase-2-ui-brief.md; frontend-design skill for build phase (global F9).
+Start group H: T21 (sonnet) and T22 (navigation shell: npx expo install React Navigation + peers + react-native-svg per BD-29/BD-32; 3 tabs BD-35; AccountEditor route OQ-8; SVG icon renderer for CategoryGrid; swap the keypad delete glyph for an SVG). Then groups I..Q one by one.
 
 ## Phases
 
@@ -49,9 +49,9 @@ Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 
 - [x] T15 record() with payees; edit, delete and duplicate (c55162d)
 - [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
 - [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
-- [~] T18 UndoService (D-02, C-21)
+- [x] T18 UndoService (D-02, C-21) (698dba5)
 - [x] T19 Add-sheet view model (f1206d4)
-- [~] T20 Add-sheet components: chip group, keypad, category grid
+- [x] T20 Add-sheet components: chip group, keypad, category grid (d699d28)
 - [ ] T21 CategoryService through the Writer: create, update, delete, usage
 - [ ] T22 Navigation shell with React Navigation (BD-29, BD-35)
 - [ ] T23 Category merge with Undo (T-99, Q-14, BD-10)
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Last verified state
 
+- 2026-12-25: `npm run check` → exit 0, 997 passed (after T18, T20; group G done).
 - 2026-12-25: `npm run check` → exit 0, 991 passed (after T19; T18 staged, T20 in tree).
 - 2026-12-25: `npm run check` → exit 0, 904 passed; new SRC-CHARS scan rule (planted BOM file → scan exit 1, names SRC-CHARS U+FEFF).
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
