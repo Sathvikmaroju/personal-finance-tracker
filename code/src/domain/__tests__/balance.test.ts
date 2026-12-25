@@ -1,7 +1,13 @@
+/** @jest-environment node */
+/// <reference types="node" />
+import { accountRepository } from '../../data/repositories/accountRepository';
+import { transactionRepository } from '../../data/repositories/transactionRepository';
+import { buildD02 } from '../../testfixtures/d02';
+import { loadDataset } from '../../testfixtures/load';
 import type { AccountId, Transaction } from '../entities';
 import { SYSTEM_IDS } from '../entities';
-import { paise } from '../money';
-import { balanceDeltas, balanceOf } from '../balance';
+import { MoneyIntegrityError, paise, type Money } from '../money';
+import { balanceDeltas, balanceOf, balancesFromInputs, type BalanceInput } from '../balance';
 
 const AT = '2026-08-16T12:00:00+05:30';
 
@@ -98,6 +104,41 @@ describe('balanceDeltas', () => {
   test('agrees with balanceOf for every account', () => {
     const txs = [start(BANK, 1000), startOwed(CARD, 700), out(CARD, 50), move(BANK, WALLET, 300)];
     for (const [id, delta] of balanceDeltas(txs)) expect(delta).toBe(balanceOf(id, txs));
+  });
+});
+
+describe('balancesFromInputs (phase-2 Task 4, BD-33)', () => {
+  const input = (t: Transaction): BalanceInput => ({ amount: t.amount, fromAccountId: t.fromAccountId, toAccountId: t.toAccountId });
+
+  test('D-02: equals balanceOf over listAll() for every account, from one lean read of all of them', async () => {
+    const { db } = await loadDataset(buildD02());
+    try {
+      const ids = (await accountRepository(db).listAll()).map((a) => a.id);
+      const all = await transactionRepository(db).listAll();
+      const balances = balancesFromInputs(ids, await transactionRepository(db).balanceInputs(ids));
+      expect([...balances.keys()].sort()).toEqual([...ids].sort());
+      for (const id of ids) {
+        expect(balances.get(id)).toBe(balanceOf(id, all));
+        // One account at a time agrees too, so a move between two asked-for accounts is counted on both sides once.
+        expect(balancesFromInputs([id], await transactionRepository(db).balanceInputs([id])).get(id)).toBe(balanceOf(id, all));
+      }
+    } finally {
+      await db.close();
+    }
+  }, 120000);
+
+  test('every kind counts on both sides; an asked-for account with no rows is 0, not -0', () => {
+    const parent = out(BANK, 1000);
+    const txs = [start(BANK, 5000), startOwed(CARD, 700), parent, back(CASH, parent.id, 400), move(BANK, CASH, 250), correction('from', CASH, 30)];
+    const balances = balancesFromInputs([BANK, CASH, CARD, WALLET, SB], txs.map(input));
+    for (const id of [BANK, CASH, CARD, SB]) expect(balances.get(id)).toBe(balanceOf(id, txs));
+    expect(Object.is(balances.get(WALLET), 0)).toBe(true);
+    expect(balances.has(OUTSIDE)).toBe(false);
+  });
+
+  test('an input amount of 1.5 throws MoneyIntegrityError', () => {
+    const bad: BalanceInput = { amount: 1.5 as unknown as Money, fromAccountId: BANK, toAccountId: null };
+    expect(() => balancesFromInputs([BANK], [bad])).toThrow(MoneyIntegrityError);
   });
 });
 

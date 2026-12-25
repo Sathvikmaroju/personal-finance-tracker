@@ -7,17 +7,21 @@
  *   1. check the declared amounts (INV-15), then read the balance of every account the plan names (before),
  *   2. run the caller's writes,
  *   3. read the balances again (after) and assert INV-01: after = before + the plan's delta, exactly,
- *   4. reject any undeclared or altered row, then assert the row invariants of the STORED rows,
+ *   4. reject any undeclared or altered row, then assert the row invariants of the STORED rows over the
+ *      declared rows and their `back` ledger,
  *   5. bump `canonical_version`.
  * A failed assertion throws, so the transaction rolls back and nothing is left behind. The
  * `diagnostics_log` row is written AFTER that rollback, outside the transaction, so it survives.
  * It holds a rule code and record IDs only (doc 20 §3).
+ *
+ * Balances come from the lean read (phase-2 Task 4, P1-SR finding 2, BD-33): the amount and the two account columns
+ * of each touched row, summed in domain/. The INV-01 assertion itself is never skipped or weakened (doc 30, doc 21 §3).
  */
 import type { AccountId, Transaction, TransactionId } from '../domain/entities';
 import { invariantViolation, storageError, type DomainError } from '../domain/errors';
 import { assertBalanceIdentity, checkRows } from '../domain/invariants';
 import { ZERO_MONEY, type Money } from '../domain/money';
-import { balanceDeltas, balanceOf } from '../domain/balance';
+import { balanceDeltas, balancesFromInputs } from '../domain/balance';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock } from '../domain/time';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
@@ -101,9 +105,9 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
   }
   const writeQueue = queue;
 
-  async function balances(ex: SqlExecutor, ids: readonly AccountId[]): Promise<{ rows: Transaction[]; byAccount: Map<AccountId, Money> }> {
-    const rows = await transactionRepository(ex).listTouching(ids);
-    return { rows, byAccount: new Map(ids.map((id) => [id, balanceOf(id, rows)])) };
+  /** The balance of every account in `ids`, from the lean read: no full transaction row is decoded. */
+  async function balances(ex: SqlExecutor, ids: readonly AccountId[]): Promise<ReadonlyMap<AccountId, Money>> {
+    return balancesFromInputs(ids, await transactionRepository(ex).balanceInputs(ids));
   }
 
   async function runInTransaction<T>(
@@ -122,14 +126,14 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
     const deltas = balanceDeltas(planned);
     const accounts = [...new Set<AccountId>([...plan.touchedAccountIds, ...deltas.keys()])];
 
-    const before = (await balances(tx, accounts)).byAccount;
+    const before = await balances(tx, accounts);
     const mark = (await tx.get<{ m: number }>('SELECT COALESCE(MAX(rowid), 0) AS m FROM transactions'))!.m;
     const value = await fn(tx);
     const after = await balances(tx, accounts);
 
     // INV-01: each balance moved by exactly the declared amounts.
     for (const id of accounts) {
-      const failed = assertBalanceIdentity(id, before.get(id)!, deltas.get(id) ?? ZERO_MONEY, after.byAccount.get(id)!);
+      const failed = assertBalanceIdentity(id, before.get(id)!, deltas.get(id) ?? ZERO_MONEY, after.get(id)!);
       if (failed) throw new InvariantAbort(failed);
     }
 
@@ -147,9 +151,10 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       stored.push(found);
     }
 
-    // Row invariants over what is stored. A back may sit on another account than its parent, so add each
-    // inserted back's parent and sibling backs to the ledger view (deduplicated by ID).
-    const ledger = new Map<TransactionId, Transaction>(after.rows.map((t) => [t.id, t]));
+    // Row invariants over what is stored. The ledger view is each inserted back's parent and sibling backs, read
+    // by ID wherever they sit (deduplicated by ID); checkRows lays the stored rows over it. That is every row an
+    // inserted row's INV-06 and INV-11 depend on, so no other row is decoded.
+    const ledger = new Map<TransactionId, Transaction>();
     for (const row of stored) {
       if (row.backOfId === null) continue;
       const parent = await txRepo.getById(row.backOfId);

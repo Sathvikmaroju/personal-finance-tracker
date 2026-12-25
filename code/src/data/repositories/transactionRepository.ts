@@ -1,3 +1,4 @@
+import type { BalanceInput } from '../../domain/balance';
 import type { AccountId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
@@ -79,6 +80,11 @@ export interface TransactionRepository {
   getById(id: TransactionId): Promise<Transaction | null>;
   /** Rows whose from or to account is in `ids`, each once, ordered by id. */
   listTouching(ids: readonly AccountId[]): Promise<Transaction[]>;
+  /**
+   * The lean balance read (phase-2 Task 4, BD-33): only the amount and the two account columns of every row whose
+   * from or to account is in `ids`, each row once, in no set order. Every amount passes `paise()`.
+   */
+  balanceInputs(ids: readonly AccountId[]): Promise<BalanceInput[]>;
   /** The `back` rows that point at `parentId`, ordered by id. */
   listBacksOf(parentId: TransactionId): Promise<Transaction[]>;
   listAll(): Promise<Transaction[]>;
@@ -127,6 +133,17 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         [...ids, ...ids],
       );
       return rows.map(mapTransactionRow);
+    },
+    async balanceInputs(ids) {
+      if (ids.length === 0) return [];
+      // Only the "?" placeholders are built; every value is bound. The OR of two IN lists is answered by a
+      // MULTI-INDEX OR over idx_tx_account_date and idx_tx_to_account_date; no ORDER BY, so no sort.
+      const marks = ids.map(() => '?').join(', ');
+      const rows = await ex.all<Pick<TransactionRow, 'amount_paise' | 'from_account_id' | 'to_account_id'>>(
+        `SELECT amount_paise, from_account_id, to_account_id FROM transactions WHERE from_account_id IN (${marks}) OR to_account_id IN (${marks})`,
+        [...ids, ...ids],
+      );
+      return rows.map((r) => ({ amount: paise(r.amount_paise), fromAccountId: r.from_account_id, toAccountId: r.to_account_id }));
     },
     async listBacksOf(parentId) {
       const rows = await ex.all<TransactionRow>(

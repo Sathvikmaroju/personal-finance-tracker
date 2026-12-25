@@ -399,6 +399,8 @@ describe('transactionRepository', () => {
       await expect(repo.getById(spend3000.id)).rejects.toThrow(MoneyIntegrityError);
       await expect(repo.listAll()).rejects.toThrow(MoneyIntegrityError);
       await expect(repo.listTouching([BANK])).rejects.toThrow(MoneyIntegrityError);
+      // The writer's lean INV-01 read (Task 4) decodes every amount through Money too.
+      await expect(repo.balanceInputs([BANK])).rejects.toThrow(MoneyIntegrityError);
     });
 
     test('the row mapper rejects REAL, NaN, Infinity, string and null amounts and never rounds', () => {

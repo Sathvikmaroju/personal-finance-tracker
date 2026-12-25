@@ -6,7 +6,7 @@ import { accountRepository } from '../data/repositories/accountRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
-import { balanceOf } from '../domain/balance';
+import { balancesFromInputs } from '../domain/balance';
 import { SYSTEM_IDS, type Account, type AccountId, type AccountSubtype } from '../domain/entities';
 import { notFound, validationError } from '../domain/errors';
 import { ZERO_MONEY, isNegative, type Money } from '../domain/money';
@@ -129,7 +129,7 @@ export function createAccountService(deps: {
 
     async balance(id) {
       if ((await accountRepository(db).getById(id)) === null) return err(notFound('account', id));
-      return ok(balanceOf(id, await transactionRepository(db).listTouching([id])));
+      return ok(balancesFromInputs([id], await transactionRepository(db).balanceInputs([id])).get(id)!);
     },
   };
 }

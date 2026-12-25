@@ -5,6 +5,9 @@ import { constraintViolation, notFound } from '../../domain/errors';
 import { paise, type Money } from '../../domain/money';
 import { err, ok } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
+import { countingExecutor, type Counted } from '../../testfixtures/countingExecutor';
+import { buildD02 } from '../../testfixtures/d02';
+import { loadDataset } from '../../testfixtures/load';
 import { initializeDatabase } from '../bootstrap';
 import { accountRepository } from '../repositories/accountRepository';
 import { categoryRepository } from '../repositories/categoryRepository';
@@ -330,4 +333,93 @@ describe('Writer.run(prepare) (P1-SR finding 1)', () => {
     expect(b).toMatchObject({ ok: true, value: { canonicalVersion: 1 } });
     expect(await db.all('SELECT * FROM diagnostics_log')).toEqual([]);
   });
+});
+
+describe('INV-01 from a lean read; read counts pinned (phase-2 Task 4, P1-SR finding 2, BD-33)', () => {
+  const SEEDED = 2000;
+  const FULL_ROW_COLUMNS = 19; // every column of a `transactions` row (transactionRepository COLUMNS)
+  let counted: Counted<SqlDatabase>;
+  let measured: Writer;
+
+  beforeEach(async () => {
+    // BANK holds 2,000 rows, inserted directly so that no Writer read is counted.
+    await db.transaction(async (ex) => {
+      for (let i = 0; i < SEEDED; i += 1) await transactionRepository(ex).insert({ ...spend(0, 1000), id: idFor(10000 + i) });
+    });
+    counted = countingExecutor(db);
+    measured = createWriter(counted.executor, { clock });
+  });
+
+  const fullRowsRead = () => counted.reads.flatMap((r) => r.columnsPerRow).filter((c) => c === FULL_ROW_COLUMNS).length;
+  const totalRows = () => counted.reads.reduce((n, r) => n + r.rows, 0);
+  const totalCells = () => counted.reads.reduce((n, r) => n + r.columnsPerRow.reduce((a, c) => a + c, 0), 0);
+  const balanceReads = () => counted.reads.filter((r) => r.rows >= SEEDED);
+
+  test('a save reads the balance cells with exactly 3 columns per row and decodes only the declared row in full', async () => {
+    const t = spend(1, 300000);
+    const r = await measured.write(planFor(t), insert(t));
+    expect(r).toMatchObject({ ok: true, value: { assertedAccountIds: [BANK], canonicalVersion: 1 } });
+
+    // Before and after: one lean read each over BANK's rows (2,000, then 2,001), 3 columns per row.
+    expect(balanceReads().map((b) => b.rows)).toEqual([SEEDED, SEEDED + 1]);
+    for (const b of balanceReads()) expect(new Set(b.columnsPerRow)).toEqual(new Set([3]));
+    // The only full transaction row decoded is the declared row, read back to compare with the plan.
+    expect(fullRowsRead()).toBe(1);
+    // Pinned on first green (2026-12-25): 2,000 + 2,001 lean rows of 3 cells, the declared row (19 cells), and three
+    // 1-cell reads (rowid mark, added IDs, canonical_version). Before Task 4 it was 4,005 rows and 76,041 cells.
+    // A change here changes the cost of every save: re-pin it on purpose.
+    expect({ rows: totalRows(), cells: totalCells() }).toEqual({ rows: 4005, cells: 12025 });
+  });
+
+  test('the lean read searches the two account indexes, not the whole table', async () => {
+    const t = spend(1, 300000);
+    expect((await measured.write(planFor(t), insert(t))).ok).toBe(true);
+    const lean = balanceReads()[0];
+    const plan = (await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${lean.sql}`, lean.params)).map((p) => p.detail).join(' | ');
+    // Each side is an index SEARCH (MULTI-INDEX OR); a SCAN of any kind, covering index or not, would read the whole table.
+    expect(plan).toMatch(/SEARCH transactions USING (COVERING )?INDEX idx_tx_account_date/);
+    expect(plan).toMatch(/SEARCH transactions USING (COVERING )?INDEX idx_tx_to_account_date/);
+    expect(plan).not.toMatch(/SCAN transactions/);
+  });
+
+  test('a back decodes in full only the declared row and its back ledger (parent and sibling backs)', async () => {
+    const parent = spend(1, 300000);
+    expect((await measured.write(planFor(parent), insert(parent))).ok).toBe(true);
+    const sibling = tx({ id: idFor(301), kind: 'back', amount: paise(100000), toAccountId: BANK, backOfId: parent.id });
+    expect((await measured.write(planFor(sibling), insert(sibling))).ok).toBe(true);
+    counted.reset();
+
+    const back = tx({ id: idFor(302), kind: 'back', amount: paise(50000), toAccountId: BANK, backOfId: parent.id });
+    expect((await measured.write(planFor(back), insert(back))).ok).toBe(true);
+    // The declared back, its parent, and the parent's backs (the sibling and the new back).
+    expect(fullRowsRead()).toBe(4);
+    for (const b of balanceReads()) expect(new Set(b.columnsPerRow)).toEqual(new Set([3]));
+  });
+
+  test('a planted undeclared INSERT into a touched account still fails with INV-01 and stores nothing', async () => {
+    const declared = spend(1, 1000);
+    const planted = spend(2, 500); // on BANK, the touched account, not in the plan
+    const r = await measured.write(planFor(declared), async (ex) => {
+      await transactionRepository(ex).insert(declared);
+      await transactionRepository(ex).insert(planted);
+    });
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-01', recordIds: [BANK] });
+    expect(await transactionRepository(db).getById(declared.id)).toBeNull();
+    expect(await transactionRepository(db).getById(planted.id)).toBeNull();
+    expect(await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')).toEqual({ n: SEEDED });
+    expect(await metaRepository(db).canonicalVersion()).toBe(0);
+    expect(await db.all('SELECT rule, record_id FROM diagnostics_log')).toEqual([{ rule: 'INV-01', record_id: BANK }]);
+  });
+
+  test('D-02: accounts.balance(id) equals the manifest balance of every account', async () => {
+    const spec = buildD02();
+    const loaded = await loadDataset(spec);
+    try {
+      for (const [name, expected] of Object.entries(spec.manifest.balancesByAccount)) {
+        expect(await loaded.services.accounts.balance(loaded.accountIds[name])).toEqual({ ok: true, value: expected });
+      }
+    } finally {
+      await loaded.db.close();
+    }
+  }, 120000);
 });
