@@ -609,7 +609,7 @@ Entry: the name row of the editor (4113). A bottom sheet with the current name i
 |---|---|
 | Title "Rename category", button "Save" | NC-5 (input label = title, pattern 771) |
 | Row sub "N transactions keep this category when you rename it" | 4113, S-47 |
-| Error "That name is already used" (Save disabled); length "Use a name of 40 characters or fewer" | S-47, plan T21 (BD-15) |
+| Error "That name is already used" (Save disabled); length "Use a shorter category name" (errors.ts: messages carry no digits) | S-47, plan T21 (BD-15) |
 | Toast "Renamed to {name} — history kept" | 4129 |
 
 System categories have no rename. Rename keeps id, history, limit and bill links. Tests: duplicate in another case shows the message and disables Save; 41 characters is refused; the list query shows the new name on old rows.
