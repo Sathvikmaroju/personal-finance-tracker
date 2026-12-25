@@ -163,6 +163,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-26 | Reference phone for performance | **All doc 21 budgets are measured on a modest Android phone: 3-4 GB RAM, Android 10 or later, not a flagship.** | [Certain] Owner wants the app light and smooth. |
 | BD-27 | Smooth motion | **60 fps for all motion (sheets, tab switches, charts, list scroll) on the reference phone; reduce-motion honoured (doc 19).** | [Certain] Extends doc 21 (list scroll only). |
 | BD-28 | When speed checks are enforced | **From Phase 2 onward**, as doc 28 says: add-sheet open and save timing gated from Phase 2; full benchmark suite in Phase 8. | [Certain] |
+| BD-29 | Navigation library | **React Navigation** (bottom tabs + native stack, declared in code, typed routes); deep linking left off (doc 25 §8, doc 09 §6: internal routes only). Install packages with `npx expo install`. | [Certain] Owner, 2026-12-25. Expo Router rejected: file-based routes would clash with the `src/app/` layer and it registers a URL scheme by default. |
 | BD-19 | Payee merge undo | **Yes, like category merge:** confirm first; Undo restores both payees and their transactions. | [Certain] Undo follows D-02 (until the next action). |
 
 ## Status after the walk-through

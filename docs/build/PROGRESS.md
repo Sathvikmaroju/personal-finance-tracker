@@ -11,7 +11,7 @@
 
 ## Next action
 
-Ask the owner the router question (Expo Router vs React Navigation; no router choice without the owner per CLAUDE.md). Record it in design doc 32, then write plans/phase-2.md: first tasks = the P1-SR high/medium items, then doc 28 Phase 2 scope; ask owner on any G-xx gap it touches.
+Router decided: React Navigation (BD-29). Write plans/phase-2.md: first tasks = the P1-SR high/medium items, then doc 28 Phase 2 scope; ask the owner on every G-xx gap it touches before planning that task.
 
 ## Phases
 
@@ -71,7 +71,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- Router choice for Phase 2.
+- (none)
 
 ## Deferred
 
