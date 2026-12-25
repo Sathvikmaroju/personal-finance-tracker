@@ -11,7 +11,7 @@
 
 ## Next action
 
-Router decided: React Navigation (BD-29). Write plans/phase-2.md: first tasks = the P1-SR high/medium items, then doc 28 Phase 2 scope; ask the owner on every G-xx gap it touches before planning that task.
+Gaps decided (G-32, 33, 35, 43, 61, 65; BD-30, BD-31 in design doc 32; G-60 waits for the Preferences screen). Write plans/phase-2.md (draft by a planner agent, main thread reviews), then owner approves the plan.
 
 ## Phases
 
@@ -84,8 +84,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
 - Writer: a UNIQUE failure reaches the service with cause "unknown"; check the cause-extraction in writer.ts so constraint names survive (codes only).
 - Phase 2 (before edit/delete paths): the writer detects undeclared extra rows by comparing max rowid before/after; an fn that updates or deletes an existing row, or reuses a rowid, can pass. Compare `total_changes()` against the expected change count instead.
-- Phase 2 (ask owner): should a card be openable "in credit" (negative amount owed)? Today openingBalanceFor rejects it.
-- Phase 2: may an `out` use the system category not_recorded? Spec silent; validator allows it today.
+- Phase 2 validator: reject not_recorded for `out`/`in` (BD-31).
 - Phase 2 AccountService: validate the account icon against the icon set (no rule today).
 - Phase 2: copy review for the date_in_future message ("Choose today or an earlier date").
 - Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.
