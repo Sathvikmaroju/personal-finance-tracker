@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { evaluateExpression, parseAmountInput, typedDigitCap } from '../calculator';
+import { evaluateExpression, parseAmountInput, parseSignedAmountInput, typedDigitCap } from '../calculator';
 
 function amountOf(text: string, cap: 9 | 12 = 9): number {
   const r = evaluateExpression(text, cap);
@@ -91,6 +91,30 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('1.2.3')).toBeNull();
     expect(parseAmountInput('abc')).toBeNull();
     expect(parseAmountInput('.')).toBeNull();
+  });
+});
+
+describe('parseSignedAmountInput (doc 30 P1-36: a leading minus on asset accounts)', () => {
+  it('reads a leading minus, ASCII or U+2212, when negatives are allowed', () => {
+    expect(parseSignedAmountInput('-1200', true)).toBe(-120000);
+    expect(parseSignedAmountInput('\u22121200', true)).toBe(-120000);
+    expect(parseSignedAmountInput('-0.50', true)).toBe(-50);
+  });
+  it('refuses a minus when negatives are not allowed', () => {
+    expect(parseSignedAmountInput('-1200', false)).toBeNull();
+    expect(parseSignedAmountInput('\u22121200', false)).toBeNull();
+  });
+  it('reads a plain amount like parseAmountInput', () => {
+    expect(parseSignedAmountInput('1200', true)).toBe(120000);
+    expect(parseSignedAmountInput('34.5', false)).toBe(3450);
+    expect(Object.is(parseSignedAmountInput('-0', true), 0)).toBe(true);
+  });
+  it('returns null for a lone or doubled minus, a trailing minus or junk', () => {
+    expect(parseSignedAmountInput('-', true)).toBeNull();
+    expect(parseSignedAmountInput('--5', true)).toBeNull();
+    expect(parseSignedAmountInput('5-', true)).toBeNull();
+    expect(parseSignedAmountInput('-1.234', true)).toBeNull();
+    expect(parseSignedAmountInput('', true)).toBeNull();
   });
 });
 

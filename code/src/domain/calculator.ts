@@ -7,7 +7,7 @@
  * result is capped like typed input (9 rupee digits for Spent and Received,
  * 12 for Moved).
  */
-import { paise, type Money } from './money';
+import { negateMoney, paise, type Money } from './money';
 
 /** The add-sheet chip: Spent, Received or Moved (prototype `kind`). */
 export type AmountChip = 'out' | 'in' | 'move';
@@ -39,6 +39,16 @@ export function parseAmountInput(text: string): Money | null {
   if (digits.length > 15) return null;
   const value = Number(digits);
   return paise(value);
+}
+
+/**
+ * A typed balance, which may start with a minus (ASCII or U+2212) when the account can be overdrawn
+ * (doc 30 P1-36: asset accounts). Otherwise the rules of `parseAmountInput`.
+ */
+export function parseSignedAmountInput(text: string, allowNegative: boolean): Money | null {
+  if (!allowNegative || !(text.startsWith('-') || text.startsWith('\u2212'))) return parseAmountInput(text);
+  const size = parseAmountInput(text.slice(1));
+  return size === null ? null : negateMoney(size);
 }
 
 interface Fraction {

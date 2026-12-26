@@ -66,6 +66,20 @@ export interface Transaction {
   readonly updatedAt: IsoTimestamp;
 }
 
+/** A row of `balance_checks` (doc 03 §9). Amounts are signed as the derived balance: negative means owed. */
+export interface BalanceCheck {
+  readonly id: string;
+  readonly accountId: AccountId;
+  readonly checkedAt: IsoTimestamp;
+  readonly userReported: Money;
+  readonly appBalance: Money;
+  /** Negative: more money gone than recorded. Positive: more money present, or a card owing less (INV-16). */
+  readonly difference: Money;
+  readonly outcome: 'corrected' | 'ignored';
+  readonly resultingTransactionId: TransactionId | null;
+  readonly undoneAt: IsoTimestamp | null;
+}
+
 export type Theme = 'system' | 'light' | 'dark';
 export type Palette = 'sage' | 'warm' | 'sophisticated' | 'emerald' | 'midnight' | 'berry' | 'ink' | 'slate';
 
