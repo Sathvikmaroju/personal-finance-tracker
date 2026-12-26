@@ -108,6 +108,18 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ---
 
+## EX-09 — T-17 card-to-card move direction · **CLARIFICATION**
+
+**Requirements involved:** doc 22 T-17; doc 06 M-03; doc 04 (moves).
+
+**Problem.** T-17 says cards A (owing 5,000) and B (owing 0), "Moved ₹5,000 A→B", expect "Total owed unchanged". Read as a move from A to B, A owes 10,000 and B is 5,000 in credit. M-03 counts only negative owed balances and reports credit apart ("never netted"), so total owed becomes 10,000.
+
+**Resolution adopted (assistant call, Phase 3 T14, 2026-12-26; owner to confirm).** T-17 describes a balance transfer: the debt moves from A to B, stored as a move from B to A. Total owed stays 5,000. M-03 is unchanged. The tests pin both readings (acceptance.groupA.test.ts). No code change.
+
+**Traceability:** doc 22 T-17 · doc 06 M-03.
+
+---
+
 ## Summary
 
 | ID | Severity | Status |
@@ -120,5 +132,6 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-06 | CLARIFICATION | Resolved — per-label net, no negative display |
 | EX-07 | SCOPE | Accepted by owner 2026-11-10 — loans deferred to post-polish |
 | EX-08 | BLOCKING | Resolved — negative opening balance runs account→StartingBalance; zero writes no `start` row |
+| EX-09 | CLARIFICATION | Resolved (owner to confirm) — T-17 is a balance transfer stored B→A; M-03 unchanged |
 
 EX-07 does alter a product decision (D-03, lending in v1) and changes the classification of the loan features and tests (P0 to deferred). (amended 2026-11-15 per EX-07) No other exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.
