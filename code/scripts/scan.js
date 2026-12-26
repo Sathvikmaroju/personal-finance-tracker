@@ -17,6 +17,21 @@ const isNodeBuiltin = (spec) => spec.startsWith('node:') || NODE_BUILTINS.has(sp
 const NODE_ADAPTER = 'src/data/sqlite/nodeSqliteDatabase.ts';
 const NET_MODULES = ['http', 'https', 'net', 'tls', 'dgram', 'http2', 'axios', 'expo-updates', 'expo-network', '@react-native-community/netinfo'];
 const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-community/netinfo'];
+// SQL-AGG and REPORT-ARITH (Phase 4 Task 1, doc 25 §6): the reporting engine does no arithmetic in SQL, and the report
+// service and view models get every figure from domain/. COUNT and MIN/MAX on dates stay allowed.
+const SQL_AGG_RE = /\b(SUM|TOTAL|AVG)\s*\(/i;
+const REPORT_ARITH_FILES = new Set([
+  'src/application/reportService.ts',
+  ...['homeModel', 'reportsHubModel', 'overviewModel', 'whereItGoesModel', 'categoryReportModel', 'drillListModel'].map(
+    (m) => `src/app/viewmodels/${m}.ts`,
+  ),
+]);
+// Any import or re-export clause from domain/money, and any require or dynamic import of it.
+const MONEY_CLAUSE_RE = /\b(?:import|export)\b([^;]*?)\bfrom\s*['"][^'"]*domain\/money['"]/g;
+const MONEY_REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"][^'"]*domain\/money['"]\s*\)/g;
+const MONEY_ARITH_NAME_RE = /\b(addMoney|subtractMoney|sumMoney|negateMoney|absMoney)\b/;
+// A namespace import or `export *` reaches every helper, so it counts as importing them.
+const NAMESPACE_RE = /^\s*(?:type\s+)?\*/;
 const NET_PATTERNS = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/];
 
 const isTest = (p) => p.includes('/__tests__/') || p.includes('.test.');
@@ -93,6 +108,26 @@ function scanSources(files) {
       while ((m = STRING_RE.exec(source))) {
         if (SQL_RE.test(m[0])) add('B-SQL', m.index, m[0]);
       }
+    }
+
+    // Repositories build SQL by concatenation, so under src/data any literal with an aggregate counts; elsewhere B-SQL
+    // already refuses SQL, and this rule adds the aggregate name.
+    if (!test && inDir(p, 'src')) {
+      STRING_RE.lastIndex = 0;
+      let m;
+      while ((m = STRING_RE.exec(source))) {
+        if (SQL_AGG_RE.test(m[0]) && (inDir(p, 'src/data') || SQL_RE.test(m[0]))) add('SQL-AGG', m.index, m[0]);
+      }
+    }
+
+    if (!test && REPORT_ARITH_FILES.has(p)) {
+      MONEY_CLAUSE_RE.lastIndex = 0;
+      let m;
+      while ((m = MONEY_CLAUSE_RE.exec(source))) {
+        if (MONEY_ARITH_NAME_RE.test(m[1]) || NAMESPACE_RE.test(m[1])) add('REPORT-ARITH', m.index, m[0]);
+      }
+      MONEY_REQUIRE_RE.lastIndex = 0;
+      while ((m = MONEY_REQUIRE_RE.exec(source))) add('REPORT-ARITH', m.index, m[0]);
     }
 
     if (!test && !inDir(p, 'src/app/format')) {

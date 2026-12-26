@@ -72,6 +72,52 @@ test('clean files pass', () => {
   ])).toEqual([]);
 });
 
+// SQL-AGG and REPORT-ARITH (Phase 4 Task 1, doc 25 §6): the reporting engine does no arithmetic, in SQL or outside domain/.
+test.each([
+  ['SQL-AGG', 'src/data/x.ts', "const q = 'SELECT SUM(amount_paise) FROM transactions';"],
+  ['SQL-AGG', 'src/data/x.ts', "const q = 'SELECT total (amount_paise) FROM t';"],
+  ['SQL-AGG', 'src/data/x.ts', 'const q = `SELECT avg(amount_paise) AS a FROM t`;'],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "import { addMoney } from '../domain/money';"],
+  ['REPORT-ARITH', 'src/app/viewmodels/overviewModel.ts', "import { isZero, sumMoney } from '../../domain/money';"],
+  ['REPORT-ARITH', 'src/app/viewmodels/homeModel.ts', "import {\n  negateMoney,\n} from '../../domain/money';"],
+])('%s fails on %s', (rule, p, source) => {
+  expect(rules([{ path: p, source }])).toContain(rule);
+});
+
+// Review fixes: SQL built by concatenation, comments in braces, namespace and re-export imports, every name and file.
+test.each([
+  ['SQL-AGG', 'src/data/x.ts', "const q = 'SELECT SUM(a) ' + 'FROM t';"],
+  ['SQL-AGG', 'src/data/x.ts', "const cols = 'SUM(amount_paise) AS s';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "import { paise, // c\n addMoney } from '../domain/money';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "import { /* x */ addMoney } from '../domain/money';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "import * as money from '../domain/money';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "export * from '../domain/money';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "export { addMoney } from '../domain/money';"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "const money = require('../domain/money');"],
+  ['REPORT-ARITH', 'src/application/reportService.ts', "import { addMoney as add } from '../domain/money';"],
+])('%s fails on %s: %s', (rule, p, source) => {
+  expect(rules([{ path: p, source }])).toContain(rule);
+});
+
+const REPORT_FILES = [
+  'src/application/reportService.ts',
+  ...['homeModel', 'reportsHubModel', 'overviewModel', 'whereItGoesModel', 'categoryReportModel', 'drillListModel'].map((m) => `src/app/viewmodels/${m}.ts`),
+];
+const MONEY_NAMES = ['addMoney', 'subtractMoney', 'sumMoney', 'negateMoney', 'absMoney'];
+test.each(REPORT_FILES.flatMap((p) => MONEY_NAMES.map((n) => [p, n])))('REPORT-ARITH covers %s importing %s', (p, n) => {
+  expect(rules([{ path: p, source: `import { ${n} } from '../domain/money';` }])).toContain('REPORT-ARITH');
+});
+
+test('SQL-AGG and REPORT-ARITH allow counts, date bounds, domain arithmetic and other imports', () => {
+  expect(scanSources([
+    { path: 'src/data/x.ts', source: "const q = 'SELECT COUNT(*) FROM t'; const r = 'SELECT MIN(date), MAX(date) FROM transactions';" },
+    { path: 'src/domain/x.ts', source: "import { addMoney } from './money';" },
+    { path: 'src/application/transactionService.ts', source: "import { addMoney } from '../domain/money';" },
+    { path: 'src/app/viewmodels/homeModel.ts', source: "import { isZero } from '../../domain/money';" },
+    { path: 'src/data/__tests__/x.test.ts', source: "const q = 'SELECT SUM(amount_paise) FROM transactions';" },
+  ])).toEqual([]);
+});
+
 test('NET-PKG fails on expo-updates', () => {
   expect(scanPackageJson({ dependencies: { 'expo-updates': '~1.0.0' } }).map((v) => v.rule)).toEqual(['NET-PKG']);
 });
