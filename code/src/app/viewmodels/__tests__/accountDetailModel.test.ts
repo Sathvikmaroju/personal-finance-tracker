@@ -23,7 +23,7 @@ function tx(n: number): Transaction {
 }
 
 function ctx(a: Account, hideAll = false): RowContext {
-  return { accounts: new Map([[a.id, a]]), categories: new Map([[food.id, food]]), payeeNames: {}, hideAll, showNotes: false, today: '2026-08-16' };
+  return { accounts: new Map([[a.id, a]]), categories: new Map([[food.id, food]]), payeeNames: {}, parentOf: {}, refunds: {}, hideAll, showNotes: false, today: '2026-08-16' };
 }
 
 describe('buildAccountDetailModel (S-12, G-61)', () => {

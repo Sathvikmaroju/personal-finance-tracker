@@ -361,6 +361,7 @@ describe('edit mode (S-09, C-33)', () => {
     parent: null,
     group: [],
     cascade: [],
+    balanceCheck: null,
     payeeNames: {},
     ...over,
   });

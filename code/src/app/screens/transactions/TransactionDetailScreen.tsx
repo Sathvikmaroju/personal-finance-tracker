@@ -219,7 +219,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
             <View
               key={r.key}
               accessible
-              accessibilityLabel={`${r.key}, ${r.value}`}
+              accessibilityLabel={`${r.key}, ${r.spoken ?? r.value}`}
               style={[styles.detailRow, { paddingVertical: space[12], paddingHorizontal: space[16], gap: space[16] }]}
             >
               <Text style={{ flexShrink: 0, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>

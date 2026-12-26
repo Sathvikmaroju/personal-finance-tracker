@@ -1,13 +1,17 @@
 /// <reference types="node" />
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import type { AppServices } from '../../../../application/createServices';
+import { createServices, type AppServices } from '../../../../application/createServices';
+import { balanceCheckRepository } from '../../../../data/repositories/balanceCheckRepository';
 import { transactionRepository } from '../../../../data/repositories/transactionRepository';
+import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import { SYSTEM_IDS, type Transaction } from '../../../../domain/entities';
 import { ERROR_MESSAGES } from '../../../../domain/errors';
 import { paise } from '../../../../domain/money';
 import type { Result } from '../../../../domain/result';
+import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { buildD02 } from '../../../../testfixtures/d02';
+import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset, type LoadedDataset } from '../../../../testfixtures/load';
 import { ToastHost } from '../../../components/ToastHost';
 import { formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL } from '../../../format/money';
@@ -361,5 +365,81 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     expect(screen.getByText('—')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Duplicate to today' })).toBeNull();
+  });
+});
+
+describe('TransactionDetailScreen: a correction explains its balance check (T-69)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  async function seeded() {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    const db = openNodeSqliteDatabase(':memory:');
+    const s = unwrap(await createServices({ db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('detail-check') }));
+    const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(500000) }));
+    return { db, s, bank };
+  }
+
+  /** Checks the account at `appBalance + offset` paise and returns the correction's id. */
+  async function check(s: AppServices, accountId: string, offset: number) {
+    const { appBalance } = unwrap(await s.balanceChecks.prepare(accountId));
+    const result = unwrap(await s.balanceChecks.submit(accountId, paise(appBalance + offset), appBalance));
+    return { id: result.createdTransactionId!, checkId: result.checkId };
+  }
+
+  async function renderDetail(s: AppServices, id: string) {
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={s}>
+          <ToastHost>
+            <AddSheetHost>
+              <TransactionDetailScreen navigation={mockNavigation() as never} route={{ params: { id } }} />
+            </AddSheetHost>
+          </ToastHost>
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    await screen.findByRole('button', { name: 'Delete' });
+  }
+
+  it('shows the check date, the app figure and the counted figure, and no list of rows', async () => {
+    const { s, bank } = await seeded();
+    const { id } = await check(s, bank, -20000);
+    await renderDetail(s, id);
+    expect(screen.getByLabelText(/^Checked on, \d{1,2} \w{3}$/)).toBeOnTheScreen();
+    expect(screen.getByLabelText('App figure then, ₹5,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('You entered, ₹4,800')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/^Counts as, /)).toBeNull();
+    expect(screen.queryByText('Recorded together')).toBeNull();
+  });
+
+  it('a card that owes less than recorded also says it is not spending or money received (D-18a)', async () => {
+    const { s } = await seeded();
+    const card = unwrap(await s.accounts.create({ name: 'Card', subtype: 'card', openingBalance: paise(300000), dueDay: 5 }));
+    const { id } = await check(s, card, 100000);
+    await renderDetail(s, id);
+    expect(screen.getByLabelText('App figure then, owed ₹3,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('You entered, owed ₹2,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Counts as, Not spending or money received')).toBeOnTheScreen();
+  });
+
+  it('hides both balance figures when the account balance is hidden', async () => {
+    const { s, bank } = await seeded();
+    const { id } = await check(s, bank, -20000);
+    unwrap(await s.preferences.setHideAll(true));
+    await renderDetail(s, id);
+    expect(screen.getByLabelText(`App figure then, ${MASKED_LABEL}`)).toBeOnTheScreen();
+    expect(screen.getByLabelText(`You entered, ${MASKED_LABEL}`)).toBeOnTheScreen();
+    expect(screen.queryByText('₹5,000')).toBeNull();
+    expect(screen.queryByText('₹4,800')).toBeNull();
+  });
+
+  it('a correction whose check was reverted shows no check rows', async () => {
+    const { db, s, bank } = await seeded();
+    const { id, checkId } = await check(s, bank, -20000);
+    const repo = balanceCheckRepository(db);
+    const stored = (await repo.getById(checkId))!;
+    await repo.update({ ...stored, outcome: 'ignored', resultingTransactionId: null, undoneAt: stored.checkedAt });
+    await renderDetail(s, id);
+    expect(screen.queryByLabelText(/^(Checked on|App figure then|You entered), /)).toBeNull();
   });
 });

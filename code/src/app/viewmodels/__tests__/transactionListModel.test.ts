@@ -73,6 +73,8 @@ function ctx(extra: Partial<RowContext> = {}): RowContext {
     accounts: new Map([bank, cash, wallet].map((a) => [a.id, a] as const)),
     categories: new Map([food, salary].map((c) => [c.id, c] as const)),
     payeeNames: {},
+    parentOf: {},
+    refunds: {},
     hideAll: false,
     showNotes: false,
     today: '2026-08-16',
@@ -167,6 +169,40 @@ describe('buildRowModel (C-10)', () => {
     const row = tx('t1', 'out', paise(100), { fromAccountId: 'bank', date: '2026-08-15' });
     expect(buildRowModel(row, ctx()).label.endsWith('Yesterday')).toBe(true);
     expect(buildRowModel({ ...row, date: '2026-08-02' }, ctx()).label.endsWith('2 Aug')).toBe(true);
+  });
+});
+
+describe('buildRowModel: money back and refunds (T24, C-10)', () => {
+  const back = tx('b1', 'back', paise(12000), { toAccountId: 'bank', backOfId: 'p1' });
+  const purchase = tx('p1', 'out', paise(30000), { fromAccountId: 'bank', categoryId: 'food' });
+
+  it('a back of a purchase with a payee is titled by it; the sub names the purchase category and the account', () => {
+    const m = buildRowModel(back, ctx({ parentOf: { b1: { categoryId: 'food', payeeName: 'Udupi Cafe' } } }));
+    expect(m.title).toBe('Udupi Cafe');
+    expect(m.sub).toBe('Came back · Food & Groceries · HDFC Bank');
+    expect(m.iconName).toBe('back');
+    expect(m.label).toBe('₹120 came back, Udupi Cafe, Food & Groceries, HDFC Bank, Today');
+  });
+
+  it('a back of a purchase with no payee is titled by the purchase category', () => {
+    const m = buildRowModel(back, ctx({ parentOf: { b1: { categoryId: 'food', payeeName: null } } }));
+    expect(m.title).toBe('Food & Groceries');
+    expect(m.sub).toBe('Came back · Food & Groceries · HDFC Bank');
+  });
+
+  const refund = (inFull: boolean) => ({ cameBack: paise(inFull ? 30000 : 12000), stillCounted: paise(inFull ? 0 : 18000), count: 1, inFull });
+
+  it.each([
+    [true, 'Came back in full'],
+    [false, 'Came back in part'],
+  ])('a refunded purchase (in full: %s) carries the badge, and its spoken label ends with the words', (inFull, words) => {
+    const m = buildRowModel(purchase, ctx({ refunds: { p1: refund(inFull) } }));
+    expect(m.badge).toBe(words);
+    expect(m.label.endsWith(`, ${words}`)).toBe(true);
+  });
+
+  it('a purchase with nothing back has no badge', () => {
+    expect(buildRowModel(purchase, ctx()).badge).toBeUndefined();
   });
 });
 

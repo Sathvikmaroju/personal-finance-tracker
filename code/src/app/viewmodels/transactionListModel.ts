@@ -5,7 +5,7 @@
  * "Amount hidden" in its spoken label; no total changes.
  * Copy follows prototype `txRow` (4305-4325) and `txListVals` (4339-4400).
  */
-import type { TransactionFilter } from '../../application/transactionQueryService';
+import type { TransactionFilter, TransactionPage } from '../../application/transactionQueryService';
 import { SYSTEM_IDS, type Account, type AccountId, type Category, type CategoryId, type Transaction, type TransactionId } from '../../domain/entities';
 import { groupByDay, SEARCH_MIN_CHARS, type ListSummary } from '../../domain/listing';
 import { isMaskedAmount } from '../../domain/masking';
@@ -27,6 +27,8 @@ export interface TransactionRowModel {
   /** Signed and formatted, or the masked text. */
   amount: string;
   tone: AmountTone;
+  /** "Came back in full" or "in part" on a purchase with money back (C-10, P1-43). */
+  badge?: string;
   /** One spoken label for the whole row (PC-8, BD-46). */
   label: string;
 }
@@ -37,6 +39,9 @@ export interface RowContext {
   categories: ReadonlyMap<CategoryId, Category>;
   /** The payee name of each row that has one, by transaction id (the query service gives it with each page). */
   payeeNames: Readonly<Record<TransactionId, string>>;
+  /** The purchase of each `back` row, and the money-back totals of each refunded row (the query service's page). */
+  parentOf: Readonly<TransactionPage['parentOf']>;
+  refunds: Readonly<TransactionPage['refunds']>;
   hideAll: boolean;
   showNotes: boolean;
   today: IsoDate;
@@ -65,13 +70,16 @@ export const VERB: Record<Transaction['kind'], string> = {
 };
 
 export function buildRowModel(row: Transaction, ctx: RowContext): TransactionRowModel {
-  const category = row.categoryId === null ? undefined : ctx.categories.get(row.categoryId);
+  // A money-back row has no payee or category of its own: it takes its purchase's.
+  const parent = row.kind === 'back' ? ctx.parentOf[row.id] : undefined;
+  const categoryId = row.categoryId ?? parent?.categoryId ?? null;
+  const category = categoryId === null ? undefined : ctx.categories.get(categoryId);
   const from = accountName(row.fromAccountId, row, ctx.accounts);
   const to = accountName(row.toAccountId, row, ctx.accounts);
   const account = from || to;
   const isMove = row.kind === 'move';
   const route = `${from} → ${to}`;
-  const payee = ctx.payeeNames[row.id];
+  const payee = ctx.payeeNames[row.id] ?? parent?.payeeName;
 
   const title = payee ?? category?.name ?? (isMove ? route : 'Transaction');
 
@@ -87,7 +95,10 @@ export function buildRowModel(row: Transaction, ctx: RowContext): TransactionRow
   const spoken = masked ? MASKED_LABEL : formatMoneyRow(row.amount, 'none');
   // A move names both accounts in its title; the other kinds name the category, then the account.
   const where = isMove ? [] : [category !== undefined && category.name !== title ? category.name : undefined, account];
-  const label = [`${spoken} ${row.kind === 'correction' && sign === '+' ? 'received' : VERB[row.kind]}`, title, ...where, formatDate(row.date, ctx.today, { relative: true })]
+  const refund = ctx.refunds[row.id];
+  const badge = refund === undefined ? undefined : refund.inFull ? 'Came back in full' : 'Came back in part';
+
+  const label = [`${spoken} ${row.kind === 'correction' && sign === '+' ? 'received' : VERB[row.kind]}`, title, ...where, formatDate(row.date, ctx.today, { relative: true }), badge]
     .filter((part) => part !== undefined && part !== '')
     .join(', ');
 
@@ -98,6 +109,7 @@ export function buildRowModel(row: Transaction, ctx: RowContext): TransactionRow
     iconName: isMove ? 'move' : row.kind === 'back' ? 'back' : (category?.icon ?? 'other'),
     amount: masked ? MASKED : formatMoneyRow(row.amount, sign),
     tone: TONE[sign],
+    ...(badge === undefined ? {} : { badge }),
     label,
   };
 }

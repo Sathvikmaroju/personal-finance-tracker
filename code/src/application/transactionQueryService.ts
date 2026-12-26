@@ -12,6 +12,7 @@
  * the same (doc 17 §3), so scrolling never re-scans.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
+import { balanceCheckRepository } from '../data/repositories/balanceCheckRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
 import { metaRepository } from '../data/repositories/metaRepository';
 import { payeeRepository } from '../data/repositories/payeeRepository';
@@ -27,6 +28,7 @@ import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type {
   Account,
   AccountId,
+  BalanceCheck,
   Category,
   CategoryId,
   CategoryKind,
@@ -102,6 +104,8 @@ export interface TransactionDetail {
   cascade: Transaction[];
   /** The payee name of each of the rows above and of this one that has a payee, by transaction id. */
   payeeNames: Record<TransactionId, string>;
+  /** For a `correction`: the check that made it; null for any other row, or when no check names it. */
+  balanceCheck: BalanceCheck | null;
 }
 
 export type AddChip = 'Spent' | 'Received' | 'Moved';
@@ -263,7 +267,8 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
         const name = t.payeeId === null ? undefined : names.get(t.payeeId);
         if (name !== undefined) payeeNames[t.id] = name;
       }
-      return { transaction: root, backs, parent, group, cascade, payeeNames };
+      const balanceCheck = root.kind === 'correction' ? await balanceCheckRepository(db).findByResultingTransaction(root.id) : null;
+      return { transaction: root, backs, parent, group, cascade, payeeNames, balanceCheck };
     },
 
     async recentForAccount(accountId, limit) {

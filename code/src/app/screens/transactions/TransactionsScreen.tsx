@@ -1,7 +1,7 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { TransactionCursor } from '../../../application/transactionQueryService';
+import type { TransactionCursor, TransactionPage } from '../../../application/transactionQueryService';
 import type { Account, Category, Transaction, TransactionId } from '../../../domain/entities';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -68,6 +68,8 @@ interface Loaded {
   lookups: Lookups;
   rows: Transaction[];
   payeeNames: Record<TransactionId, string>;
+  parentOf: TransactionPage['parentOf'];
+  refunds: TransactionPage['refunds'];
   cursor: TransactionCursor | null;
   summary: string | null;
 }
@@ -135,6 +137,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
         lookups,
         rows: page.rows,
         payeeNames: page.payeeNames,
+        parentOf: page.parentOf,
+        refunds: page.refunds,
         cursor: page.nextCursor,
         summary: prev?.summary ?? null,
       }));
@@ -187,7 +191,14 @@ export function TransactionsScreen({ navigation, route }: Props) {
       setData((prev) =>
         prev === null
           ? prev
-          : { ...prev, rows: [...prev.rows, ...page.rows], payeeNames: { ...prev.payeeNames, ...page.payeeNames }, cursor: page.nextCursor },
+          : {
+              ...prev,
+              rows: [...prev.rows, ...page.rows],
+              payeeNames: { ...prev.payeeNames, ...page.payeeNames },
+              parentOf: { ...prev.parentOf, ...page.parentOf },
+              refunds: { ...prev.refunds, ...page.refunds },
+              cursor: page.nextCursor,
+            },
       );
       setMore('idle');
     } catch {
@@ -218,6 +229,8 @@ export function TransactionsScreen({ navigation, route }: Props) {
       accounts: data.lookups.accounts,
       categories: data.lookups.categories,
       payeeNames: data.payeeNames,
+      parentOf: data.parentOf,
+      refunds: data.refunds,
       hideAll: data.lookups.hideAll,
       showNotes: data.lookups.showNotes,
       today: data.lookups.today,

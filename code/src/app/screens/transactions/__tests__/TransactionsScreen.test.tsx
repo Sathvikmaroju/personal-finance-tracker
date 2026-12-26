@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
+import { transactionRepository } from '../../../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import { paise } from '../../../../domain/money';
 import { type Result } from '../../../../domain/result';
@@ -295,6 +296,28 @@ describe('TransactionsScreen states', () => {
     await waitFor(() => expect(loadedRows()).toHaveLength(100));
     expect(screen.queryByText('More transactions could not be loaded.')).toBeNull();
     await loaded.db.close();
+  });
+
+  it('a back row on page 2 still shows its purchase title, and the purchase its badge (T24)', async () => {
+    const db = openNodeSqliteDatabase(':memory:');
+    const s = unwrap(await createServices({ db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('tx-page-back') }));
+    const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(5000000) }));
+    const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
+    const spend = async (date: string, payeeName?: string) =>
+      unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(30000), date, accountId: bank, categoryId: food.id, payeeName }));
+    // The oldest two rows, after 55 newer ones, so both land on the second page.
+    const parentId = await spend('2026-07-01', 'Udupi Cafe');
+    const parent = unwrap(await s.transactions.get(parentId));
+    await transactionRepository(db).insert({ ...parent, id: 'back-old', kind: 'back', date: '2026-07-02', amount: paise(10000), fromAccountId: null, toAccountId: bank, categoryId: null, payeeId: null, essential: null, repeating: null, backOfId: parentId });
+    for (let i = 0; i < 55; i += 1) await spend('2026-08-10');
+
+    await renderScreen(s, { params: { filter: { period: 'all' } } });
+    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
+    await waitFor(() => expect(loadedRows()).toHaveLength(57));
+    const model = (id: string) => (loadedRows().find((i) => i.key === `tx:${id}`) as unknown as { row: { title: string; badge?: string } }).row;
+    expect(model('back-old').title).toBe('Udupi Cafe');
+    expect(model(parentId).badge).toBe('Came back in part');
   });
 
   describe('returning to the screen', () => {

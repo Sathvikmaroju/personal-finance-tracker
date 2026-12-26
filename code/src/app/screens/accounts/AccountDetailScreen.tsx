@@ -59,6 +59,8 @@ export function AccountDetailScreen({ navigation, route }: Props) {
         accounts: new Map(list.map(({ account }) => [account.id, account] as const)),
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         payeeNames: page.payeeNames,
+        parentOf: page.parentOf,
+        refunds: page.refunds,
         hideAll: prefs.hideAll,
         showNotes: prefs.showNotes,
         today: clock.today(),

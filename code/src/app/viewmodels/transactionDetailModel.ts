@@ -8,10 +8,10 @@
 import type { TransactionDetail } from '../../application/transactionQueryService';
 import type { Account, AccountId, Category, CategoryId, Transaction } from '../../domain/entities';
 import { refundSummary } from '../../domain/linked';
-import { isMaskedAmount } from '../../domain/masking';
+import { isMaskedAmount, isMaskedBalance } from '../../domain/masking';
 import type { IsoDate } from '../../domain/time';
 import { formatDate, formatTime } from '../format/dates';
-import { formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL, rowSign } from '../format/money';
+import { formatBalance, formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL, rowSign } from '../format/money';
 import { accountName, VERB } from './transactionListModel';
 
 /** What the model needs from the rest of the app, read once per load. */
@@ -25,6 +25,8 @@ export interface DetailLookups {
 export interface DetailRow {
   key: string;
   value: string;
+  /** What a screen reader says for the value, when it differs (a masked figure). */
+  spoken?: string;
 }
 
 export interface LinkedRowModel {
@@ -104,6 +106,19 @@ export function buildDetailModel(detail: TransactionDetail, lookups: DetailLooku
   if (detail.payeeNames[t.id] !== undefined) add('Payee', detail.payeeNames[t.id]);
   add(isMove ? 'From' : incoming ? 'Into' : 'Paid from', names(isMove || !incoming ? t.fromAccountId : t.toAccountId));
   if (isMove) add('To', names(t.toAccountId));
+  // T-69: a correction is explained by its check (addendum NC3-16 to 19), never by a list of rows. The figures are
+  // account balances, so they are hidden whenever the account's balance is (D-05c).
+  const check = detail.balanceCheck;
+  const checked = check === null || check.undoneAt !== null ? undefined : lookups.accounts.get(check.accountId);
+  if (check !== null && checked !== undefined) {
+    add('Checked on', formatDate(check.checkedAt.slice(0, 10), lookups.today, { relative: false }));
+    const hidden = isMaskedBalance(checked, lookups.hideAll);
+    for (const [key, figure] of [['App figure then', check.appBalance], ['You entered', check.userReported]] as const) {
+      if (hidden) rows.push({ key, value: MASKED, spoken: MASKED_LABEL });
+      else add(key, formatBalance(checked.class, figure).text);
+    }
+    if (checked.class === 'owed' && t.toAccountId !== null) add('Counts as', 'Not spending or money received');
+  }
   if (t.note !== null && t.note !== '') add('Note', t.note);
   // Only a Spent row carries the must-pay and repeats flags.
   if (t.essential !== null) add('Kind', (t.essential ? 'Must-pay' : 'Flexible') + (t.repeating === true ? ' · repeats' : ''));
