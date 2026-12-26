@@ -5,6 +5,7 @@
 import type { Account, AccountId, Category, CategoryId, CategoryKind, Transaction } from './entities';
 import { ZERO_MONEY, absMoney, addMoney, subtractMoney, type Money } from './money';
 import { DEFAULT_CATEGORIES } from './defaultCategories';
+import { SYSTEM_IDS } from './entities';
 import { normalizePayeeName } from './payees';
 import type { IsoDate } from './time';
 
@@ -18,6 +19,14 @@ export function isIncomeRow(row: Transaction, accountsById: ReadonlyMap<AccountI
   if (row.kind === 'in') return true;
   if (row.kind !== 'correction' || row.toAccountId === null) return false;
   return accountsById.get(row.toAccountId)?.class === 'asset';
+}
+
+/**
+ * Whether a row enters category metrics: shares, limits, baselines (INV-09, D-19a). A back counts under its parent's
+ * category (doc 04 §4). A correction never does.
+ */
+export function inCategoryMetrics(row: Transaction): boolean {
+  return row.kind === 'out' || row.kind === 'back';
 }
 
 export interface ListSummary {
@@ -89,9 +98,18 @@ export function addDays(date: IsoDate, delta: number): IsoDate {
 }
 
 /**
+ * Whether a person can choose this category for `kind`. "Interest & charges" is the one system category that can be
+ * chosen (BD-55); "Not recorded" never is (BD-31).
+ */
+export function isPickableCategory(c: Category, kind: CategoryKind): boolean {
+  return c.kind === kind && c.id !== SYSTEM_IDS.notRecorded && (!c.isSystem || c.id === SYSTEM_IDS.interest);
+}
+
+/**
  * The add sheet's quick grid (prototype `quickCats`, line 1387): categories used in the last 90 days, by
  * use count then most recent use; topped up from the prototype groups, then the rest in list order. 7 at most.
- * System categories never appear. The full picker is a separate A-Z list (BD-47).
+ * A system category appears only if it is pickable and was used: the top-up skips it (BD-55). The full picker is a
+ * separate A-Z list (BD-47).
  */
 export function rankQuickCategories(
   uses: readonly { categoryId: CategoryId; date: IsoDate }[],
@@ -99,7 +117,7 @@ export function rankQuickCategories(
   kind: CategoryKind,
   today: IsoDate,
 ): CategoryId[] {
-  const valid = categories.filter((c) => c.kind === kind && !c.isSystem).sort((a, b) => a.sortOrder - b.sortOrder);
+  const valid = categories.filter((c) => isPickableCategory(c, kind)).sort((a, b) => a.sortOrder - b.sortOrder);
   const validIds = new Set(valid.map((c) => c.id));
   const since = addDays(today, -QUICK_WINDOW_DAYS);
   const score = new Map<CategoryId, { n: number; last: IsoDate }>();
@@ -127,7 +145,7 @@ export function rankQuickCategories(
     const seeded = DEFAULT_CATEGORIES.find((d) => d.kind === kind && d.icon === icon);
     for (const c of valid) if (seeded !== undefined && c.icon === icon && c.name === seeded.name) push(c.id);
   }
-  for (const c of valid) push(c.id);
+  for (const c of valid) if (!c.isSystem) push(c.id);
   return ranked.slice(0, QUICK_CATEGORY_LIMIT);
 }
 

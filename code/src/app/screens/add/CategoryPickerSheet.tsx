@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { Pressable, Text, View, type HostInstance } from 'react-native';
 import type { Category, CategoryId, CategoryKind } from '../../../domain/entities';
+import { isPickableCategory } from '../../../domain/listing';
 import { BottomSheet } from '../../components/BottomSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { OptionList, type Option } from '../../components/OptionList';
@@ -30,7 +31,7 @@ const byName = (a: Category, b: Category) => a.name.toLowerCase().localeCompare(
 
 /**
  * S-04: the full category list of one kind, one A to Z list with default and user-made categories mixed (BD-47).
- * It reads the pre-warmed cache and makes no service call. `not_recorded` and every system row are left out (BD-31).
+ * It reads the pre-warmed cache and makes no service call. `isPickableCategory` decides the rows (BD-31, BD-55).
  */
 export function CategoryPickerSheet({ visible, kind, selectedId, onPick, onCreate, onClose, returnFocusTo }: Props) {
   const { colors, type, space } = useTheme();
@@ -43,7 +44,7 @@ export function CategoryPickerSheet({ visible, kind, selectedId, onPick, onCreat
   }, [visible]);
 
   const ofKind = useMemo(
-    () => prewarm.categories.filter((c) => c.kind === kind && !c.isSystem && c.id !== 'not_recorded').sort(byName),
+    () => prewarm.categories.filter((c) => isPickableCategory(c, kind)).sort(byName),
     [prewarm.categories, kind],
   );
   const showSearch = ofKind.length > SEARCH_ABOVE;

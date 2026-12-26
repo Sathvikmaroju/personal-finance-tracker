@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Category } from '../../domain/entities';
-import { SEARCH_MIN_CHARS } from '../../domain/listing';
+import { isPickableCategory, SEARCH_MIN_CHARS } from '../../domain/listing';
 import type { PeriodKey } from '../../domain/periods';
 import type { IsoDate } from '../../domain/time';
 import type { ListFilter } from './transactionListModel';
@@ -107,10 +107,10 @@ export interface CategoryGroups {
 
 const byName = (a: Category, b: Category) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
 
-/** S-10: the filter picker lists spending, then money in. System rows and "Not recorded" are left out (BD-31). */
+/** S-10: the filter picker lists spending, then money in. The rows are the pickable ones (BD-31, BD-55, PL-6). */
 export function categoryGroups(categories: readonly Category[], query: string): CategoryGroups {
   const q = query.trim().toLowerCase();
-  const usable = categories.filter((c) => !c.isSystem && c.id !== 'not_recorded' && (q === '' || c.name.toLowerCase().includes(q)));
+  const usable = categories.filter((c) => isPickableCategory(c, c.kind) && (q === '' || c.name.toLowerCase().includes(q)));
   return {
     spending: usable.filter((c) => c.kind === 'out').sort(byName),
     moneyIn: usable.filter((c) => c.kind === 'in').sort(byName),

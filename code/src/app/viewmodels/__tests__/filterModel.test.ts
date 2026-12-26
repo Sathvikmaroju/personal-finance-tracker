@@ -37,6 +37,19 @@ describe('filterModel', () => {
     expect(categoryGroups(list, 'sal').moneyIn.map((c) => c.name)).toEqual(['Salary']);
   });
 
+  it('lists the system category "Interest & charges" with spending, in its A to Z place (BD-55, PL-6)', () => {
+    const list = [
+      cat('z', 'Zoo', 'out'),
+      cat('interest', 'Interest & charges', 'out', { isSystem: true }),
+      cat('a', 'Auto', 'out'),
+      cat('not_recorded', 'Not recorded', 'out', { isSystem: true }),
+    ];
+    const groups = categoryGroups(list, '');
+    expect(groups.spending.map((c) => c.name)).toEqual(['Auto', 'Interest & charges', 'Zoo']);
+    expect(groups.moneyIn).toEqual([]);
+    expect(categoryGroups(list, 'charges').spending.map((c) => c.id)).toEqual(['interest']);
+  });
+
   it('counts search, kind, account, category and payee as narrowing; the period and the archived switch are not', () => {
     expect(hasNarrowing({ period: 'all', includeArchived: true })).toBe(false);
     expect(hasNarrowing({ period: 'this', query: 'x1' })).toBe(true);

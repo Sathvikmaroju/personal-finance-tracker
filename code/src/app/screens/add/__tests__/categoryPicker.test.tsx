@@ -90,7 +90,7 @@ describe('category picker (S-04, G-32, BD-47)', () => {
     expect(names).toContain('apple pie');
     expect(names).toContain('Zoo');
     expect(names).toContain('Eating Out');
-    expect(names).toHaveLength(14); // the 12 defaults and the 2 user categories
+    expect(names).toHaveLength(15); // the 12 defaults, "Interest & charges" and the 2 user categories
     expect(names).toEqual([...names].sort(byName));
     expect(names[0]).toBe('apple pie'); // case-insensitive, so lower case does not sort last
   });
@@ -101,7 +101,15 @@ describe('category picker (S-04, G-32, BD-47)', () => {
     expect(listedNames()).toEqual(['Bonus', 'Other Income', 'Salary']);
   });
 
-  it('never lists Not recorded or any system row, for either kind', async () => {
+  it('lists "Interest & charges" in its A to Z place for Spent (BD-55)', async () => {
+    await renderApp(await realServices());
+    await openPicker();
+    const names = listedNames();
+    expect(names).toContain('Interest & charges');
+    expect(names).toEqual([...names].sort(byName));
+  });
+
+  it('never lists Not recorded for either kind, nor "Interest & charges" for Received', async () => {
     await renderApp(await realServices());
     await openPicker();
     expect(screen.queryByText('Not recorded')).toBeNull();
@@ -113,6 +121,21 @@ describe('category picker (S-04, G-32, BD-47)', () => {
     await screen.findByRole('header', { name: 'Category' });
     expect(screen.queryByText('Not recorded')).toBeNull();
     expect(listedNames()).not.toContain('Not recorded');
+    expect(listedNames()).not.toContain('Interest & charges');
+  });
+
+  it('puts "Interest & charges" in the quick grid only after it is used (BD-55)', async () => {
+    const services = await realServices();
+    await renderApp(services);
+    await openPicker();
+    expect(screen.queryByRole('button', { name: /^Interest & charges/ })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Interest & charges, Must-pay' }));
+    await fireEvent.press(key('5'));
+    await fireEvent.press(key('Save'));
+    await screen.findByText(/^Spent ₹5 on Interest & charges/);
+
+    await fireEvent.press(fab());
+    expect(await screen.findByRole('button', { name: /^Interest & charges/ })).toBeOnTheScreen();
   });
 
   it('shows the Must-pay or Flexible line under a spending category', async () => {
@@ -122,14 +145,24 @@ describe('category picker (S-04, G-32, BD-47)', () => {
     expect(screen.getByRole('radio', { name: 'Eating Out, Flexible' })).toBeOnTheScreen();
   });
 
-  it('hides search at 12 categories and shows it at 13', async () => {
-    await renderApp(await realServices());
+  it('hides search at 12 categories', async () => {
+    const services = await realServices();
+    const entertainment = (await services.categories.list()).find((c) => c.name === 'Entertainment')!;
+    unwrap(await services.categories.delete(entertainment.id)); // 11 defaults and "Interest & charges"
+    await renderApp(services);
     await openPicker();
     expect(listedNames()).toHaveLength(12);
     expect(screen.queryByLabelText(SEARCH)).toBeNull();
   });
 
-  it('shows search with 13 categories and filters the rows as you type', async () => {
+  it('shows search at exactly 13 categories: the 12 defaults and "Interest & charges" (BD-55)', async () => {
+    await renderApp(await realServices());
+    await openPicker();
+    expect(listedNames()).toHaveLength(13);
+    expect(screen.getByLabelText(SEARCH)).toBeOnTheScreen();
+  });
+
+  it('shows search with more than 12 categories and filters the rows as you type', async () => {
     await renderApp(await realServices(['Pets']));
     await openPicker();
     const search = screen.getByLabelText(SEARCH);

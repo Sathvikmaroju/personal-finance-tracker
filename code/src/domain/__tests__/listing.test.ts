@@ -1,7 +1,8 @@
 import { buildD02 } from '../../testfixtures/d02';
 import type { Account, Category, Transaction } from '../entities';
 import {
-  groupByDay, isIncomeRow, isSpendRow, matchesAmountDigits, matchesSearch, matchesText, rankQuickCategories, summarize,
+  groupByDay, inCategoryMetrics, isIncomeRow, isPickableCategory, isSpendRow, matchesAmountDigits, matchesSearch, matchesText,
+  rankQuickCategories, summarize,
 } from '../listing';
 import { paise } from '../money';
 
@@ -31,6 +32,18 @@ describe('row classes (doc 04 §4-5)', () => {
     const owedLess = tx({ kind: 'correction', amount: paise(1), toAccountId: 'card' });
     expect(isIncomeRow(owedLess, byId)).toBe(false);
     expect(isSpendRow(owedLess)).toBe(false);
+  });
+});
+
+describe('inCategoryMetrics (INV-09, D-19a, T-65)', () => {
+  test('out and back count; both correction sides do not', () => {
+    expect(inCategoryMetrics(tx({ kind: 'out', amount: paise(1), fromAccountId: 'bank' }))).toBe(true);
+    expect(inCategoryMetrics(tx({ kind: 'back', amount: paise(1), toAccountId: 'bank' }))).toBe(true);
+    expect(inCategoryMetrics(tx({ kind: 'correction', amount: paise(1), fromAccountId: 'bank' }))).toBe(false);
+    expect(inCategoryMetrics(tx({ kind: 'correction', amount: paise(1), toAccountId: 'bank' }))).toBe(false);
+  });
+  test('move, in and start do not count', () => {
+    for (const kind of ['move', 'in', 'start'] as const) expect(inCategoryMetrics(tx({ kind, amount: paise(1) }))).toBe(false);
   });
 });
 
@@ -138,6 +151,21 @@ describe('rankQuickCategories', () => {
     const r = rankQuickCategories([], [mine, ...cats], 'out', '2026-08-16');
     expect(r[0]).toBe('c_food');
     expect(r.indexOf('c_mine')).toBe(-1);
+  });
+  test('"Interest & charges" is pickable for Spent only; Not recorded and other system rows never are (BD-31, BD-55)', () => {
+    const interest = cat('interest', 'interest', 0, 'out', true);
+    expect(isPickableCategory(interest, 'out')).toBe(true);
+    expect(isPickableCategory(interest, 'in')).toBe(false);
+    expect(isPickableCategory(cat('not_recorded', 'not_recorded', 0, 'out', true), 'out')).toBe(false);
+    expect(isPickableCategory(cat('c_sys', 'other', 0, 'out', true), 'out')).toBe(false);
+    expect(isPickableCategory(cat('c_sal', 'salary', 1, 'in'), 'in')).toBe(true);
+    expect(isPickableCategory(cat('c_sal', 'salary', 1, 'in'), 'out')).toBe(false);
+  });
+  test('"Interest & charges" joins the quick grid only by use, never by top-up (BD-55)', () => {
+    const interest = cat('interest', 'interest', 0, 'out', true);
+    expect(rankQuickCategories([], [interest, cats[0]], 'out', '2026-08-16')).toEqual(['c_food']);
+    const used = [{ categoryId: 'interest', date: '2026-08-10' }];
+    expect(rankQuickCategories(used, [interest, cats[0]], 'out', '2026-08-16')).toEqual(['interest', 'c_food']);
   });
   test('a use exactly 90 days back still counts', () => {
     const r = rankQuickCategories([{ categoryId: 'c_health', date: '2026-05-18' }], cats, 'out', '2026-08-16');

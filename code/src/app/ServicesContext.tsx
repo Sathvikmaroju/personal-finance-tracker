@@ -11,7 +11,10 @@ type Kind = 'out' | 'in';
 interface PrewarmData {
   /** Open user accounts, in display order. */
   accounts: readonly Account[];
-  /** User categories (system ones hidden), in display order, both kinds. */
+  /**
+   * Every category in display order, both kinds, system ones included (BD-55: "Interest & charges" is pickable; a
+   * correction's "Not recorded" needs its name). Pickers filter with `isPickableCategory`.
+   */
   categories: readonly Category[];
   /** The quick grid of each kind (BD-47): 7 categories at most, ranked. */
   quick: { out: readonly Category[]; in: readonly Category[] };
@@ -160,7 +163,7 @@ async function readScope(services: AppServices, scope: Scope): Promise<Part> {
   const chips = scope.defaults ?? [];
   const [accounts, categories, recentPayees, quick, defaults] = await Promise.all([
     scope.accounts === true ? services.accounts.listActive() : undefined,
-    scope.categories === true ? services.categories.list() : undefined,
+    scope.categories === true ? services.categories.list({ includeSystem: true }) : undefined,
     scope.payees === true ? services.payees.recent(RECENT_PAYEES) : undefined,
     Promise.all(kinds.map((k) => services.transactionQuery.quickCategories(k))),
     Promise.all(chips.map((c) => services.transactionQuery.defaultAccount(c))),
