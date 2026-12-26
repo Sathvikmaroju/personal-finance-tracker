@@ -10,6 +10,7 @@ import {
   type TransactionKind,
 } from '../../domain/entities';
 import { paise, type Money } from '../../domain/money';
+import type { ReportRow } from '../../domain/reports';
 import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
@@ -125,6 +126,13 @@ export interface TransactionPageFilter {
   categoryId?: CategoryId;
   /** The row's own payee, or for money back its purchase's (a back row stores none; prototype 4347). */
   payeeId?: PayeeId;
+  /**
+   * The rows behind a report figure; only a drill sets it (G-65). `spent` is the same rows as `kind: 'out'`;
+   * `received` is the SQL mirror of the domain `isIncomeRow`: `in`, and a correction into an asset account.
+   */
+  scope?: 'spent' | 'received';
+  /** Like `categoryId`, for any of these; only a drill sets it. An empty list matches no rows, never every row. */
+  categoryIds?: readonly CategoryId[];
   /** A row is left out when every account it names is in this list (the archived accounts). */
   hideAccountIds?: readonly AccountId[];
   /** `start` rows are left out unless this is true (they are balances, not entries). */
@@ -159,6 +167,30 @@ export interface BackAmount {
 /** Ids per statement in `backAmountsFor`. */
 const BACKS_CHUNK = 500;
 
+/** Rows per statement in `reportRows`. */
+const REPORT_CHUNK = 500;
+
+/** The columns of a `ReportRow`, the parent's two, and the rowid that carries the keyset. */
+type ReportQueryRow = Pick<
+  TransactionRow,
+  'id' | 'kind' | 'amount_paise' | 'date' | 'from_account_id' | 'to_account_id' | 'category_id' | 'payee_id' | 'essential' | 'back_of_id'
+> & { parent_category_id: string | null; parent_payee_id: string | null; row_no: number };
+
+const mapReportRow = (r: ReportQueryRow): ReportRow => ({
+  id: r.id,
+  kind: kindFromText(r.kind),
+  amount: paise(r.amount_paise),
+  date: r.date,
+  fromAccountId: r.from_account_id,
+  toAccountId: r.to_account_id,
+  categoryId: r.category_id,
+  payeeId: r.payee_id,
+  essential: nullableBool(r.essential, 'transactions.essential'),
+  backOfId: r.back_of_id,
+  parentCategoryId: r.parent_category_id,
+  parentPayeeId: r.parent_payee_id,
+});
+
 export const cursorOf = (t: Transaction): TransactionCursor => ({
   date: t.date,
   time: t.time ?? '',
@@ -168,6 +200,49 @@ export const cursorOf = (t: Transaction): TransactionCursor => ({
 
 const QUALIFIED_COLUMNS = FIELDS.map(([c]) => `t.${c}`).join(', ');
 const ORDER_BY = `ORDER BY t.date DESC, COALESCE(t.time, '') DESC, t.created_at DESC, t.id DESC`;
+
+/** The SQL mirrors of the domain `isSpendRow` and `isIncomeRow`. */
+const SPENT_SQL = `(t.kind IN ('out', 'back') OR (t.kind = 'correction' AND t.from_account_id IS NOT NULL))`;
+const RECEIVED_SQL = `(t.kind = 'in' OR (t.kind = 'correction' AND t.to_account_id IN (SELECT id FROM accounts WHERE class = 'asset')))`;
+
+/** Only the "?" placeholders are built; every value is bound. */
+const marksFor = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
+
+/** Leaves out a row when every account it names is in `ids`. The list and the report read share it (PL4-9). */
+function hideAccounts(ids: readonly AccountId[], where: string[], params: SqlValue[]): void {
+  if (ids.length === 0) return;
+  const marks = marksFor(ids);
+  where.push(`NOT ((t.from_account_id IS NULL OR t.from_account_id IN (${marks})) AND (t.to_account_id IS NULL OR t.to_account_id IN (${marks})))`);
+  params.push(...ids, ...ids);
+}
+
+/**
+ * One chunk of the report read. `idx_tx_date` (date DESC, then rowid) gives both the range and the order, so nothing
+ * is sorted; `after` is the last row of the chunk before and moves the upper bound down to its day.
+ */
+function buildReportQuery(
+  start: IsoDate,
+  end: IsoDate,
+  hideAccountIds: readonly AccountId[],
+  after?: ReportQueryRow,
+): { sql: string; params: SqlValue[] } {
+  const where = [`t.kind <> 'start'`, 't.date >= ?', 't.date <= ?'];
+  const params: SqlValue[] = [start, after?.date ?? end];
+  hideAccounts(hideAccountIds, where, params);
+  if (after !== undefined) {
+    where.push('(t.date < ? OR t.rowid > ?)');
+    params.push(after.date, after.row_no);
+  }
+  params.push(REPORT_CHUNK);
+  return {
+    sql:
+      `SELECT t.id, t.kind, t.amount_paise, t.date, t.from_account_id, t.to_account_id, t.category_id, t.payee_id, ` +
+      `t.essential, t.back_of_id, p.category_id AS parent_category_id, p.payee_id AS parent_payee_id, t.rowid AS row_no ` +
+      `FROM transactions t LEFT JOIN transactions p ON p.id = t.back_of_id ` +
+      `WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.rowid LIMIT ?`,
+    params,
+  };
+}
 
 /**
  * The page statement and its bound values, exported so a test can ask SQLite for its plan. Only the "?" placeholders
@@ -190,11 +265,12 @@ export function buildPageQuery(
     where.push('t.date <= ?');
     params.push(filter.end);
   }
-  if (filter.kind === 'out') where.push(`(t.kind IN ('out', 'back') OR (t.kind = 'correction' AND t.from_account_id IS NOT NULL))`);
+  if (filter.kind === 'out') where.push(SPENT_SQL);
   else if (filter.kind !== undefined) {
     where.push('t.kind = ?');
     params.push(filter.kind);
   }
+  if (filter.scope !== undefined) where.push(filter.scope === 'spent' ? SPENT_SQL : RECEIVED_SQL);
   if (filter.accountId !== undefined) {
     where.push('(t.from_account_id = ? OR t.to_account_id = ?)');
     params.push(filter.accountId, filter.accountId);
@@ -203,16 +279,19 @@ export function buildPageQuery(
     where.push('(t.category_id = ? OR p.category_id = ?)');
     params.push(filter.categoryId, filter.categoryId);
   }
+  if (filter.categoryIds !== undefined) {
+    const ids = filter.categoryIds;
+    if (ids.length === 0) where.push('0'); // no ids is no rows: a zero Must-pay must not drill to all spending
+    else {
+      where.push(`(t.category_id IN (${marksFor(ids)}) OR p.category_id IN (${marksFor(ids)}))`);
+      params.push(...ids, ...ids);
+    }
+  }
   if (filter.payeeId !== undefined) {
     where.push('(t.payee_id = ? OR p.payee_id = ?)');
     params.push(filter.payeeId, filter.payeeId);
   }
-  const hidden = filter.hideAccountIds ?? [];
-  if (hidden.length > 0) {
-    const marks = hidden.map(() => '?').join(', ');
-    where.push(`NOT ((t.from_account_id IS NULL OR t.from_account_id IN (${marks})) AND (t.to_account_id IS NULL OR t.to_account_id IN (${marks})))`);
-    params.push(...hidden, ...hidden);
-  }
+  hideAccounts(filter.hideAccountIds ?? [], where, params);
   if (after !== undefined) {
     // `date <= cursor` starts the index range at the cursor's day; the row-value test then settles the ties inside it.
     where.push('t.date <= ?');
@@ -260,6 +339,14 @@ export interface TransactionRepository {
    * after the cursor, which is the key of the last row of the page before. Keyset paging: the index range starts at the cursor's day.
    */
   queryPage(filter: TransactionPageFilter, limit: number, after?: TransactionCursor): Promise<TransactionListEntry[]>;
+  /**
+   * Every row from `start` to `end`, both included, `start` rows excluded, with its purchase's category and payee for
+   * money back; in no set order for the caller. `hideAccountIds` hides rows as `queryPage` does. One statement per 500
+   * rows; no aggregate and no arithmetic (the domain adds).
+   */
+  reportRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<ReportRow[]>;
+  /** The dates of the earliest and latest entry (`start` rows are not entries); both null when there is none. */
+  firstAndLastEntry(): Promise<{ first: IsoDate | null; last: IsoDate | null }>;
   /** The category and date of every `kind` row from `since` on that has a category (quick categories, BD-47). */
   recentCategoryUses(kind: CategoryKind, since: IsoDate): Promise<{ categoryId: CategoryId; date: IsoDate }[]>;
   /**
@@ -358,6 +445,25 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         parentCategoryId: r.parent_category_id,
         parentPayeeName: r.parent_payee_name,
       }));
+    },
+    async reportRows(start, end, hideAccountIds) {
+      const found: ReportRow[] = [];
+      let after: ReportQueryRow | undefined;
+      for (;;) {
+        const { sql, params } = buildReportQuery(start, end, hideAccountIds, after);
+        const rows = await ex.all<ReportQueryRow>(sql, params);
+        for (const r of rows) found.push(mapReportRow(r));
+        if (rows.length < REPORT_CHUNK) return found;
+        after = rows[rows.length - 1];
+      }
+    },
+    async firstAndLastEntry() {
+      // Two subqueries: each MIN or MAX then stops at the first matching row from its end of `idx_tx_date`.
+      const row = await ex.get<{ first_date: string | null; last_date: string | null }>(
+        `SELECT (SELECT MIN(date) FROM transactions WHERE kind <> 'start') AS first_date, ` +
+          `(SELECT MAX(date) FROM transactions WHERE kind <> 'start') AS last_date`,
+      );
+      return { first: row?.first_date ?? null, last: row?.last_date ?? null };
     },
     async recentCategoryUses(kind, since) {
       // `idx_tx_kind_date` answers the kind and the date bound.

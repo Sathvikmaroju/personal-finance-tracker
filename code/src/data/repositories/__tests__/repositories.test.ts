@@ -562,6 +562,28 @@ describe('balanceCheckRepository', () => {
     expect(await repo.listAll()).toEqual([check(302)]);
   });
 
+  test('findByResultingTransactions returns the check of each given transaction, and nothing for the rest', async () => {
+    const repo = balanceCheckRepository(db);
+    const other = tx({ id: idFor(202), kind: 'out', amount: paise(1), fromAccountId: BANK, categoryId: food.id, essential: false, repeating: false });
+    await transactionRepository(db).insert(other);
+    const second = check(303, { outcome: 'corrected', resultingTransactionId: other.id });
+    for (const c of [corrected(), second, check(302)]) await repo.insert(c);
+    const found = await repo.findByResultingTransactions([spend3000.id, idFor(999), other.id]);
+    expect([...found].sort((a, b) => (a.id < b.id ? -1 : 1))).toEqual([corrected(), second]);
+    expect(await repo.findByResultingTransactions([idFor(999)])).toEqual([]);
+  });
+
+  test('findByResultingTransactions reads 500 ids per statement and none for no ids', async () => {
+    const counted = countingExecutor(db);
+    const repo = balanceCheckRepository(counted.executor);
+    expect(await repo.findByResultingTransactions([])).toEqual([]);
+    expect(counted.reads).toEqual([]);
+    await repo.insert(corrected());
+    const ids = [...Array.from({ length: 1000 }, (_, i) => idFor(5000 + i)), spend3000.id];
+    expect(await repo.findByResultingTransactions(ids)).toEqual([corrected()]);
+    expect(counted.reads.map((r) => r.params.length)).toEqual([500, 500, 1]);
+  });
+
   test('two checks in the same second: the later inserted one is the latest, whatever the IDs', async () => {
     const repo = balanceCheckRepository(db);
     await repo.insert(check(399));

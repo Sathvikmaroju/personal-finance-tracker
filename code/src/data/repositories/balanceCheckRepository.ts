@@ -74,6 +74,9 @@ const COLUMNS = COLUMN_NAMES.join(', ');
 /** Every column but `id`, then the id in the WHERE clause. */
 const UPDATE_SQL = `UPDATE balance_checks SET ${COLUMN_NAMES.slice(1).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`;
 
+/** Ids per statement in `findByResultingTransactions`. */
+const RESULTING_CHUNK = 500;
+
 /** Newest first. Timestamps are whole seconds, so the later inserted row wins a tie. */
 const NEWEST_FIRST = 'checked_at DESC, rowid DESC';
 
@@ -88,6 +91,8 @@ export interface BalanceCheckRepository {
   /** The latest check of each account that has one, ordered by account id (one statement). */
   latestPerAccount(): Promise<BalanceCheck[]>;
   findByResultingTransaction(id: TransactionId): Promise<BalanceCheck | null>;
+  /** The checks that wrote any of `ids`, in no set order; 500 ids per statement, none for no ids. */
+  findByResultingTransactions(ids: readonly TransactionId[]): Promise<BalanceCheck[]>;
   /** Every check of the account, newest first. */
   listForAccount(accountId: AccountId): Promise<BalanceCheck[]>;
   /** Every check, ordered by id. */
@@ -129,6 +134,15 @@ export function balanceCheckRepository(ex: SqlExecutor): BalanceCheckRepository 
       ),
     findByResultingTransaction: (id) =>
       one(`SELECT ${COLUMNS} FROM balance_checks WHERE resulting_transaction_id = ?`, [id]),
+    async findByResultingTransactions(ids) {
+      const found: BalanceCheck[] = [];
+      for (let from = 0; from < ids.length; from += RESULTING_CHUNK) {
+        const chunk = ids.slice(from, from + RESULTING_CHUNK);
+        // Only the "?" placeholders are built; every value is bound.
+        found.push(...(await many(`SELECT ${COLUMNS} FROM balance_checks WHERE resulting_transaction_id IN (${chunk.map(() => '?').join(', ')})`, chunk)));
+      }
+      return found;
+    },
     listForAccount: (accountId) =>
       many(`SELECT ${COLUMNS} FROM balance_checks WHERE account_id = ? ORDER BY ${NEWEST_FIRST}`, [accountId]),
     listAll: () => many(`SELECT ${COLUMNS} FROM balance_checks ORDER BY id`),
