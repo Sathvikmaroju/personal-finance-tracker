@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { isNegative, isZero, paise, type Money } from '../../domain/money';
+import { isNegative, isZero, type Money } from '../../domain/money';
 import type { DrillQuery, ExplainId, ExplanationPanel } from '../../domain/reports';
 import type { IsoDate } from '../../domain/time';
 import { formatDate } from '../format/dates';
 import { formatMoneyRow } from '../format/money';
 import { formatPercent } from '../format/percent';
 import { useTheme } from '../theme/ThemeProvider';
+import { NO_PERCENTAGES } from '../viewmodels/reportCopy';
 import { SKELETON_DELAY_MS } from '../viewmodels/screenState';
 import { BottomSheet } from './BottomSheet';
 import { EmptyState } from './EmptyState';
@@ -17,8 +18,6 @@ import { LOAD_FAILED } from './ScreenParts';
 const NONE = '—';
 const EXACT = 'An exact figure from your entries and balance checks.';
 const NO_INCOME = 'No income recorded, so there is no percentage.';
-/** NC4-4. The zero comes from the money formatter (boundary 5). */
-const NO_PERCENTAGES = `Percentages are not shown, because categorised spending in this period is ${formatMoneyRow(paise(0), 'none')} or less.`;
 const CAME_BACK = 'Money came back, so spending is lower than what you paid out';
 
 const KEPT = {

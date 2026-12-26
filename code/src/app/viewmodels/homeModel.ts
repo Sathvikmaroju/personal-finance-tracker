@@ -68,8 +68,8 @@ function rangeLabel(range: PeriodRange, today: IsoDate): string {
   return `${formatDate(range.start, today, { relative: false })} – ${formatDate(range.end, today, { relative: false })}`;
 }
 
-/** The amount of the difference carries no sign: "more" and "less" say which way (prototype 4582). */
-function comparisonLineOf(comparison: SpendComparison): string | null {
+/** The amount of the difference carries no sign: "more" and "less" say which way (prototype 4582). Home and Overview share it. */
+export function comparisonLine(comparison: SpendComparison): string | null {
   if (comparison.kind === 'none') return null;
   if (comparison.kind === 'needMonths') {
     const months = comparison.monthsToGo === 1 ? 'month' : 'months';
@@ -86,7 +86,7 @@ export function buildHomeModel({ summary, accountCount, entryCount, today, repor
   // Spent is always computable: an empty month is zero, never an unknown value (`ReportService.home`).
   const spent = report.spent.value!;
   const spentLine = formatMoneyRow(spent, isNegative(spent) ? '−' : 'none');
-  const comparisonLine = comparisonLineOf(report.comparison);
+  const comparisonText = comparisonLine(report.comparison);
   return {
     state: accountCount === 0 ? 'noAccounts' : entryCount === 0 ? 'firstUse' : 'ready',
     dateLine: `${formatDate(today, today, { relative: false })} · ${rangeLabel(report.period, today)}`,
@@ -95,8 +95,8 @@ export function buildHomeModel({ summary, accountCount, entryCount, today, repor
     owedLine: owed === null ? 'You owe nothing' : `You owe ${owed}`,
     owedLabel: owed === null ? 'You owe nothing.' : `Separately, you owe ${owed}. Opens your accounts.`,
     spentLine,
-    spentLabel: `Spent this month, ${spentLine}. ${comparisonLine === null ? '' : `${comparisonLine}. `}Opens the month.`,
-    comparisonLine,
+    spentLabel: `Spent this month, ${spentLine}. ${comparisonText === null ? '' : `${comparisonText}. `}Opens the month.`,
+    comparisonLine: comparisonText,
     reliabilityLine: report.reliability === null ? null : RELIABILITY_LINES[report.reliability],
     showCheckPrompt: report.promptCheck,
   };

@@ -1,8 +1,8 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Banner } from '../../components/Banner';
 import { EmptyState } from '../../components/EmptyState';
-import { PressOverlay } from '../../components/PressOverlay';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import type { ReportsStackParamList } from '../../navigation/routes';
@@ -113,58 +113,6 @@ export function ReportsHubScreen({ navigation }: Props) {
         </RowGroup>
       </Section>
     </ScreenBody>
-  );
-}
-
-type BannerProps = {
-  tone: 'info' | 'attention';
-  title: string;
-  body: string;
-  actionLabel?: string;
-  onAction?: () => void;
-};
-
-/** The hub banner (prototype 519-529): title, body and at most one underlined action. */
-function Banner({ tone, title, body, actionLabel, onAction }: BannerProps) {
-  const { colors, type, space, radius } = useTheme();
-  const ink = tone === 'attention' ? colors.att : colors.info;
-  return (
-    <View
-      style={{
-        backgroundColor: tone === 'attention' ? colors.attBg : colors.infoBg,
-        borderRadius: radius.md,
-        paddingVertical: space[12],
-        paddingHorizontal: space[16],
-        gap: space[8],
-      }}
-    >
-      <Text style={{ color: ink, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontWeight: '500' }}>{title}</Text>
-      <Text style={{ color: ink, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{body}</Text>
-      {actionLabel !== undefined && onAction !== undefined ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onAction}
-          style={{ alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' }}
-        >
-          {({ pressed }) => (
-            <>
-              <PressOverlay pressed={pressed} />
-              <Text
-                style={{
-                  color: ink,
-                  fontSize: type.body.size,
-                  lineHeight: type.body.lineHeight,
-                  fontWeight: '600',
-                  textDecorationLine: 'underline',
-                }}
-              >
-                {actionLabel}
-              </Text>
-            </>
-          )}
-        </Pressable>
-      ) : null}
-    </View>
   );
 }
 
