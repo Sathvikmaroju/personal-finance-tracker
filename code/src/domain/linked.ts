@@ -40,7 +40,7 @@ export interface RefundSummary {
 }
 
 /** The detail screen's money-back figures for a parent of `parentAmount` and its `back` rows (S-08). */
-export function refundSummary(parentAmount: Money, backs: readonly Transaction[]): RefundSummary {
+export function refundSummary(parentAmount: Money, backs: readonly Pick<Transaction, 'amount'>[]): RefundSummary {
   const cameBack = sumMoney(backs.map((b) => b.amount));
   return {
     cameBack,

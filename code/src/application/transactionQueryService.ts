@@ -6,8 +6,10 @@
  * Paging: the repository filters period, kind, account, category and payee in SQL and returns 50 rows at most per
  * statement, by keyset cursor, so a page costs the same at any depth. Text and digit search run in the domain over the
  * rows the SQL filters leave (doc 21: a scan is fine below 10k): `list` reads them in chunks from the cursor and stops
- * at the 51st match. The totals are a separate call, `summary(filter)`, that scans the whole filtered set once; the
- * caller keeps the answer for as long as the filter is the same (doc 17 §3), so scrolling never re-scans.
+ * at the 51st match. A `back` row is filtered by its purchase's category, and searched by its purchase's category and
+ * payee (doc 04 §4), which the page statement joins in; its own category stays null. The totals are a separate call,
+ * `summary(filter)`, that scans the whole filtered set once; the caller keeps the answer for as long as the filter is
+ * the same (doc 17 §3), so scrolling never re-scans.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
@@ -43,7 +45,9 @@ import {
   type DayGroup,
   type ListSummary,
 } from '../domain/listing';
+import { refundSummary, type RefundSummary } from '../domain/linked';
 import { isMaskedAmount } from '../domain/masking';
+import type { Money } from '../domain/money';
 import { periodRange, type PeriodKey } from '../domain/periods';
 import type { Clock } from '../domain/time';
 import { reachLinked } from './linkedRows';
@@ -78,6 +82,10 @@ export interface TransactionPage {
   days: DayGroup[];
   /** The payee's name of each row that has one, by transaction id: the row title needs it and a page holds no payee table. */
   payeeNames: Record<TransactionId, string>;
+  /** For each `back` row of the page, by its id: the category and payee name of its purchase, in any period. */
+  parentOf: Record<TransactionId, { categoryId: CategoryId | null; payeeName: string | null }>;
+  /** For each `out` row of the page that has money back, by its id: the totals over all its `back` rows, in any period. */
+  refunds: Record<TransactionId, RefundSummary>;
 }
 
 /** One row for the detail screen (S-08) with the records around it. */
@@ -136,13 +144,34 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
   async function searchTest(query: string, accounts: Account[], prefs: Preferences): Promise<EntryTest> {
     const byId = new Map(accounts.map((a) => [a.id, a] as const));
     const categoryNames = new Map((await categoryRepository(db).listAll()).map((c) => [c.id, c.name] as const));
-    return (e) =>
-      matchesSearch(
+    return (e) => {
+      // A back row has no payee or category of its own: it is found by its purchase's.
+      const categoryId = e.transaction.categoryId ?? e.parentCategoryId;
+      return matchesSearch(
         e.transaction,
-        { payee: e.payeeName, category: e.transaction.categoryId === null ? null : (categoryNames.get(e.transaction.categoryId) ?? null) },
+        { payee: e.payeeName ?? e.parentPayeeName, category: categoryId === null ? null : (categoryNames.get(categoryId) ?? null) },
         query,
         isMaskedAmount(e.transaction, byId, prefs.hideAll),
       );
+    };
+  }
+
+  /** The money-back totals of the `out` rows among `rows` that have any; one read for a page, none without an `out` row. */
+  async function refundsOf(rows: readonly Transaction[]): Promise<Record<TransactionId, RefundSummary>> {
+    const purchases = rows.filter((r) => r.kind === 'out');
+    const amounts = new Map<TransactionId, Money[]>();
+    for (const b of await repo.backAmountsFor(purchases.map((r) => r.id))) {
+      const list = amounts.get(b.parentId);
+      if (list === undefined) amounts.set(b.parentId, [b.amount]);
+      else list.push(b.amount);
+    }
+    const refunds: Record<TransactionId, RefundSummary> = {};
+    for (const row of purchases) {
+      const backs = amounts.get(row.id);
+      // `refundSummary` reads only the amount of each back.
+      if (backs !== undefined) refunds[row.id] = refundSummary(row.amount, backs.map((amount) => ({ amount })));
+    }
+    return refunds;
   }
 
   /** The SQL filter, the accounts, and the match test when there is search text. */
@@ -192,11 +221,17 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
       const entries = fetched.slice(0, PAGE_SIZE);
       const rows = entries.map((e) => e.transaction);
       const payeeNames: Record<TransactionId, string> = {};
-      for (const e of entries) if (e.payeeName !== null) payeeNames[e.transaction.id] = e.payeeName;
+      const parentOf: TransactionPage['parentOf'] = {};
+      for (const e of entries) {
+        if (e.payeeName !== null) payeeNames[e.transaction.id] = e.payeeName;
+        if (e.transaction.kind === 'back') parentOf[e.transaction.id] = { categoryId: e.parentCategoryId, payeeName: e.parentPayeeName };
+      }
+      const refunds = await refundsOf(rows);
       // `groupByDay` orders a day by time then id; the rows keep the display order (created_at before id), so each day
       // takes its rows from the page as they stand.
       const days = groupByDay(rows).map((d) => ({ ...d, rows: rows.filter((r) => r.date === d.date) }));
-      return { rows, nextCursor: fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null, days, payeeNames };
+      const nextCursor = fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null;
+      return { rows, nextCursor, days, payeeNames, parentOf, refunds };
     },
 
     async summary(filter) {

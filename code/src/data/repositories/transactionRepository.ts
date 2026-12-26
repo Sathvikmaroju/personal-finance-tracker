@@ -1,6 +1,6 @@
 import type { BalanceInput } from '../../domain/balance';
 import type { AccountId, CategoryId, CategoryKind, PayeeId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
-import { paise } from '../../domain/money';
+import { paise, type Money } from '../../domain/money';
 import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
@@ -112,7 +112,9 @@ export interface TransactionPageFilter {
   kind?: 'out' | 'in' | 'move' | 'back' | 'correction';
   /** The row's from or to account. */
   accountId?: AccountId;
+  /** The row's own category, or for money back its purchase's (doc 04 §4: a back row stores none). */
   categoryId?: CategoryId;
+  /** The row's own payee, or for money back its purchase's (a back row stores none; prototype 4347). */
   payeeId?: PayeeId;
   /** A row is left out when every account it names is in this list (the archived accounts). */
   hideAccountIds?: readonly AccountId[];
@@ -128,11 +130,25 @@ export interface TransactionCursor {
   id: TransactionId;
 }
 
-/** A listed row with its payee's name, read by the same statement so that search needs no second read. */
+/**
+ * A listed row with its payee's name, read by the same statement so that search needs no second read. A `back` row
+ * also carries its purchase's category and payee name (both null on any other row), wherever the purchase's date is.
+ */
 export interface TransactionListEntry {
   transaction: Transaction;
   payeeName: string | null;
+  parentCategoryId: CategoryId | null;
+  parentPayeeName: string | null;
 }
+
+/** One `back` row of a purchase: what came back. */
+export interface BackAmount {
+  parentId: TransactionId;
+  amount: Money;
+}
+
+/** Ids per statement in `backAmountsFor`. */
+const BACKS_CHUNK = 500;
 
 export const cursorOf = (t: Transaction): TransactionCursor => ({
   date: t.date,
@@ -175,12 +191,12 @@ export function buildPageQuery(
     params.push(filter.accountId, filter.accountId);
   }
   if (filter.categoryId !== undefined) {
-    where.push('t.category_id = ?');
-    params.push(filter.categoryId);
+    where.push('(t.category_id = ? OR p.category_id = ?)');
+    params.push(filter.categoryId, filter.categoryId);
   }
   if (filter.payeeId !== undefined) {
-    where.push('t.payee_id = ?');
-    params.push(filter.payeeId);
+    where.push('(t.payee_id = ? OR p.payee_id = ?)');
+    params.push(filter.payeeId, filter.payeeId);
   }
   const hidden = filter.hideAccountIds ?? [];
   if (hidden.length > 0) {
@@ -198,7 +214,9 @@ export function buildPageQuery(
   params.push(limit);
   return {
     sql:
-      `SELECT ${QUALIFIED_COLUMNS}, p.name AS payee_name FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id` +
+      `SELECT ${QUALIFIED_COLUMNS}, py.name AS payee_name, p.category_id AS parent_category_id, pp.name AS parent_payee_name ` +
+      `FROM transactions t LEFT JOIN payees py ON py.id = t.payee_id ` +
+      `LEFT JOIN transactions p ON p.id = t.back_of_id LEFT JOIN payees pp ON pp.id = p.payee_id` +
       (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
       ` ${ORDER_BY} LIMIT ?`,
     params,
@@ -221,6 +239,8 @@ export interface TransactionRepository {
   balanceInputs(ids: readonly AccountId[]): Promise<BalanceInput[]>;
   /** The `back` rows that point at `parentId`, ordered by id. */
   listBacksOf(parentId: TransactionId): Promise<Transaction[]>;
+  /** The amount of every `back` row of any of `parentIds`, in no set order; 500 ids per statement, none for no ids. */
+  backAmountsFor(parentIds: readonly TransactionId[]): Promise<BackAmount[]>;
   /** The rows that share `groupId`, ordered by id (D-22 linked records). */
   listByGroup(groupId: string): Promise<Transaction[]>;
   listAll(): Promise<Transaction[]>;
@@ -288,6 +308,19 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
       );
       return rows.map(mapTransactionRow);
     },
+    async backAmountsFor(parentIds) {
+      const found: BackAmount[] = [];
+      for (let from = 0; from < parentIds.length; from += BACKS_CHUNK) {
+        const ids = parentIds.slice(from, from + BACKS_CHUNK);
+        // Only the "?" placeholders are built; every value is bound. Only a `back` row has a `back_of_id` (ck_tx_back_of).
+        const rows = await ex.all<{ back_of_id: string; amount_paise: number }>(
+          `SELECT back_of_id, amount_paise FROM transactions WHERE back_of_id IN (${ids.map(() => '?').join(', ')})`,
+          ids,
+        );
+        for (const r of rows) found.push({ parentId: r.back_of_id, amount: paise(r.amount_paise) });
+      }
+      return found;
+    },
     async listByGroup(groupId) {
       const rows = await ex.all<TransactionRow>(`SELECT ${COLUMNS} FROM transactions WHERE group_id = ? ORDER BY id`, [groupId]);
       return rows.map(mapTransactionRow);
@@ -297,8 +330,15 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
     },
     async queryPage(filter, limit, after) {
       const { sql, params } = buildPageQuery(filter, limit, after);
-      const rows = await ex.all<TransactionRow & { payee_name: string | null }>(sql, params);
-      return rows.map((r) => ({ transaction: mapTransactionRow(r), payeeName: r.payee_name }));
+      const rows = await ex.all<
+        TransactionRow & { payee_name: string | null; parent_category_id: string | null; parent_payee_name: string | null }
+      >(sql, params);
+      return rows.map((r) => ({
+        transaction: mapTransactionRow(r),
+        payeeName: r.payee_name,
+        parentCategoryId: r.parent_category_id,
+        parentPayeeName: r.parent_payee_name,
+      }));
     },
     async recentCategoryUses(kind, since) {
       // `idx_tx_kind_date` answers the kind and the date bound.

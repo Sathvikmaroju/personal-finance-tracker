@@ -663,4 +663,105 @@ describe('TransactionQueryService on a small database', () => {
       expect([b.backs, b.cascade]).toEqual([[], []]);
     });
   });
+
+  describe('money back under its purchase (phase-3 Task 9, doc 04 §4, T-31)', () => {
+    const buy = async (accountId: AccountId, categoryName: string, rupees: number, date: string, payeeName?: string) =>
+      unwrap(
+        await s.transactions.get(
+          unwrap(
+            await s.transactions.record({
+              chip: 'Spent',
+              amount: paise(rupees * 100),
+              date,
+              accountId,
+              categoryId: (await named(categoryName)).id,
+              ...(payeeName === undefined ? {} : { payeeName }),
+            }),
+          ),
+        ),
+      );
+    const giveBack = async (parent: Transaction, accountId: AccountId, rupees: number, id: string, date = '2026-08-16') =>
+      transactionRepository(db).insert({
+        ...parent,
+        id,
+        date,
+        time: null,
+        kind: 'back',
+        amount: paise(rupees * 100),
+        fromAccountId: null,
+        toAccountId: accountId,
+        categoryId: null,
+        payeeId: null,
+        essential: null,
+        repeating: null,
+        backOfId: parent.id,
+      });
+    const seed = async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const meal = await buy(bank, 'Eating Out', 4000, '2026-08-10', 'Udupi Palace');
+      await buy(bank, 'Food & Groceries', 700, '2026-08-11', 'Fresh Mart');
+      await giveBack(meal, bank, 2000, 'back-meal');
+      return { bank, meal, eatingOut: (await named('Eating Out')).id };
+    };
+
+    test('the category filter counts the money back: Eating Out nets 2,000 and nothing is Received', async () => {
+      const { meal, eatingOut } = await seed();
+      const summary = await s.transactionQuery.summary({ period: 'this', categoryId: eatingOut });
+      expect(summary).toEqual({ count: 2, spent: 200000, cameBack: 200000, received: 0 });
+      const page = await s.transactionQuery.list({ period: 'this', categoryId: eatingOut });
+      expect(page.rows.map((r) => r.id)).toEqual(['back-meal', meal.id]);
+      expect(page.rows[0].categoryId).toBeNull();
+      expect(page.days[0].spent).toBe(-200000);
+    });
+
+    test("a back row's parentOf names the purchase's category and payee", async () => {
+      const { eatingOut } = await seed();
+      const page = await s.transactionQuery.list({ period: 'this' });
+      expect(page.parentOf).toEqual({ 'back-meal': { categoryId: eatingOut, payeeName: 'Udupi Palace' } });
+      expect(page.payeeNames['back-meal']).toBeUndefined();
+    });
+
+    test("the payee filter lists money back under its purchase's payee and nets it (prototype 4347, D-29)", async () => {
+      const { meal } = await seed();
+      const udupi = (await payeeRepository(db).findByNormalized('udupi palace'))!.id;
+      const page = await s.transactionQuery.list({ period: 'this', payeeId: udupi });
+      expect(page.rows.map((r) => r.id)).toEqual(['back-meal', meal.id]);
+      expect(await s.transactionQuery.summary({ period: 'this', payeeId: udupi })).toEqual({ count: 2, spent: 200000, cameBack: 200000, received: 0 });
+    });
+
+    test("search finds a back by its purchase's payee and by its category", async () => {
+      const { meal } = await seed();
+      for (const query of ['Udupi', 'eating']) {
+        const page = await s.transactionQuery.list({ period: 'this', query });
+        expect(page.rows.map((r) => r.id)).toEqual(['back-meal', meal.id]);
+        expect((await s.transactionQuery.summary({ period: 'this', query })).spent).toBe(200000);
+        expect(page.parentOf['back-meal'].payeeName).toBe('Udupi Palace');
+        expect(page.refunds[meal.id].cameBack).toBe(200000);
+      }
+    });
+
+    test('a purchase with money back has its refund totals; one without has none', async () => {
+      const { bank, meal } = await seed();
+      const part = await s.transactionQuery.list({ period: 'this' });
+      expect(part.refunds).toEqual({ [meal.id]: { cameBack: 200000, stillCounted: 200000, inFull: false, count: 1 } });
+      await giveBack(meal, bank, 2000, 'back-rest');
+      const full = await s.transactionQuery.list({ period: 'this' });
+      expect(full.refunds).toEqual({ [meal.id]: { cameBack: 400000, stillCounted: 0, inFull: true, count: 2 } });
+    });
+
+    test('a purchase outside the period still resolves, and money back outside it still counts in the refund totals', async () => {
+      const bank = await account('Bank', 'bank', 100000);
+      const meal = await buy(bank, 'Eating Out', 4000, '2026-07-10', 'Udupi Palace');
+      await giveBack(meal, bank, 2000, 'back-late');
+      const eatingOut = (await named('Eating Out')).id;
+      const now = await s.transactionQuery.list({ period: 'this', categoryId: eatingOut });
+      expect(now.rows.map((r) => r.id)).toEqual(['back-late']);
+      expect(now.parentOf).toEqual({ 'back-late': { categoryId: eatingOut, payeeName: 'Udupi Palace' } });
+      expect(now.refunds).toEqual({});
+      expect((await s.transactionQuery.list({ period: 'this', query: 'Udupi' })).rows.map((r) => r.id)).toEqual(['back-late']);
+      const before = await s.transactionQuery.list({ period: 'last' });
+      expect(before.rows.map((r) => r.id)).toEqual([meal.id]);
+      expect(before.refunds[meal.id].cameBack).toBe(200000);
+    });
+  });
 });
