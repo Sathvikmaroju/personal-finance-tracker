@@ -9,13 +9,16 @@ import { SYSTEM_IDS } from './entities';
 import { normalizePayeeName } from './payees';
 import type { IsoDate } from './time';
 
+/** What the row classes and the summary read; a `Transaction` and a report row both fit. */
+export type SummaryRow = Pick<Transaction, 'kind' | 'amount' | 'fromAccountId' | 'toAccountId'>;
+
 /** Spent rows: `out`, `back` (it nets against Spent) and a correction that took money out. The owed-less correction is in neither list (D-18a). */
-export function isSpendRow(row: Transaction): boolean {
+export function isSpendRow(row: Pick<Transaction, 'kind' | 'fromAccountId'>): boolean {
   return row.kind === 'out' || row.kind === 'back' || (row.kind === 'correction' && row.fromAccountId !== null);
 }
 
 /** Received rows: `in`, and a correction into an asset account. A correction into a card (owed less) counts nowhere. */
-export function isIncomeRow(row: Transaction, accountsById: ReadonlyMap<AccountId, Account>): boolean {
+export function isIncomeRow(row: Pick<Transaction, 'kind' | 'toAccountId'>, accountsById: ReadonlyMap<AccountId, Account>): boolean {
   if (row.kind === 'in') return true;
   if (row.kind !== 'correction' || row.toAccountId === null) return false;
   return accountsById.get(row.toAccountId)?.class === 'asset';
@@ -25,7 +28,7 @@ export function isIncomeRow(row: Transaction, accountsById: ReadonlyMap<AccountI
  * Whether a row enters category metrics: shares, limits, baselines (INV-09, D-19a). A back counts under its parent's
  * category (doc 04 §4). A correction never does.
  */
-export function inCategoryMetrics(row: Transaction): boolean {
+export function inCategoryMetrics(row: Pick<Transaction, 'kind'>): boolean {
   return row.kind === 'out' || row.kind === 'back';
 }
 
@@ -38,7 +41,7 @@ export interface ListSummary {
 }
 
 /** `count` is the rows the user entered: `start` rows are not counted. */
-export function summarize(rows: readonly Transaction[], accounts: readonly Account[]): ListSummary {
+export function summarize(rows: readonly SummaryRow[], accounts: readonly Account[]): ListSummary {
   const byId = new Map(accounts.map((a) => [a.id, a] as const));
   let spent = ZERO_MONEY;
   let cameBack = ZERO_MONEY;

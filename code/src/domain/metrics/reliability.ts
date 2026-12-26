@@ -2,7 +2,6 @@
  * Reliability facts and state (doc 07 §11, doc 06 M-16, EX-04). G-40 (the "Just starting" and "Some gaps" triggers) is
  * undecided, so no threshold lives here: the triggers come in as a rule, and production has none.
  */
-import type { Transaction } from '../entities';
 import { isSpendRow } from '../listing';
 import { ZERO_MONEY, addMoney, subtractMoney, type Money } from '../money';
 import type { PeriodRange } from '../periods';
@@ -58,8 +57,7 @@ export function reliabilityFacts(
     if (row.kind === 'start' || row.date < range.start || row.date > range.end) continue;
     days.add(row.date);
     if (row.kind === 'correction') correctionTotal = addMoney(correctionTotal, row.amount);
-    // isSpendRow reads only `kind` and `fromAccountId`, which a report row shares with a transaction.
-    if (isSpendRow(row as unknown as Transaction)) {
+    if (isSpendRow(row)) {
       periodSpent = row.kind === 'back' ? subtractMoney(periodSpent, row.amount) : addMoney(periodSpent, row.amount);
     }
   }
