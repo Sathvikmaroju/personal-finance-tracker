@@ -56,7 +56,7 @@ A parallel agent may run in its own git worktree (Agent isolation "worktree"). R
 
 1. The worktree may start from `main`. The agent's first step is `git merge --ff-only feat/app-build` (or reset to it) so it builds on the branch.
 2. `node_modules` is not in a worktree. The agent may link it with `cmd /c mklink /J code\node_modules <main>\code\node_modules`, and **must remove that link with `cmd /c rmdir code\node_modules` before it reports** (rmdir without /s removes only the link).
-3. The main thread never runs `git worktree remove --force` on a worktree that still holds a link. Check first: `Get-Item <wt>\code\node_modules` must not exist or must not be a Junction. A forced remove follows the junction and deletes the real `node_modules` (this happened once; repaired with `npm ci`).
+3. The main thread never runs `git worktree remove --force` on a worktree that still holds a link. Check first: `Get-Item <wt>\code\node_modules` must not exist or must not be a Junction. A forced remove follows the junction and deletes the real `node_modules` (this happened once; repaired with `npm ci`). Remove a worktree only after its saved diff applied with exit 0 (`git apply "$D" && git worktree remove ...`), never in the same unconditional line: a failed apply followed by a remove once left only the saved diff file (P4-T06; recovered with `git apply -3`).
 4. The main thread copies or applies the agent's diff, runs `npm run check` in the main tree, then removes the worktree and its branch.
 
 
