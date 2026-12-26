@@ -67,6 +67,15 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
   10000: { save: { reads: 11, rows: 8060, cells: 24364 }, prewarm: { reads: 5, rows: 2217, cells: 4635 } },
 };
 
+/**
+ * One whole Home load (balances, account list, hasAny and `reports.home()`), Phase 4 Task 15.
+ * Before the report read it was {6, 1019, 3178} at 1k and {6, 10019, 30178} at 10k; the report's rows are the rest.
+ */
+const PINNED_HOME: Record<Size, Cost> = {
+  1000: { reads: 12, rows: 1534, cells: 9790 },
+  10000: { reads: 21, rows: 14872, cells: 93184 },
+};
+
 function unwrap<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
   return r.value;
@@ -235,7 +244,7 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
    * Mounts the add-sheet host first and waits for its cache pre-warm, so the pre-warm's own account read is not counted;
    * then resets the counter and mounts `screen`. Returns the view for unmount.
    */
-  async function mountScreenCounted(screenNode: ReactElement) {
+  async function mountScreenCounted(screenNode: ReactElement, onStart?: () => void) {
     const tree = (show: boolean) => (
       <ThemeProvider>
         <ServicesProvider services={services}>
@@ -251,6 +260,7 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     const view = await render(tree(false));
     await waitFor(() => expect(seen.loaded).toBe(true));
     counted.reset();
+    onStart?.();
     await view.rerender(tree(true));
     return view;
   }
@@ -280,13 +290,27 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     expect(balanceReads()).toHaveLength(0);
   });
 
-  test('a Home load reads the balance inputs once (the summary), not twice', async () => {
+  test('a Home load reads the balance inputs once (the summary), not twice, and costs exactly the pinned reads', async () => {
     const view = await mountScreenCounted(<HomeScreen navigation={navigation as never} />);
     await screen.findByRole('button', { name: /^Money available, / });
     const balances = balanceReads();
     extra.push(`${size} rows: Home load balance reads ${balances.length} (${balances.reduce((n, r) => n + r.rows, 0)} rows)`);
     expect(balances).toHaveLength(1);
+    const cost = costOf(counted);
+    extra.push(`${size} rows: Home load reads ${JSON.stringify(cost)}`);
+    expect(cost).toEqual(PINNED_HOME[size]);
     await view.unmount();
+
+    // Wall-clock of the whole load, mount to Money available on screen: recorded, never failing. The first is warm-up.
+    const samples: number[] = [];
+    for (let i = -1; i < MOUNT_SAMPLES; i += 1) {
+      let t0 = 0;
+      const timed = await mountScreenCounted(<HomeScreen navigation={navigation as never} />, () => (t0 = performance.now()));
+      await screen.findByRole('button', { name: /^Money available, / });
+      if (i >= 0) samples.push(performance.now() - t0);
+      await timed.unmount();
+    }
+    record(size, 'Home full load', samples);
   });
 
   test('wall-clock of transactions.record() is recorded; BD-33 is reported if the p95 is over budget', async () => {

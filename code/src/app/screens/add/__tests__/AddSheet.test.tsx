@@ -469,7 +469,7 @@ describe('add sheet: one sheet, reset on open (review item 4)', () => {
     );
     await fireEvent.press(fab());
     expect(await screen.findByRole('button', { name: 'Save, enter an amount' })).toBeOnTheScreen();
-    expect(screen.getByText('₹0')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Amount ₹0')).toBeOnTheScreen(); // the sheet's own amount: Home under it shows ₹0 too
     expect(screen.getByRole('button', { name: FOOD }).props.accessibilityState.selected).toBe(false);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
