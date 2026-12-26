@@ -102,6 +102,11 @@ const WRITE_SCOPES: Record<string, Record<string, (args: unknown[]) => Scope>> =
     delete: () => ({ categories: true, quick: ['out', 'in'], payees: true }),
     merge: () => ({ categories: true, quick: ['out', 'in'], payees: true }),
   },
+  // A check, and "Undo this fix", change no quick grid, default account or payee; they still bump the tick (T19).
+  balanceChecks: {
+    submit: () => ({}),
+    undo: () => ({}),
+  },
   // An undo can reverse any of the above.
   undo: { apply: () => ALL },
 };

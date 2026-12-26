@@ -876,6 +876,8 @@ Every loan and lending behaviour, D-07, T-23…T-27, T-82 (D-03c, EX-07) · T-83
 - (Group C review) Task 24: on next-page append, merge `parentOf` and `refunds` as well as `payeeNames` (TransactionsScreen.tsx ~190; AccountDetailScreen.tsx ~61 must pass both maps).
 - (Group D review) Phase 8: the archive move preset shows its amount unmasked in the add sheet for a private or Hide-all account (pre-existing).
 - (Group D review) Undo from the add-sheet toast after the archive move does not reload the editor (archive re-checks; no data risk).
+- (Group G review) Tasks 22/23: mount BalanceCheckSheet with a new `key` per opening (its state resets in an effect).
+- (Group G review) Phase 8: the balance-check sheet also needs the shared BottomSheet KeyboardAvoidingView; on-phone check of the Android minus key. `accountFormParts.tsx:38 parseBalance` still duplicates parseSignedAmountInput (refactor when that form is next touched).
 - (Group E review) Task 19: add `balanceChecks.submit` and `balanceChecks.undo` to ServicesContext WRITE_SCOPES (every successful write bumps the tick).
 - (Group E review) Phase 8: the refund sheet lacks the brief §1 KeyboardAvoidingView (shared BottomSheet change); QuickAccountSheet copy "then it saves" is wrong when opened from the refund sheet.
 - (Group B review) Task 15: `recordMoneyBack` takes no expected version (doc 26 §1), so the refund sheet must block a second Save while the first is pending (a double tap of ≤ half the remainder would store two refunds).
