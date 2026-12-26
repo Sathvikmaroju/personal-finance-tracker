@@ -70,7 +70,7 @@ export function OutsideScreen({ navigation }: Props) {
       contentContainerStyle={{ padding: space[16], paddingBottom: bottomClearance + space[16], gap: space[24] }}
     >
       <View style={{ gap: space[4] }}>
-        <Text accessibilityRole="header" style={{ color: colors.n900, fontSize: type.title.size, lineHeight: type.title.lineHeight, fontWeight: '600' }}>
+        <Text accessibilityRole="header" style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
           Put in, somewhere untracked
         </Text>
         <Text style={note}>What you put in, not what it is worth now. This app never values anything.</Text>
@@ -97,7 +97,9 @@ export function OutsideScreen({ navigation }: Props) {
       ))}
 
       <Button label="Put money somewhere untracked" onPress={() => open({ chip: 'Moved', toId: SYSTEM_IDS.outside })} />
-      <Text style={note}>Money sent here is never spending and never income. Taking it back out is not income either.</Text>
+      <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+        Money sent here is never spending and never income. Taking it back out is not income either.
+      </Text>
     </ScrollView>
   );
 }

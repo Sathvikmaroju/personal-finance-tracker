@@ -255,5 +255,5 @@ function AccountsSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
+  sectionHead: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
 });

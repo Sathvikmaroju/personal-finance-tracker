@@ -760,7 +760,7 @@ type FieldRowProps = {
 };
 
 /**
- * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized), a button with a chevron
+ * Prototype 619-637: a bordered row with the field name and its value (two lines at most, ellipsized), a button with a chevron
  * that opens the account picker (S-03). With no `onPress` it only shows the value.
  */
 export function FieldRow({ label, value, placeholder, wide, onPress, buttonRef, accessibilityLabel }: FieldRowProps) {
@@ -782,7 +782,7 @@ export function FieldRow({ label, value, placeholder, wide, onPress, buttonRef, 
         {label}
       </Text>
       <Text
-        numberOfLines={1}
+        numberOfLines={2}
         style={{
           flex: 1,
           color: placeholder ? colors.n600 : colors.n800,

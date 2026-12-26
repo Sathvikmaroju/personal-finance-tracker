@@ -222,8 +222,8 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
               accessibilityLabel={`${r.key}, ${r.spoken ?? r.value}`}
               style={[styles.detailRow, { paddingVertical: space[12], paddingHorizontal: space[16], gap: space[16] }]}
             >
-              <Text style={{ flexShrink: 0, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>
-              <Text style={{ flex: 1, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{r.value}</Text>
+              <Text style={{ flexShrink: 1, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>
+              <Text style={{ flex: 1, minWidth: 96, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{r.value}</Text>
             </View>
           ))}
         </RowGroup>
@@ -326,7 +326,7 @@ function OutlineAction({ label, onPress, danger = false, filled = false, buttonR
 }
 
 const styles = StyleSheet.create({
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  detailRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   linkedRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   action: { minHeight: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });

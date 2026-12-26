@@ -78,5 +78,5 @@ export function Section({ title, aside, children }: { title: string; aside?: str
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   column: { width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center' },
-  headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
 });

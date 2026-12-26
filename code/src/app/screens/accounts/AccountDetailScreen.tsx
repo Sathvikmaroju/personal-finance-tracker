@@ -1,6 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View, type HostInstance } from 'react-native';
+import { AccessibilityInfo, ScrollView, Text, View, type HostInstance } from 'react-native';
 import { storageError } from '../../../domain/errors';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -121,8 +121,10 @@ export function AccountDetailScreen({ navigation, route }: Props) {
       if (undoing.current) return;
       undoing.current = true;
       setNotice(null);
+      let undone = false;
       try {
         const result = await balanceChecks.undo(checkId);
+        undone = result.ok;
         if (result.ok) toast.show('Fix undone');
         else setNotice(result.error.message);
       } catch {
@@ -130,6 +132,8 @@ export function AccountDetailScreen({ navigation, route }: Props) {
       }
       // Also after a refusal: it means the screen is out of date.
       await load();
+      // The Undo button is gone after a successful undo, so screen-reader focus would be lost with it (doc 25 §8).
+      if (undone && checkButton.current) AccessibilityInfo.sendAccessibilityEvent(checkButton.current, 'focus');
       undoing.current = false;
     },
     [balanceChecks, toast, load],

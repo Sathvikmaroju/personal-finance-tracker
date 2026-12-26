@@ -346,6 +346,25 @@ describe('AccountDetailScreen: the balance check (Phase 3 Task 22; prototype 380
     expect(await balanceOf(s, id)).toBe(290000);
   });
 
+  it('a successful Undo moves screen-reader focus to "Check this balance", as its own button is gone', async () => {
+    const s = await realServices();
+    const id = await cashOf(s);
+    unwrap(await s.balanceChecks.submit(id, paise(266000), paise(300000)));
+    await renderScreen(s, id);
+    const undoButton = await screen.findByRole('button', { name: 'Undo this fix' });
+    const send = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => {});
+    send.mockClear();
+    await fireEvent.press(undoButton);
+    await waitFor(() => expect(queryButton('Undo this fix')).toBeNull());
+    await waitFor(() =>
+      expect(
+        send.mock.calls
+          .filter(([, event]) => event === 'focus')
+          .map(([node]) => (node as unknown as { props: { accessibilityLabel?: string } }).props.accessibilityLabel),
+      ).toContain('Check this balance'),
+    );
+  });
+
   it('a matched check shows no Undo, and a second check ends the Undo of the fix before it', async () => {
     const s = await realServices();
     await renderScreen(s, await cashOf(s));

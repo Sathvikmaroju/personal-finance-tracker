@@ -871,6 +871,11 @@ PROGRESS Deferred (P2-T15): deleting a correction must revert its check to `igno
 Every loan and lending behaviour, D-07, T-23…T-27, T-82 (D-03c, EX-07) · T-83, T-87, T-88, T-92, T-95 (BD-57) · reliability, "Just starting", the Home "Check a balance" prompt and its "gaps" trigger (Phase 4, G-40) · the "Revised" period chip, the monthly-review note and the negative-category explanation (Phase 4; conflict 13) · Overview "Spent but not recorded" lines (prototype 3347-3349, Phase 4) · category shares, limits, baselines and anomaly exclusion of corrections (Phases 4-6) · the card-in-credit signal (P1, Phase 6) · any cross-label Outside total (MT-5) · split (P2) · Preferences (G-60) · payees list (P1) · removing `writer.write()` (Writer tests still use it) · a schema change of any kind (MT-2).
 
 ## Deferred (one line each; move to the phase that owns them)
+- (Task 26 review) Phase 8: shared row amount (RowGroup.tsx:109, TransactionRow.tsx:78) should stack under the sub above font scale 1.3; at 320 dp / 200 % the title gets ~0 dp.
+- (Task 26 review) Phase 8: no KeyboardAvoidingView in BottomSheet.tsx although phase-3 brief §1 adopts it; check the RN 0.88 docs and the phone (HIGH if the keyboard covers sheet actions).
+- (Task 26 review) Phase 8: ToastHost mounts a new live region per toast; announce with AccessibilityInfo.announceForAccessibility in show().
+- (Task 26 review) Phase 8: returnFocusTo for the Settings chooser and the AccountEditor check sheet (shared Row has no ref); Button has no vertical padding for wrapped labels (Button.tsx:89, TransactionDetailScreen.tsx:321).
+- (Task 26 review) Brief amendment: disabled ink n600 (code) vs n500 (phase-3 brief line 44) — keep n600 for contrast; AccountPickerSheet uses the wallet icon for Somewhere else, brief line 60 says move.
 
 - (Group A review, owner-scope) Task 20: lock the add sheet's account row when editing a correction or a money-back row (BD-54; `applyEdit` now refuses another account, AddSheet.tsx ~446-465 still offers it).
 - (Group C review) Task 24: on next-page append, merge `parentOf` and `refunds` as well as `payeeNames` (TransactionsScreen.tsx ~190; AccountDetailScreen.tsx ~61 must pass both maps).

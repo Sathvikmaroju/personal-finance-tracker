@@ -126,6 +126,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.
+- Phase 3 phone check (T26 review): 320×568 and 360×640 at 200 % text (detail rows, account rows, add-sheet fields, section asides); keyboard over sheet actions; minus key on the asset check keyboard; TalkBack toast and status-box announcements; Settings chooser → check sheet Modal swap; disabled refund dates under TalkBack.
 - Phase 3 T20: editing a "Somewhere else → Bank" move into Received sets Into to the default account (e.g. Cash), not Bank; the change note names only "what for, To account". Should Received keep the old To account? (Not changed; owner call.)
 - Phase 3 T15 refund sheet: on the phone, check the keyboard does not cover the sheet (no KeyboardAvoidingView yet); review the "Choose an account" wording.
 - EX-09 (Phase 3 T14): doc 22 T-17 "Moved ₹5,000 A→B, total owed unchanged" read as a balance transfer (stored B→A). The literal reading gives owed 10,000 and 5,000 in credit under M-03. Both readings are pinned in tests. Confirm or correct.
