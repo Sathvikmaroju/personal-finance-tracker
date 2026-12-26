@@ -369,3 +369,37 @@ test('date_in_future message equals the prototype text (line 2259)', () => {
   expect(r.ok).toBe(false);
   if (!r.ok) expect(r.error.message).toBe('Choose today or an earlier date');
 });
+
+describe('BD-03: money back is dated on or after the purchase', () => {
+  // PARENT is dated 2026-08-10.
+  test('the purchase day is allowed', () => {
+    expect(ruleOf(back({ date: '2026-08-10' }), { backParent: PARENT })).toBeNull();
+  });
+
+  test('one day earlier is rejected on the date field', () => {
+    const r = validateTransaction(back({ date: '2026-08-09' }), { ...ctx, backParent: PARENT });
+    expect(r).toMatchObject({ ok: false, error: { type: 'ValidationError', field: 'date', rule: 'back_before_parent' } });
+  });
+
+  test('an edited back moved before its purchase is rejected', () => {
+    expect(ruleOf(back({ date: '2026-08-09' }), { backParent: PARENT, original: back() })).toBe('back_before_parent');
+  });
+
+  test('the parent checks run first', () => {
+    expect(ruleOf(back({ date: '2026-08-09', backOfId: SALARY_TX.id }), { backParent: SALARY_TX })).toBe('back_parent_not_out');
+  });
+});
+
+describe('INV-03: a Spent or Received row has one account side', () => {
+  test.each<[string, Transaction]>([
+    ['out', out({ toAccountId: CASH })],
+    ['in', inTx({ fromAccountId: CASH })],
+  ])('INV-03: %s with both account sides set is rejected', (_kind, tx) => {
+    expect(ruleOf(tx)).toBe('shape');
+  });
+
+  test('INV-03: a Moved row to a card stays a move', () => {
+    const r = validateTransaction(move({ toAccountId: CARD }), ctx);
+    expect(r).toMatchObject({ ok: true, value: { kind: 'move', categoryId: null } });
+  });
+});

@@ -154,12 +154,13 @@ const flagsOutOnly: Check = (tx) => {
   return (required ? flagsSet : flagsClear) ? null : validationError('essential', 'flags_out_only');
 };
 
-// Rule 12: back_parent_missing, back_parent_not_out, back_exceeds_parent (INV-06).
+// Rule 12: back_parent_missing, back_parent_not_out, back_before_parent (BD-03), back_exceeds_parent (INV-06).
 const backRules: Check = (tx, ctx) => {
   if (tx.kind !== 'back') return null;
   const parent = ctx.backParent;
   if (tx.backOfId === null || parent === null || parent.id !== tx.backOfId) return validationError('backOfId', 'back_parent_missing');
   if (parent.kind !== 'out') return validationError('backOfId', 'back_parent_not_out');
+  if (tx.date < parent.date) return validationError('date', 'back_before_parent');
   if (addMoney(ctx.refundedSoFar, tx.amount) > parent.amount) return validationError('amount', 'back_exceeds_parent');
   return null;
 };

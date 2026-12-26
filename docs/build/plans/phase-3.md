@@ -79,7 +79,7 @@ Log each open conflict at the start of the task named, in `docs/shared/Requireme
 - **Shared files owned by the main thread:** `src/domain/errors.ts`, `docs/build/PROGRESS.md`, route registration in `src/app/navigation/routes.ts` and `RootNavigator.tsx`, and every entry in design doc 32 and `Requirements_Exceptions.md`. Before a group starts, the main thread adds every error rule the group's tasks list under "Error rules", in one commit. Agents never edit these files.
 - **Git:** branch `feat/app-build`. Standing approval (docs/build/README.md "Task end", owner 2026-11-29): commit and push once `npm run check` is green and the reviewers approve. Ask the owner first for a G-xx gap, a package, a source conflict, an unresolved review finding, phase sign-off, merging to `main`, the EAS build, or anything irreversible. Subagents never commit or push.
 - **Tracker** (docs/build/README.md): write ahead (`[~]`) before each step; `[x]` with fresh command output after.
-- **Agents:** at most **3 agents run at once, reviewers included**; an inline task counts as one. A group's reviews run after its workers return, in task order, in waves of at most 3.
+- **Agents:** at most **4 agents run at once (owner, 2026-12-26), reviewers included**; an inline task counts as one. A group's reviews run after its workers return, in task order, in waves that keep the total at 4 or fewer.
 
 ### Close-out steps (referenced by every task as C0-C4)
 
@@ -871,6 +871,9 @@ PROGRESS Deferred (P2-T15): deleting a correction must revert its check to `igno
 Every loan and lending behaviour, D-07, T-23…T-27, T-82 (D-03c, EX-07) · T-83, T-87, T-88, T-92, T-95 (BD-57) · reliability, "Just starting", the Home "Check a balance" prompt and its "gaps" trigger (Phase 4, G-40) · the "Revised" period chip, the monthly-review note and the negative-category explanation (Phase 4; conflict 13) · Overview "Spent but not recorded" lines (prototype 3347-3349, Phase 4) · category shares, limits, baselines and anomaly exclusion of corrections (Phases 4-6) · the card-in-credit signal (P1, Phase 6) · any cross-label Outside total (MT-5) · split (P2) · Preferences (G-60) · payees list (P1) · removing `writer.write()` (Writer tests still use it) · a schema change of any kind (MT-2).
 
 ## Deferred (one line each; move to the phase that owns them)
+
+- (Group A review, owner-scope) Task 20: lock the add sheet's account row when editing a correction or a money-back row (BD-54; `applyEdit` now refuses another account, AddSheet.tsx ~446-465 still offers it).
+- (Group A review) Task 19: `parseBalance` in `accountFormParts.tsx:38-44` duplicates `parseSignedAmountInput`; reuse it. For an owed account the sheet negates the typed owed figure before `balanceCheckOutcome`.
 
 - Phase 4: T-64 Kept part; T-69 Reports explanation panel (doc 08 §9); D-08 "category shares still sum to 100 %"; reliability counts every correction (doc 04 §5 note); Home prompt uses `balanceChecks.mayPrompt` with a session record of the last prompt (T-68 surface); "Revised" chip and negative-category note (P1-43, BD-18).
 - Phase 5: T-65 limits ignore corrections (use `inCategoryMetrics`).

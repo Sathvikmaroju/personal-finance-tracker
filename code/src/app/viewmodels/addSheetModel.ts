@@ -437,7 +437,8 @@ export function toEditCommand(state: AddState): EditTransactionCommand | null {
     note: state.note.trim() === '' ? null : state.note.trim(),
   };
   if (state.editing.fixed !== null) {
-    // The kind and the category stay on the row; only the account on the row's own side may change (doc 04, `applyEdit`).
+    // The kind and the category stay on the row. A correction or money-back row also keeps its account (BD-54, C-33);
+    // `applyEdit` refuses another one. The account row is locked for them in Phase 3 Task 20.
     return {
       ...common,
       kind: state.editing.fixed,

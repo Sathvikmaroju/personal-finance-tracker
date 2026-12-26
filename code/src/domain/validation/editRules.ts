@@ -50,19 +50,26 @@ export function applyEdit(original: Transaction, edit: EditFields, ctx: EditCont
     case 'start':
       return err(validationError('kind', 'shape')); // Task 14 owns the starting-balance edit
     case 'back':
-      // Keeps its kind, its parent and its account side (the money comes in to `toAccountId`).
-      if (kind !== 'back' || edit.fromAccountId) return err(validationError('kind', 'shape'));
-      return ok({ ...original, ...common, toAccountId: pick(edit.toAccountId, original.toAccountId) });
-    case 'correction': {
-      if (kind !== 'correction') return err(validationError('kind', 'shape'));
-      // One side only: the edit may swap the account on the side the row already has.
-      return ok({
-        ...original,
-        ...common,
-        fromAccountId: original.fromAccountId === null ? null : pick(edit.fromAccountId, original.fromAccountId),
-        toAccountId: original.toAccountId === null ? null : pick(edit.toAccountId, original.toAccountId),
-      });
-    }
+      // BD-54, C-33: keeps its kind, its parent and its account. The account is chosen when the money comes back
+      // (D-23, refund sheet); an edit that names another account on either side is refused.
+      if (
+        kind !== 'back' ||
+        pick(edit.fromAccountId, original.fromAccountId) !== original.fromAccountId ||
+        pick(edit.toAccountId, original.toAccountId) !== original.toAccountId
+      ) {
+        return err(validationError('kind', 'shape'));
+      }
+      return ok({ ...original, ...common });
+    case 'correction':
+      // MT-3 (D-22, C-33): keeps its kind and its account. Naming another account on either side is refused.
+      if (
+        kind !== 'correction' ||
+        pick(edit.fromAccountId, original.fromAccountId) !== original.fromAccountId ||
+        pick(edit.toAccountId, original.toAccountId) !== original.toAccountId
+      ) {
+        return err(validationError('kind', 'shape'));
+      }
+      return ok({ ...original, ...common });
     default:
       break;
   }
@@ -112,6 +119,11 @@ export function applyEdit(original: Transaction, edit: EditFields, ctx: EditCont
 export function checkAmountAgainstBacks(amount: Money, backs: readonly Transaction[]): ValidationError | null {
   const refunded = sumMoney(backs.map((b) => b.amount));
   return compareMoney(amount, refunded) < 0 ? validationError('amount', 'below_refunded') : null;
+}
+
+/** BD-03: a purchase cannot be moved past money that already came back. The earliest back's own day passes. */
+export function checkDateAgainstBacks(date: IsoDate, backs: readonly Transaction[]): ValidationError | null {
+  return backs.some((b) => date > b.date) ? validationError('date', 'parent_after_back') : null;
 }
 
 export interface DuplicateContext {

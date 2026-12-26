@@ -1,6 +1,6 @@
 import type { Category, Transaction } from '../../entities';
 import { paise } from '../../money';
-import { applyEdit, checkAmountAgainstBacks, duplicateToToday } from '../editRules';
+import { applyEdit, checkAmountAgainstBacks, checkDateAgainstBacks, duplicateToToday } from '../editRules';
 
 const AT = '2026-08-16T12:00:00+05:30';
 const LATER = '2026-08-17T09:00:00+05:30';
@@ -57,13 +57,34 @@ describe('applyEdit', () => {
     expect(applyEdit(back(), { kind: 'out' }, { at: LATER }).ok).toBe(false);
   });
 
-  it('a back edit may choose another account on the same side', () => {
-    expect(edited(back(), { toAccountId: 'bank' })).toMatchObject({ toAccountId: 'bank', fromAccountId: null });
+  it('BD-54: a back edit that names another account is refused; naming its own account passes', () => {
+    expect(applyEdit(back(), { toAccountId: 'bank' }, { at: LATER })).toMatchObject({ ok: false, error: { rule: 'shape' } });
+    expect(edited(back(), { toAccountId: 'cash' })).toMatchObject({ toAccountId: 'cash', fromAccountId: null });
   });
 
-  it('a correction keeps its side and category', () => {
-    const c = row({ kind: 'correction', fromAccountId: null, toAccountId: 'bank', categoryId: 'not_recorded', essential: null, repeating: null, backOfId: null });
-    expect(edited(c, { toAccountId: 'cash', amount: paise(5) })).toMatchObject({ kind: 'correction', toAccountId: 'cash', fromAccountId: null, categoryId: 'not_recorded' });
+  const correction = (patch: Partial<Transaction> = {}) =>
+    row({ kind: 'correction', fromAccountId: null, toAccountId: 'bank', categoryId: 'not_recorded', essential: null, repeating: null, backOfId: null, ...patch });
+
+  it('MT-3: a correction takes amount, date, time and note edits and keeps its account and category', () => {
+    const t = edited(correction(), { amount: paise(5), date: '2026-08-11', time: null, note: 'n' });
+    expect(t).toMatchObject({ kind: 'correction', amount: 5, date: '2026-08-11', time: null, note: 'n', toAccountId: 'bank', fromAccountId: null, categoryId: 'not_recorded' });
+  });
+
+  it('MT-3: a correction edit that changes its kind is refused', () => {
+    expect(applyEdit(correction(), { kind: 'out' }, { at: LATER })).toMatchObject({ ok: false, error: { rule: 'shape' } });
+  });
+
+  it('MT-3: a correction edit may name the account it already has', () => {
+    expect(edited(correction(), { fromAccountId: null, toAccountId: 'bank' })).toMatchObject({ toAccountId: 'bank', fromAccountId: null });
+  });
+
+  it.each<[string, Transaction, Parameters<typeof applyEdit>[1]]>([
+    ['another to account', correction(), { toAccountId: 'cash' }],
+    ['another from account', correction({ fromAccountId: 'bank', toAccountId: null }), { fromAccountId: 'cash' }],
+    ['an account on the empty side', correction(), { fromAccountId: 'cash' }],
+    ['no account on its own side', correction(), { toAccountId: null }],
+  ])('MT-3: a correction edit that names %s is rejected (shape)', (_name, c, edit) => {
+    expect(applyEdit(c, edit, { at: LATER })).toMatchObject({ ok: false, error: { type: 'ValidationError', field: 'kind', rule: 'shape' } });
   });
 
   it('out to in needs a category and a to account', () => {
@@ -102,6 +123,20 @@ describe('checkAmountAgainstBacks (C-33)', () => {
   });
   it('passes with no backs', () => {
     expect(checkAmountAgainstBacks(paise(1), [])).toBeNull();
+  });
+});
+
+describe('checkDateAgainstBacks (BD-03)', () => {
+  const backs = [back({ date: '2026-08-14' }), back({ id: 'b2', date: '2026-08-12' })];
+  it('passes before and on the earliest back date', () => {
+    expect(checkDateAgainstBacks('2026-08-11', backs)).toBeNull();
+    expect(checkDateAgainstBacks('2026-08-12', backs)).toBeNull();
+  });
+  it('fails one day after the earliest back date', () => {
+    expect(checkDateAgainstBacks('2026-08-13', backs)).toMatchObject({ type: 'ValidationError', field: 'date', rule: 'parent_after_back' });
+  });
+  it('passes with no backs', () => {
+    expect(checkDateAgainstBacks('2026-08-16', [])).toBeNull();
   });
 });
 
