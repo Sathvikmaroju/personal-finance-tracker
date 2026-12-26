@@ -23,6 +23,9 @@ export type DatasetId = 'D-01' | 'D-02' | 'D-06' | 'D-08' | 'D-10';
 /** The name a `move` uses for the Outside account. */
 export const OUTSIDE = '@outside';
 
+/** The system category for card fees and interest (BD-55). */
+export const INTEREST_CATEGORY = 'Interest & charges';
+
 /** Accounts and categories are named, not identified: IDs come from the seeded generator at load time. */
 export interface GeneratedTransaction {
   ref: string;
@@ -59,6 +62,12 @@ export interface Manifest {
   receivedByMonth: Record<string, Money>;
   /** 'YYYY-MM' to the money-out corrections alone. */
   notRecordedByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the `out` rows outside `Interest & charges` (doc 23 D-06: purchases). */
+  purchasesByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the `out` rows in `Interest & charges`: fees and interest. */
+  chargesByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the `back` rows. */
+  refundsByMonth: Record<string, Money>;
 }
 
 export interface DatasetSpec {
@@ -87,6 +96,9 @@ export function buildManifest(
   const spent = new Map<string, number>();
   const received = new Map<string, number>();
   const notRecorded = new Map<string, number>();
+  const purchases = new Map<string, number>();
+  const charges = new Map<string, number>();
+  const refunds = new Map<string, number>();
   const add = (m: Map<string, number>, key: string, amount: number) => m.set(key, (m.get(key) ?? 0) + amount);
   const cards = new Set(accounts.filter((a) => a.subtype === 'card').map((a) => a.name));
   let transactionCount = 0;
@@ -111,8 +123,14 @@ export function buildManifest(
     transactionCount += 1;
     if (t.to !== null) balances.set(t.to, (balances.get(t.to) ?? 0) + t.amount);
     if (t.from !== null) balances.set(t.from, (balances.get(t.from) ?? 0) - t.amount);
-    if (t.kind === 'out') add(spent, month, t.amount);
-    if (t.kind === 'back') add(spent, month, -t.amount);
+    if (t.kind === 'out') {
+      add(spent, month, t.amount);
+      add(t.category === INTEREST_CATEGORY ? charges : purchases, month, t.amount);
+    }
+    if (t.kind === 'back') {
+      add(spent, month, -t.amount);
+      add(refunds, month, t.amount);
+    }
     if (t.kind === 'in') add(received, month, t.amount);
   }
   balances.delete(OUTSIDE);
@@ -130,5 +148,8 @@ export function buildManifest(
     spentByMonth: toRecord(spent),
     receivedByMonth: toRecord(received),
     notRecordedByMonth: toRecord(notRecorded),
+    purchasesByMonth: toRecord(purchases),
+    chargesByMonth: toRecord(charges),
+    refundsByMonth: toRecord(refunds),
   };
 }
