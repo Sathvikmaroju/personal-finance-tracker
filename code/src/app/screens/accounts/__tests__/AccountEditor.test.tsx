@@ -166,6 +166,23 @@ describe('AccountEditor, create (S-13)', () => {
     expect(await balanceOf('Overdraft')).toBe(paise(-30000));
   });
 
+  it('T-16: a card with its balance left blank cannot be saved, shows the statement hint, and zero needs a confirm', async () => {
+    await renderEditor();
+    await press(/^Money you owe/, 'radio');
+    await press(/^Credit card/, 'radio');
+    await type('Account name', 'Blank card');
+    await fireEvent.press(within(screen.getByLabelText('Payment due day')).getByRole('radio', { name: 'Day 5' }));
+    // The hint is shown under the field label and spoken as the field's hint (the label itself is hidden from TalkBack).
+    expect(screen.getByText('Your latest statement figure', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Amount currently owed')).toHaveProp('accessibilityHint', 'Your latest statement figure');
+    expect(screen.getByRole('button', { name: 'Name it and set a balance' })).toBeDisabled();
+
+    await press(/^Confirm it really is zero/, 'switch');
+    await press('Add Blank card');
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(await balanceOf('Blank card')).toBe(paise(0));
+  });
+
   it('needs the zero to be confirmed, never assumed', async () => {
     await renderEditor();
     await type('Account name', 'Empty wallet');
