@@ -1,15 +1,16 @@
 /// <reference types="node" />
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
+import { ReportReadUnstableError } from '../../../../application/reportService';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
-import type { Category } from '../../../../domain/entities';
-import { paise } from '../../../../domain/money';
+import type { Category, CategoryId } from '../../../../domain/entities';
+import { paise, type Money } from '../../../../domain/money';
 import type { Result } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { ToastHost } from '../../../components/ToastHost';
-import { ServicesProvider } from '../../../ServicesContext';
+import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { CategoriesScreen } from '../CategoriesScreen';
 import { CategoryEditorScreen } from '../CategoryEditorScreen';
@@ -25,11 +26,18 @@ function unwrap<T>(r: Result<T>): T {
 }
 
 let services: AppServices;
-const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn() };
+const navigation = {
+  navigate: jest.fn(),
+  goBack: jest.fn(),
+  addListener: jest.fn((_event: string, _listener: () => void) => () => {}),
+  setOptions: jest.fn(),
+  isFocused: () => true,
+};
 
 beforeEach(async () => {
   navigation.navigate.mockReset();
   navigation.goBack.mockReset();
+  navigation.addListener.mockClear();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   services = unwrap(
     await createServices({
@@ -41,10 +49,47 @@ beforeEach(async () => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+/** The services as a screen sees them, so a write made through them moves the write tick. */
+let screenServices: AppServices;
+function Spy() {
+  screenServices = useServices();
+  return null;
+}
+
+/** A write through the screen's services: the write tick starts a second load while the first is in flight. */
+async function writeAgain(): Promise<void> {
+  const shopping = await categoryNamed('Shopping');
+  await act(async () => {
+    unwrap(await screenServices.categories.update(shopping.id, { expectedUpdatedAt: shopping.updatedAt, icon: 'health' }));
+  });
+}
+
+/** A pushed route also gets `focus` on its first mount: call the listener as soon as it is registered. */
+function focusOnMount(): void {
+  navigation.addListener.mockImplementationOnce((event, listener) => {
+    if (event === 'focus') listener();
+    return () => {};
+  });
+}
+
+/** Replaces `reports.categoryTotals` with calls the test settles by hand, in any order. */
+function heldTotals() {
+  const calls: { resolve: (v: ReadonlyMap<CategoryId, Money>) => void; reject: (e: Error) => void }[] = [];
+  services = {
+    ...services,
+    reports: {
+      ...services.reports,
+      categoryTotals: () => new Promise((resolve, reject) => calls.push({ resolve, reject })),
+    },
+  };
+  return calls;
+}
+
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <ServicesProvider services={services}>
+        <Spy />
         <ToastHost>{children}</ToastHost>
       </ServicesProvider>
     </ThemeProvider>
@@ -114,24 +159,111 @@ describe('CategoriesScreen (S-20)', () => {
     expect(screen.getByRole('header', { name: /Money in/ })).toBeOnTheScreen();
   });
 
-  it('shows each usage count from the service, singular for one', async () => {
+  it("shows this month's spent on a spending row, spoken as NC4-32, and nothing on a money-in row", async () => {
     await spendIn('Food & Groceries', 2);
     await renderList();
-    expect(await screen.findByRole('button', { name: /^Food & Groceries, .*2 transactions$/ })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: /^Transport, .*0 transactions$/ })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: /^Salary, Money in/ })).toBeOnTheScreen();
+    expect(
+      await screen.findByRole('button', { name: 'Food & Groceries, Must-pay, ₹200 spent this month' }),
+    ).toHaveTextContent(/₹200$/);
+    expect(screen.getByRole('button', { name: 'Transport, Flexible, ₹0 spent this month' })).toHaveTextContent(/₹0$/);
+    expect(screen.getByRole('button', { name: 'Salary, Money in' })).not.toHaveTextContent(/₹/);
+    expect(screen.queryByText(/transactions?$/)).toBeNull();
   });
 
-  it('shows the singular for one transaction', async () => {
+  it("leaves last month's spending out of this month's figure", async () => {
+    await spendIn('Shopping', 1);
+    const account = (await services.accounts.listUser(false))[0]!.id;
+    const shopping = await categoryNamed('Shopping');
+    unwrap(
+      await services.transactions.record({
+        chip: 'Spent',
+        amount: paise(70000),
+        date: '2026-07-10' as never,
+        accountId: account,
+        categoryId: shopping.id,
+      }),
+    );
+    await renderList();
+    expect(await screen.findByRole('button', { name: 'Shopping, Flexible, ₹100 spent this month' })).toBeOnTheScreen();
+  });
+
+  it('keeps the minus of a negative figure', async () => {
+    const shopping = await categoryNamed('Shopping');
+    services = {
+      ...services,
+      reports: { ...services.reports, categoryTotals: async () => new Map([[shopping.id, paise(-5000)]]) },
+    };
+    await renderList();
+    expect(await screen.findByRole('button', { name: 'Shopping, Flexible, −₹50 spent this month' })).toHaveTextContent(
+      /−₹50$/,
+    );
+  });
+
+  it('reads the figures once on open, the first focus included', async () => {
+    const spy = jest.spyOn(services.reports, 'categoryTotals');
+    focusOnMount();
+    await renderList();
+    await screen.findByRole('button', { name: /^Shopping,/ });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the figures again after a write', async () => {
     await spendIn('Shopping', 1);
     await renderList();
-    expect(await screen.findByRole('button', { name: /^Shopping, .*1 transaction$/ })).toBeOnTheScreen();
+    await screen.findByRole('button', { name: 'Shopping, Flexible, ₹100 spent this month' });
+    const account = (await services.accounts.listUser(false))[0]!.id;
+    const shopping = await categoryNamed('Shopping');
+    await act(async () => {
+      await screenServices.transactions.record({
+        chip: 'Spent',
+        amount: paise(10000),
+        date: services.clock.today(),
+        accountId: account,
+        categoryId: shopping.id,
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Shopping, Flexible, ₹200 spent this month' })).toBeOnTheScreen();
   });
 
-  it('shows the must-pay and repeats subs from the prototype', async () => {
+  it.each([
+    ['answers', 'success'],
+    ['fails', 'failure'],
+  ])('ignores an older read that %s after a newer one', async (_verb, outcome) => {
+    const calls = heldTotals();
+    const shopping = await categoryNamed('Shopping');
     await renderList();
-    expect(await screen.findByRole('button', { name: /^Home & Rent, Must-pay · repeats/ })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: /^Shopping, Flexible,/ })).toBeOnTheScreen();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await writeAgain();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await act(async () => calls[1]!.resolve(new Map([[shopping.id, paise(30000)]])));
+    await screen.findByRole('button', { name: 'Shopping, Flexible, ₹300 spent this month' });
+    await act(async () => {
+      if (outcome === 'success') calls[0]!.resolve(new Map([[shopping.id, paise(10000)]]));
+      else calls[0]!.reject(new Error('disk gone'));
+    });
+    expect(screen.getByRole('button', { name: 'Shopping, Flexible, ₹300 spent this month' })).toBeOnTheScreen();
+    expect(screen.queryByText('This could not be loaded. Try again.')).toBeNull();
+  });
+
+  it.each([
+    ['an unstable read', new ReportReadUnstableError()],
+    ['any other rejection', new Error('disk gone')],
+  ])('shows Error with Retry for %s of the figures', async (_what, error) => {
+    const spy = jest.spyOn(services.reports, 'categoryTotals').mockRejectedValueOnce(error);
+    await renderList();
+    expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Shopping,/ })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: /^Shopping,/ })).toBeOnTheScreen();
+    expect(spy).toHaveBeenCalledWith('this');
+  });
+
+  it('shows the must-pay and repeats subs from the prototype and speaks both forms', async () => {
+    await renderList();
+    expect(
+      await screen.findByRole('button', { name: 'Home & Rent, Must-pay, repeats, ₹0 spent this month' }),
+    ).toHaveTextContent(/Must-pay · repeats/);
+    expect(screen.getByRole('button', { name: 'Shopping, Flexible, ₹0 spent this month' })).toBeOnTheScreen();
   });
 
   it('opens the editor for a row and the new-category screen from the button', async () => {
@@ -266,6 +398,88 @@ describe('CategoryEditorScreen, existing category (S-21)', () => {
   it('reports a category that no longer exists', async () => {
     await renderEditor('missing-id');
     expect(await screen.findByText('That category could not be found')).toBeOnTheScreen();
+  });
+});
+
+describe('CategoryEditorScreen, This month (brief 5.10)', () => {
+  const spentRow = (amount: string) => screen.findByRole('button', { name: `Spent, ${amount}` });
+
+  it("shows this month's spent and opens the category screen", async () => {
+    await spendIn('Shopping', 2);
+    const shopping = await categoryNamed('Shopping');
+    await renderEditor(shopping.id);
+    const row = await spentRow('₹200');
+    expect(screen.getByRole('header', { name: 'This month' })).toBeOnTheScreen();
+    expect(screen.queryByText('A typical month')).toBeNull();
+    await fireEvent.press(row);
+    expect(navigation.navigate).toHaveBeenCalledWith('CategoryReport', { month: 'this', categoryId: shopping.id });
+  });
+
+  it('reads the figure once on open, the first focus included', async () => {
+    const spy = jest.spyOn(services.reports, 'categoryTotals');
+    const shopping = await categoryNamed('Shopping');
+    focusOnMount();
+    await renderEditor(shopping.id);
+    await spentRow('₹0');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no This month section for a Money in category', async () => {
+    const salary = await categoryNamed('Salary');
+    await renderEditor(salary.id);
+    await screen.findByRole('button', { name: /^Salary,/ });
+    expect(screen.queryByRole('header', { name: 'This month' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Spent,/ })).toBeNull();
+  });
+
+  it('reads the figure again after a write', async () => {
+    await spendIn('Shopping', 1);
+    const shopping = await categoryNamed('Shopping');
+    await renderEditor(shopping.id);
+    await spentRow('₹100');
+    const account = (await services.accounts.listUser(false))[0]!.id;
+    await act(async () => {
+      await screenServices.transactions.record({
+        chip: 'Spent',
+        amount: paise(10000),
+        date: services.clock.today(),
+        accountId: account,
+        categoryId: shopping.id,
+      });
+    });
+    expect(await spentRow('₹200')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['answers', 'success'],
+    ['fails', 'failure'],
+  ])('ignores an older read that %s after a newer one', async (_verb, outcome) => {
+    const calls = heldTotals();
+    const shopping = await categoryNamed('Shopping');
+    await renderEditor(shopping.id);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await writeAgain();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await act(async () => calls[1]!.resolve(new Map([[shopping.id, paise(30000)]])));
+    await spentRow('₹300');
+    await act(async () => {
+      if (outcome === 'success') calls[0]!.resolve(new Map([[shopping.id, paise(10000)]]));
+      else calls[0]!.reject(new Error('disk gone'));
+    });
+    expect(await spentRow('₹300')).toBeOnTheScreen();
+    expect(screen.queryByText('This could not be loaded. Try again.')).toBeNull();
+  });
+
+  it.each([
+    ['an unstable read', new ReportReadUnstableError()],
+    ['any other rejection', new Error('disk gone')],
+  ])('shows Error with Retry for %s of the figure', async (_what, error) => {
+    const shopping = await categoryNamed('Shopping');
+    jest.spyOn(services.reports, 'categoryTotals').mockRejectedValueOnce(error);
+    await renderEditor(shopping.id);
+    expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(await spentRow('₹0')).toBeOnTheScreen();
   });
 });
 

@@ -25,7 +25,7 @@ function unwrap<T>(r: Result<T>): T {
 
 let services: AppServices;
 let db: ReturnType<typeof openNodeSqliteDatabase>;
-const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn() };
+const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn(), isFocused: () => true };
 
 beforeEach(async () => {
   navigation.goBack.mockReset();

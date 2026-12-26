@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { CategoryWithUsage } from '../../../application/categoryService';
+import type { CategoryId } from '../../../domain/entities';
+import { isNegative, paise, type Money } from '../../../domain/money';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Row, RowGroup } from '../../components/RowGroup';
+import { formatMoneyRow } from '../../format/money';
 import type { SettingsStackParamList } from '../../navigation/routes';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Categories'>;
@@ -15,51 +19,58 @@ export function sortAToZ<T extends { name: string }>(categories: readonly T[]): 
   return [...categories].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 }
 
-/** NC-6 (BD-51): "N transactions" / "1 transaction". */
-export function transactionCount(n: number): string {
-  return n === 1 ? '1 transaction' : `${n} transactions`;
+/** A category's month figure (brief 5.10). It keeps the minus of a negative value (MT4-3). */
+export function monthFigure(amount: Money): string {
+  return formatMoneyRow(amount, isNegative(amount) ? '−' : 'none');
 }
+
+const behaviour = (c: CategoryWithUsage): string => (c.essentialDefault ? 'Must-pay' : 'Flexible');
 
 /** Prototype 3816: "Money in", or "Must-pay" / "Flexible", plus " · repeats". */
 function subFor(c: CategoryWithUsage): string {
   if (c.kind === 'in') return 'Money in';
-  return (c.essentialDefault ? 'Must-pay' : 'Flexible') + (c.repeatingDefault ? ' · repeats' : '');
+  return behaviour(c) + (c.repeatingDefault ? ' · repeats' : '');
 }
 
 /**
- * S-20 (prototype `scr_categories` 3813): the categories grouped by kind, A to Z, each with its usage count.
- * System categories are not listed (prototype 3819-3820; the service hides them unless asked). Merge and delete
+ * S-20 (prototype `scr_categories` 3813): the categories grouped by kind, A to Z. A spending row shows this month's
+ * spent (3817); a money-in row shows no figure. System categories are not listed (prototype 3819-3820; the service hides them unless asked). Merge and delete
  * live on the editor (Task 34).
  */
 export function CategoriesScreen({ navigation }: Props) {
-  const { categories } = useServices();
-  const [rows, setRows] = useState<CategoryWithUsage[] | null>(null);
+  const { categories, reports } = useServices();
+  const [data, setData] = useState<{ rows: CategoryWithUsage[]; totals: ReadonlyMap<CategoryId, Money> } | null>(null);
   const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isLatest: () => boolean) => {
     try {
-      setRows(await categories.list());
+      const [rows, totals] = await Promise.all([categories.list(), reports.categoryTotals('this')]);
+      if (!isLatest()) return false;
+      setData({ rows, totals });
       setFailed(false);
+      return true;
     } catch {
       // A rejected read: a plain message and Retry, never the raw error (it could echo user data, doc 20 §3).
+      if (!isLatest()) return false;
+      setData(null);
       setFailed(true);
+      return false;
     }
-  }, [categories]);
+  }, [categories, reports]);
 
-  // Load on mount, and again whenever the editor returns here with a change.
-  useEffect(() => {
-    void load();
-    return navigation.addListener('focus', () => void load());
-  }, [load, navigation]);
+  // Loads on mount, on return here after a change, and after a write.
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   if (failed) {
     return (
       <ScreenBody>
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
       </ScreenBody>
     );
   }
-  if (rows === null) return <ScreenBody>{null}</ScreenBody>;
+  if (data === null) return <ScreenBody>{null}</ScreenBody>;
+  const { rows, totals } = data;
 
   const sections = [
     { title: 'Money out', items: sortAToZ(rows.filter((c) => c.kind === 'out')) },
@@ -73,17 +84,27 @@ export function CategoriesScreen({ navigation }: Props) {
         <Section key={section.title} title={section.title} aside={String(section.items.length)}>
           {section.items.length > 0 ? (
             <RowGroup>
-              {section.items.map((c) => (
-                <Row
-                  key={c.id}
-                  title={c.name}
-                  sub={subFor(c)}
-                  amount={transactionCount(c.usageCount)}
-                  iconName={c.icon}
-                  chevron
-                  onPress={() => navigation.navigate('CategoryEditor', { categoryId: c.id })}
-                />
-              ))}
+              {section.items.map((c) => {
+                // A category with nothing this month has no entry in the totals.
+                const spent = c.kind === 'out' ? monthFigure(totals.get(c.id) ?? paise(0)) : undefined;
+                return (
+                  <Row
+                    key={c.id}
+                    title={c.name}
+                    sub={subFor(c)}
+                    amount={spent}
+                    // NC4-32, with "repeats" spoken as it is shown.
+                    accessibilityLabel={
+                      spent === undefined
+                        ? undefined
+                        : `${c.name}, ${behaviour(c)}${c.repeatingDefault ? ', repeats' : ''}, ${spent} spent this month`
+                    }
+                    iconName={c.icon}
+                    chevron
+                    onPress={() => navigation.navigate('CategoryEditor', { categoryId: c.id })}
+                  />
+                );
+              })}
             </RowGroup>
           ) : null}
         </Section>

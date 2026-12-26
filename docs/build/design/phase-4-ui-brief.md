@@ -505,7 +505,7 @@ Loans (D-03c); Plan tab and hub, Left to spend, limits (PL4-1 to PL4-3); typical
 | NC4-29 | "Period" (panel row key) | NEW (word of 265) |
 | NC4-30 | "Version 1.0 · Built for Android" | 3915, "Data format 3" cut (schema is v1) |
 | NC4-31 | "That needs 24 complete months — {n} to go." | 4277, cut |
-| NC4-32 | "{name}, {Must-pay or Flexible}, ₹X spent this month" | NEW (pattern 4668) |
+| NC4-32 | "{name}, {Must-pay or Flexible}, ₹X spent this month"; a repeating category adds ", repeats" after Must-pay or Flexible (amended 2026-12-27, P4-T22 review: it was spoken before, WCAG 1.3.1) | NEW (pattern 4668) |
 | ND4-1 | "Where it goes" link row under "Every category" (PL4-6, FX-15) | NEW layout |
 | ND4-2 | "Revised" chip under the hero note; tap shows the note inline; past periods only | NEW layout |
 | ND4-3 | Explanation panel on the bottom sheet | NEW (pattern 577-590) |

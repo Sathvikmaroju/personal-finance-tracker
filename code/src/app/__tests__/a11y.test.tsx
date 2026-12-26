@@ -226,6 +226,7 @@ function mockNavigation() {
     popToTop: jest.fn(),
     setOptions: jest.fn(),
     addListener: jest.fn(() => () => {}),
+    isFocused: jest.fn(() => true),
   };
 }
 type MockNavigation = Omit<ReturnType<typeof mockNavigation>, 'setOptions'> & { setOptions: (options: Record<string, unknown>) => void };

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CategoryWithUsage } from '../../../application/categoryService';
-import type { CategoryKind } from '../../../domain/entities';
+import type { CategoryId, CategoryKind } from '../../../domain/entities';
 import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
 import { storageError } from '../../../domain/errors';
 import { ICON_KEYS, type IconKey } from '../../../domain/icons';
+import { paise, type Money } from '../../../domain/money';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -17,15 +18,18 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
-import type { SettingsStackParamList } from '../../navigation/routes';
-import { useServices } from '../../ServicesContext';
+import type { ReportRoutes, SettingsStackParamList } from '../../navigation/routes';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
+import { monthFigure } from './CategoriesScreen';
 import { MergeCategorySheet } from './MergeCategorySheet';
 import { RenameCategorySheet } from './RenameCategorySheet';
 
-type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
+// "Spent" opens the category screen (brief 5.10), so this stack also needs that report route.
+type Props = NativeStackScreenProps<SettingsStackParamList & Pick<ReportRoutes, 'CategoryReport'>, 'CategoryEditor'>;
 
 /** The prototype's 12 pickable icons (2876 `icons`): the first 12 keys, `food` to `other`. */
 const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
@@ -203,8 +207,9 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
 }
 
 function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<Props, 'navigation'>) {
-  const { categories } = useServices();
+  const { categories, reports } = useServices();
   const [category, setCategory] = useState<CategoryWithUsage | null | undefined>(undefined);
+  const [spent, setSpent] = useState<Money>(paise(0));
   const [renaming, setRenaming] = useState(false);
   const [failed, setFailed] = useState(false);
   const [targets, setTargets] = useState<readonly { id: string; name: string }[]>([]);
@@ -215,34 +220,44 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
   const toast = useToast();
   const { colors, type } = useTheme();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isLatest: () => boolean) => {
     // A system category is not editable (T-101) and not listed, so it is as good as missing here.
     try {
       const found = (await categories.list({ includeSystem: true })).find((c) => c.id === categoryId);
       const editable = found !== undefined && !found.isSystem ? found : null;
-      setCategory(editable);
-      setFailed(false);
       // BD-10: every other category of the same kind, with no cap.
-      setTargets(editable === null ? [] : await categories.mergeTargets(editable.id));
-      if (editable !== null) {
-        const use = await categories.usage(editable.id);
-        setUsedElsewhere(use.commitments + use.spendingLimits > 0);
-      }
+      const [mergeable, use, totals] =
+        editable === null
+          ? [[], null, null]
+          : await Promise.all([
+              categories.mergeTargets(editable.id),
+              categories.usage(editable.id),
+              editable.kind === 'out' ? reports.categoryTotals('this') : null,
+            ]);
+      if (!isLatest()) return false;
+      setCategory(editable);
+      setTargets(mergeable);
+      setUsedElsewhere(use !== null && use.commitments + use.spendingLimits > 0);
+      setSpent(totals?.get(categoryId as CategoryId) ?? paise(0));
+      setFailed(false);
       if (editable !== null) navigation.setOptions({ title: editable.name });
+      return true;
     } catch {
       // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).
+      if (!isLatest()) return false;
       setFailed(true);
+      return false;
     }
-  }, [categories, categoryId, navigation]);
+  }, [categories, reports, categoryId, navigation]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // On mount, on return from the category screen, and after a write.
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   if (failed) {
     return (
       <ScreenBody>
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
       </ScreenBody>
     );
   }
@@ -263,7 +278,7 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
     } catch {
       toast.show(storageError('write_failed').message);
     }
-    await load();
+    await reload();
   };
 
   const n = category.usageCount;
@@ -298,6 +313,18 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       <Section title="Icon">
         <IconGrid value={category.icon} onPick={(icon) => void change({ icon })} />
       </Section>
+      {category.kind === 'out' ? (
+        <Section title="This month">
+          <RowGroup>
+            <Row
+              title="Spent"
+              amount={monthFigure(spent)}
+              chevron
+              onPress={() => navigation.navigate('CategoryReport', { month: 'this', categoryId: category.id })}
+            />
+          </RowGroup>
+        </Section>
+      ) : null}
       {targets.length > 0 ? (
         <Section title="Merge">
           <RowGroup>
@@ -341,7 +368,7 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
         visible={renaming}
         category={category}
         onClose={() => setRenaming(false)}
-        onRenamed={() => void load()}
+        onRenamed={() => void reload()}
       />
     </ScreenBody>
   );
