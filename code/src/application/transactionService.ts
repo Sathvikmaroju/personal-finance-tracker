@@ -9,22 +9,33 @@
  * equal to the uses it gains and loses, in the same write. Every payee row a write changes is declared in
  * `otherRows`, so the Writer reads it back by ID. `interestAmount` is deferred (D-03c).
  *
+ * Balance checks (Phase 3 T10, EX-05, doc 04 §5): editing a correction's amount moves its check's difference, and
+ * deleting a correction reverts its check to `ignored`, both in the same write and declared in `otherRows`.
+ *
  * Undo (phase-2 Task 18, D-02): each of the five writes registers its undo after commit, from the Writer's outcome.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
+import { balanceCheckRepository, balanceCheckSnapshot } from '../data/repositories/balanceCheckRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
 import { payeeRepository, payeeSnapshot } from '../data/repositories/payeeRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { PreparedWrite, Writer } from '../data/writer';
+import { differenceAfterEdit } from '../domain/balanceCheck';
 import type { RowChange } from '../domain/changeSet';
-import type { AccountId, CategoryId, PayeeId, Transaction, TransactionId } from '../domain/entities';
+import type { AccountId, BalanceCheck, CategoryId, PayeeId, Transaction, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
 import { sumMoney, ZERO_MONEY, type Money } from '../domain/money';
 import { normalizePayeeName, validatePayeeName, type Payee } from '../domain/payees';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, HhMm, IdGenerator, IsoDate, IsoTimestamp } from '../domain/time';
-import { applyEdit, checkAmountAgainstBacks, duplicateToToday, type EditFields } from '../domain/validation/editRules';
+import {
+  applyEdit,
+  checkAmountAgainstBacks,
+  checkDateAgainstBacks,
+  duplicateToToday,
+  type EditFields,
+} from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
 import { reachLinked } from './linkedRows';
 import type { UndoLabel, UndoService } from './undoService';
@@ -204,6 +215,19 @@ function payeeChanges(tx: SqlExecutor, at: IsoTimestamp, newId: IdGenerator) {
   };
 }
 
+/** A balance check a transaction write changes: the stored row and the row it becomes. */
+interface CheckUpdate {
+  before: BalanceCheck;
+  after: BalanceCheck;
+}
+
+export const checkRowChange = ({ before, after }: CheckUpdate): RowChange => ({
+  table: 'balance_checks',
+  id: before.id,
+  before: balanceCheckSnapshot(before),
+  after: balanceCheckSnapshot(after),
+});
+
 /** The accounts the rows name, each once: a write plan's `touchedAccountIds` (also the undo's, Task 18). */
 export const sidesOf = (...rows: Transaction[]): AccountId[] =>
   [...new Set(rows.flatMap((t) => [t.fromAccountId, t.toAccountId]).filter((id): id is AccountId => id !== null))];
@@ -366,6 +390,9 @@ export function createTransactionService(deps: {
         if (!edited.ok) return edited;
         const below = checkAmountAgainstBacks(edited.value.amount, backs);
         if (below) return err(below);
+        // BD-03: a purchase cannot be moved past money that already came back.
+        const late = edited.value.date === before.date ? null : checkDateAgainstBacks(edited.value.date, backs);
+        if (late) return err(late);
 
         // A `back` is checked against its parent and the parent's other backs (INV-06).
         let backParent: Transaction | null = null;
@@ -398,16 +425,25 @@ export function createTransactionService(deps: {
         }
         const payeePlan = payees.plan();
 
+        // EX-05 (T-84): a correction's new amount moves its check's difference in the same write.
+        const check =
+          before.kind === 'correction' && after.amount !== before.amount
+            ? await balanceCheckRepository(tx).findByResultingTransaction(id)
+            : null;
+        const checkUpdate =
+          check === null ? null : { before: check, after: { ...check, difference: differenceAfterEdit(check.difference, after.amount) } };
+
         return ok({
           plan: {
             touchedAccountIds: sidesOf(before, after),
             insertedTransactions: [],
             updatedTransactions: [{ before, after }],
-            otherRows: payeePlan.otherRows,
+            otherRows: checkUpdate === null ? payeePlan.otherRows : [...payeePlan.otherRows, checkRowChange(checkUpdate)],
           },
           run: async (ex: SqlExecutor) => {
             await payeePlan.write(ex);
             await transactionRepository(ex).update(after);
+            if (checkUpdate !== null) await balanceCheckRepository(ex).update(checkUpdate.after);
           },
         });
       });
@@ -433,13 +469,26 @@ export function createTransactionService(deps: {
           if (failed) return err(failed);
         }
         const payeePlan = payees.plan();
+        // Doc 04 §5: a deleted correction's check stays, as `ignored` with no transaction.
+        const checkUpdates: CheckUpdate[] = [];
+        for (const t of rows) {
+          const check = t.kind === 'correction' ? await balanceCheckRepository(tx).findByResultingTransaction(t.id) : null;
+          if (check !== null) checkUpdates.push({ before: check, after: { ...check, outcome: 'ignored', resultingTransactionId: null } });
+        }
         // Backs before their parent: the RESTRICT foreign key on back_of_id refuses the parent first.
         const ordered = [...rows.filter((t) => t.backOfId !== null), ...rows.filter((t) => t.backOfId === null)];
 
         return ok({
-          plan: { touchedAccountIds: sidesOf(...rows), insertedTransactions: [], deletedTransactions: ordered, otherRows: payeePlan.otherRows },
+          plan: {
+            touchedAccountIds: sidesOf(...rows),
+            insertedTransactions: [],
+            deletedTransactions: ordered,
+            otherRows: [...payeePlan.otherRows, ...checkUpdates.map(checkRowChange)],
+          },
           run: async (ex: SqlExecutor): Promise<DeleteOutcome> => {
             await payeePlan.write(ex);
+            // Stop naming a correction before deleting it: ON DELETE SET NULL would be an undeclared change.
+            for (const c of checkUpdates) await balanceCheckRepository(ex).update(c.after);
             for (const t of ordered) await transactionRepository(ex).deleteById(t.id);
             return { deletedIds: [root.id, ...rows.filter((t) => t.id !== root.id).map((t) => t.id)], linkedDeleted };
           },

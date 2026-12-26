@@ -30,7 +30,7 @@ import { compareMoney, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoDate } from '../domain/time';
 import { validateTransaction } from '../domain/validation/transactionValidator';
-import { loadValidationContext } from './transactionService';
+import { checkRowChange, loadValidationContext } from './transactionService';
 import type { UndoService } from './undoService';
 
 export interface BalanceCheckPrompt {
@@ -173,7 +173,7 @@ export function createBalanceCheckService(deps: {
             touchedAccountIds: [check.accountId],
             insertedTransactions: [],
             deletedTransactions: [correction],
-            otherRows: [{ table: 'balance_checks' as const, id: check.id, before: balanceCheckSnapshot(check), after: balanceCheckSnapshot(after) }],
+            otherRows: [checkRowChange({ before: check, after })],
           },
           run: async (ex: SqlExecutor) => {
             await balanceCheckRepository(ex).update(after); // stop naming the correction first: no SET NULL action
