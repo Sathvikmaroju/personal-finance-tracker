@@ -633,7 +633,7 @@ describe('the audit itself', () => {
     unwrap(await services.preferences.setHideAll(false));
     await render(stack('Accounts', (nav) => <AccountsScreen navigation={nav as never} />));
     await screen.findByText('What you have');
-    expect(snapshot().labels).toContain('Wallet, Private · Cash, Amount hidden');
+    expect(snapshot().labels).toContain('Wallet, Private · Cash · never checked, Amount hidden');
   });
 
   it('flags a money row with no sign word', () => {

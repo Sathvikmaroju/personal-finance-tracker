@@ -1,3 +1,4 @@
+import type { LastCheck, LastCheckState } from '../../../domain/balanceCheck';
 import type { Account, Category, Transaction } from '../../../domain/entities';
 import { paise } from '../../../domain/money';
 import { MASKED, MASKED_LABEL } from '../../format/money';
@@ -77,5 +78,47 @@ describe('buildAccountDetailModel (S-12, G-61)', () => {
   it('flags an archived account', () => {
     const a = account({ isArchived: true });
     expect(buildAccountDetailModel(a, paise(0), [], ctx(a)).archived).toBe(true);
+  });
+});
+
+describe('buildAccountDetailModel: the last balance check (prototype 3803-3805, Phase 3 brief §5.2)', () => {
+  const check = (state: LastCheckState, difference = -34000, checkedAt = '2026-08-12T09:00:00+05:30'): LastCheck => ({
+    checkId: 'c1', checkedAt, difference: paise(difference), state, canUndo: state === 'fixed',
+  });
+  const build = (a: Account, last: LastCheck | null) => buildAccountDetailModel(a, paise(0), [], ctx(a), last);
+
+  it('says so when the account was never checked, and offers no Undo', () => {
+    const m = build(account(), null);
+    expect(m.checkNote).toBe('You have never checked this account against reality.');
+    expect(m.canCheck).toBe(true);
+    expect(m.undoCheckId).toBeNull();
+  });
+
+  it('reads each outcome, with the gap size unsigned; only a fix can be undone', () => {
+    const matched = build(account(), check('matched', 0));
+    expect(matched.checkNote).toBe('Last checked 12 Aug — it matched.');
+    expect(matched.undoCheckId).toBeNull();
+    const fixed = build(account(), check('fixed'));
+    expect(fixed.checkNote).toBe('Last checked 12 Aug — a gap of ₹340 was recorded.');
+    expect(fixed.undoCheckId).toBe('c1');
+    expect(build(account(), check('fixed', 34000)).checkNote).toBe('Last checked 12 Aug — a gap of ₹340 was recorded.');
+    const notFixed = build(account(), check('notFixed'));
+    expect(notFixed.checkNote).toBe('Last checked 12 Aug — the gap was not recorded.');
+    expect(notFixed.undoCheckId).toBeNull();
+  });
+
+  it('adds the year for an older check, and never says "Today"', () => {
+    expect(build(account(), check('matched', 0, '2025-08-12T09:00:00+05:30')).checkNote).toBe('Last checked 12 Aug 2025 — it matched.');
+    expect(build(account(), check('matched', 0, '2026-08-16T09:00:00+05:30')).checkNote).toBe('Last checked 16 Aug — it matched.');
+  });
+
+  it('keeps the gap visible on a private account (D-05c)', () => {
+    expect(build(account({ isPrivate: true }), check('fixed')).checkNote).toBe('Last checked 12 Aug — a gap of ₹340 was recorded.');
+  });
+
+  it('offers neither action on an archived account (BD-48)', () => {
+    const m = build(account({ isArchived: true }), check('fixed'));
+    expect(m.canCheck).toBe(false);
+    expect(m.undoCheckId).toBeNull();
   });
 });

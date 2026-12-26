@@ -89,7 +89,7 @@ async function renderScreen(services: AppServices, navigation = mockNavigation()
   return { ...utils, navigation };
 }
 
-const BANK = 'HDFC Bank, Bank account, ₹42,500';
+const BANK = 'HDFC Bank, Bank account · never checked, ₹42,500';
 
 describe('AccountsScreen (S-11)', () => {
   it('shows the hero from the service through formatMoneyRow, with the P0 note', async () => {
@@ -109,8 +109,8 @@ describe('AccountsScreen (S-11)', () => {
     const summary = await s.accounts.summary();
     await renderScreen(s);
     expect(await screen.findByRole('button', { name: BANK })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Cash, Cash, ₹1,200' })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Rainy day, Savings, ₹10,000' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Cash, Cash · never checked, ₹1,200' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Rainy day, Savings · never checked, ₹10,000' })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'What you have' })).toBeOnTheScreen();
     expect(screen.getByText(formatMoneyRow(summary.whatYouHave, 'none'))).toBeOnTheScreen();
     expect(screen.getByText('₹54,500')).toBeOnTheScreen(); // includes Savings (BD-23)
@@ -120,7 +120,7 @@ describe('AccountsScreen (S-11)', () => {
     const s = await realServices();
     await seed(s);
     await renderScreen(s);
-    expect(await screen.findByText('Private · Wallet')).toBeOnTheScreen();
+    expect(await screen.findByText('Private · Wallet · never checked')).toBeOnTheScreen();
   });
 
   it('reads an owed card as "owed ₹18,400" (word first) under "What you owe"', async () => {
@@ -145,7 +145,7 @@ describe('AccountsScreen (S-11)', () => {
     const s = await realServices();
     await seed(s);
     await renderScreen(s);
-    const row = await screen.findByRole('button', { name: `PhonePe, Private · Wallet, ${MASKED_LABEL}` });
+    const row = await screen.findByRole('button', { name: `PhonePe, Private · Wallet · never checked, ${MASKED_LABEL}` });
     expect(within(row).getByText(MASKED)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: BANK })).toBeOnTheScreen();
   });
@@ -157,7 +157,7 @@ describe('AccountsScreen (S-11)', () => {
     await fireEvent.press(await screen.findByRole('switch', { name: 'Hide all', checked: false }));
 
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Hide all', checked: true })).toBeOnTheScreen());
-    for (const name of ['HDFC Bank, Bank account', 'Cash, Cash', 'Rainy day, Savings', 'Axis card, Credit card']) {
+    for (const name of ['HDFC Bank, Bank account · never checked', 'Cash, Cash · never checked', 'Rainy day, Savings · never checked', 'Axis card, Credit card']) {
       const row = screen.getByRole('button', { name: `${name}, ${MASKED_LABEL}` });
       expect(within(row).getByText(MASKED)).toBeOnTheScreen();
     }
@@ -170,7 +170,7 @@ describe('AccountsScreen (S-11)', () => {
     await view.unmount();
     await renderScreen(s);
     expect(await screen.findByRole('switch', { name: 'Hide all', checked: true })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: `HDFC Bank, Bank account, ${MASKED_LABEL}` })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: `HDFC Bank, Bank account · never checked, ${MASKED_LABEL}` })).toBeOnTheScreen();
   });
 
   it('turns Hide all off again and shows the balances', async () => {
@@ -219,7 +219,23 @@ describe('AccountsScreen (S-11)', () => {
     const onFocus = (navigation.addListener.mock.calls as unknown as [string, () => void][])[0][1];
     unwrap(await s.accounts.create({ name: 'Wallet two', subtype: 'cash', openingBalance: paise(500000) }));
     onFocus();
-    expect(await screen.findByRole('button', { name: 'Wallet two, Cash, ₹5,000' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Wallet two, Cash · never checked, ₹5,000' })).toBeOnTheScreen();
+  });
+});
+
+describe('AccountsScreen: the checked date (prototype 3691, 3700)', () => {
+  it('asset rows say when they were checked or "never checked"; an owed row keeps its subtype', async () => {
+    const s = await realServices();
+    await seed(s);
+    const byName = new Map((await s.accounts.listActive()).map((a) => [a.name, a.id] as const));
+    unwrap(await s.balanceChecks.submit(byName.get('HDFC Bank')!, paise(4250000), paise(4250000)));
+    unwrap(await s.balanceChecks.submit(byName.get('PhonePe')!, paise(80000), paise(80000)));
+    unwrap(await s.balanceChecks.submit(byName.get('Axis card')!, paise(-1840000), paise(-1840000)));
+    await renderScreen(s);
+    expect(await screen.findByRole('button', { name: 'HDFC Bank, Bank account · checked 16 Aug, ₹42,500' })).toBeOnTheScreen();
+    expect(screen.getByText('Private · Wallet · checked 16 Aug')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Cash, Cash · never checked, ₹1,200' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Axis card, Credit card, owed ₹18,400' })).toBeOnTheScreen();
   });
 });
 
@@ -289,6 +305,7 @@ describe('AccountsScreen: loading', () => {
     const s = {
       accounts: { listWithBalances: () => never, summary: () => never },
       preferences: { get: () => never },
+      balanceChecks: { lastChecks: () => never },
     };
     return s as unknown as AppServices;
   };
@@ -333,7 +350,7 @@ describe('AccountsScreen: Hide all in the header (BD-16)', () => {
       await renderScreen(s);
       expect(await screen.findByRole('button', { name: BANK })).toBeOnTheScreen();
       await spendObserved(500);
-      expect(await screen.findByRole('button', { name: 'HDFC Bank, Bank account, ₹42,000' })).toBeOnTheScreen();
+      expect(await screen.findByRole('button', { name: 'HDFC Bank, Bank account · never checked, ₹42,000' })).toBeOnTheScreen();
     });
 
     it('does not reload on a write while unfocused', async () => {

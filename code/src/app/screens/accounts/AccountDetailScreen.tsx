@@ -1,15 +1,18 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View, type HostInstance } from 'react-native';
+import { storageError } from '../../../domain/errors';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
+import { useToast } from '../../components/ToastHost';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { ARCHIVED_BANNER, buildAccountDetailModel, type AccountDetailModel } from '../../viewmodels/accountDetailModel';
+import { BalanceCheckSheet } from './BalanceCheckSheet';
 
 /** Route `AccountDetail { accountId }` of the Home stack (S-12). The title is the account name, set once it loads. */
 type Props = {
@@ -20,19 +23,25 @@ type Props = {
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last button. */
 
 /**
- * S-12: the balance, the last 12 entries (no running balance, G-61), "See all in Transactions", and "Archive or
- * rename". An archived account is read-only: a banner and "Bring this account back" (BD-48). Reloads on focus only when
- * something was written since the last read (`dataVersion`), so a return is quiet. A failed read shows an inline error
- * with Retry; nothing here throws.
+ * S-12: the balance and its last check, "Check this balance", "Undo this fix" while the latest check is a fix (BD-58),
+ * the last 12 entries (no running balance, G-61), "See all in Transactions", and "Archive or rename". An archived
+ * account is read-only: a banner and "Bring this account back" (BD-48). Reloads on focus only when something was
+ * written since the last read (`dataVersion`), so a return is quiet. A failed read shows an inline error with Retry;
+ * nothing here throws.
  */
 export function AccountDetailScreen({ navigation, route }: Props) {
   const { accountId } = route.params;
-  const { accounts, transactionQuery, categories, preferences, clock } = useServices();
+  const { accounts, transactionQuery, categories, preferences, balanceChecks, clock } = useServices();
+  const toast = useToast();
   const { colors, type, space, radius } = useTheme();
   const bottomClearance = useBottomClearance();
   const [model, setModel] = useState<AccountDetailModel | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** `opening` keys the check sheet, so each opening starts empty; 0 means it was never opened. */
+  const [sheet, setSheet] = useState({ visible: false, opening: 0 });
+  const checkButton = useRef<HostInstance>(null);
+  const undoing = useRef(false);
   /** The `canonical_version` the screen was read at: a return reloads only when it has moved. */
   const loadedVersion = useRef<number | null>(null);
   const loading = useRef(false);
@@ -45,17 +54,19 @@ export function AccountDetailScreen({ navigation, route }: Props) {
     try {
       // Read before the data, so a write that lands mid-load leaves the stored version behind and the next return reloads.
       const version = await transactionQuery.dataVersion();
-      const [list, page, categoryList, prefs] = await Promise.all([
+      const [list, page, categoryList, prefs, lastChecks] = await Promise.all([
         accounts.listWithBalances(true),
         // One read: the first page holds the newest rows (the model keeps 12) and the payee names their titles need.
         transactionQuery.list({ accountId, period: 'all' }),
         categories.list({ includeSystem: true }),
         preferences.get(),
+        // Not `prepare`: it refuses an archived account, whose note still shows.
+        balanceChecks.lastChecks(),
       ]);
       if (mine !== generation.current) return;
       const found = list.find(({ account }) => account.id === accountId);
       if (found === undefined) throw new Error('account not found');
-      const next = buildAccountDetailModel(found.account, found.balance, page.rows, {
+      const context = {
         accounts: new Map(list.map(({ account }) => [account.id, account] as const)),
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         payeeNames: page.payeeNames,
@@ -64,7 +75,8 @@ export function AccountDetailScreen({ navigation, route }: Props) {
         hideAll: prefs.hideAll,
         showNotes: prefs.showNotes,
         today: clock.today(),
-      });
+      };
+      const next = buildAccountDetailModel(found.account, found.balance, page.rows, context, lastChecks.get(accountId) ?? null);
       loadedVersion.current = version;
       setModel(next);
       setLoadFailed(false);
@@ -75,7 +87,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
     } finally {
       if (mine === generation.current) loading.current = false;
     }
-  }, [accounts, transactionQuery, categories, preferences, clock, accountId, navigation]);
+  }, [accounts, transactionQuery, categories, preferences, balanceChecks, clock, accountId, navigation]);
 
   useEffect(() => {
     void load();
@@ -104,6 +116,25 @@ export function AccountDetailScreen({ navigation, route }: Props) {
     await load();
   }, [accounts, accountId, load]);
 
+  const undoFix = useCallback(
+    async (checkId: string) => {
+      if (undoing.current) return;
+      undoing.current = true;
+      setNotice(null);
+      try {
+        const result = await balanceChecks.undo(checkId);
+        if (result.ok) toast.show('Fix undone');
+        else setNotice(result.error.message);
+      } catch {
+        setNotice(storageError('write_failed').message);
+      }
+      // Also after a refusal: it means the screen is out of date.
+      await load();
+      undoing.current = false;
+    },
+    [balanceChecks, toast, load],
+  );
+
   if (loadFailed) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }} accessibilityLiveRegion="assertive">
@@ -112,6 +143,8 @@ export function AccountDetailScreen({ navigation, route }: Props) {
     );
   }
   if (model === null) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+
+  const { undoCheckId } = model;
 
   return (
     <ScrollView
@@ -140,8 +173,23 @@ export function AccountDetailScreen({ navigation, route }: Props) {
           >
             {model.heroValue}
           </Text>
+          <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{model.checkNote}</Text>
         </View>
       </View>
+
+      {model.canCheck ? (
+        <View style={{ paddingHorizontal: space[16], gap: space[12] }}>
+          <Button
+            label="Check this balance"
+            buttonRef={checkButton}
+            onPress={() => {
+              setNotice(null);
+              setSheet((s) => ({ visible: true, opening: s.opening + 1 }));
+            }}
+          />
+          {undoCheckId !== null ? <Button label="Undo this fix" variant="secondary" onPress={() => void undoFix(undoCheckId)} /> : null}
+        </View>
+      ) : null}
 
       <View style={{ gap: space[12] }}>
         <Text
@@ -180,6 +228,17 @@ export function AccountDetailScreen({ navigation, route }: Props) {
         {model.archived ? <Button label="Bring this account back" onPress={() => void bringBack()} /> : null}
         <Button label="Archive or rename" variant="secondary" onPress={() => navigation.navigate('AccountEditor', { accountId })} />
       </View>
+
+      {sheet.opening > 0 ? (
+        <BalanceCheckSheet
+          key={sheet.opening}
+          visible={sheet.visible}
+          accountId={accountId}
+          returnFocusTo={checkButton}
+          onClose={() => setSheet((s) => ({ ...s, visible: false }))}
+          onDone={() => void load()}
+        />
+      ) : null}
     </ScrollView>
   );
 }

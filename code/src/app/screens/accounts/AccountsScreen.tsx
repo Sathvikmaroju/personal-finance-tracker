@@ -36,7 +36,7 @@ interface Loaded {
  * switch as it was. Nothing here throws.
  */
 export function AccountsScreen({ navigation }: Props) {
-  const { accounts, preferences } = useServices();
+  const { accounts, preferences, balanceChecks, clock } = useServices();
   const { colors, type, space } = useTheme();
   const bottomClearance = useBottomClearance();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -47,15 +47,19 @@ export function AccountsScreen({ navigation }: Props) {
   const load = useCallback(async () => {
     try {
       // One balance read: the totals come from the listed balances, not from a second read.
-      const [items, prefs] = await Promise.all([accounts.listWithBalances(false), preferences.get()]);
+      const [items, prefs, lastChecks] = await Promise.all([
+        accounts.listWithBalances(false),
+        preferences.get(),
+        balanceChecks.lastChecks(),
+      ]);
       const summary = await accounts.summary(items);
-      setLoaded({ model: buildAccountsModel(items, summary, prefs.hideAll), hideAll: prefs.hideAll });
+      setLoaded({ model: buildAccountsModel(items, summary, prefs.hideAll, lastChecks, clock.today()), hideAll: prefs.hideAll });
       setLoadFailed(false);
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 §5), never an exception.
       setLoadFailed(true);
     }
-  }, [accounts, preferences]);
+  }, [accounts, preferences, balanceChecks, clock]);
 
   useEffect(() => {
     void load();

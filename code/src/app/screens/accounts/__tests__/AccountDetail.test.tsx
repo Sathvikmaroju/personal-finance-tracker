@@ -1,11 +1,14 @@
 /// <reference types="node" />
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
+import { ERROR_MESSAGES } from '../../../../domain/errors';
 import { paise } from '../../../../domain/money';
 import type { Result } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
+import { ToastHost } from '../../../components/ToastHost';
 import { MASKED, MASKED_LABEL } from '../../../format/money';
 import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
@@ -20,10 +23,8 @@ function unwrap<T>(r: Result<T>): T {
   return r.value;
 }
 
-async function realServices(): Promise<AppServices> {
-  return unwrap(
-    await createServices({ db: openNodeSqliteDatabase(':memory:'), clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('account-detail') }),
-  );
+async function realServices(clock = testClock(ANCHOR_TIMESTAMP)): Promise<AppServices> {
+  return unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('account-detail') }));
 }
 
 function mockNavigation() {
@@ -55,8 +56,10 @@ async function renderScreen(services: AppServices, accountId: string, navigation
   const utils = await render(
     <ThemeProvider>
       <ServicesProvider services={services}>
-        <Grab />
-        <AccountDetailScreen navigation={navigation} route={{ params: { accountId } }} />
+        <ToastHost>
+          <Grab />
+          <AccountDetailScreen navigation={navigation} route={{ params: { accountId } }} />
+        </ToastHost>
       </ServicesProvider>
     </ThemeProvider>,
   );
@@ -273,5 +276,123 @@ describe('AccountDetailScreen (S-12, G-61)', () => {
     await navigation.focus();
     expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
     expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AccountDetailScreen: the balance check (Phase 3 Task 22; prototype 3803-3805, BD-48, BD-58, BD-59)', () => {
+  const NEVER = 'You have never checked this account against reality.';
+  const FIXED = 'Last checked 16 Aug — a gap of ₹340 was recorded.';
+
+  beforeEach(() => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const cashOf = (s: AppServices) => s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(300000) }).then(unwrap);
+  const balanceOf = async (s: AppServices, id: string) => unwrap(await s.accounts.balance(id));
+  const button = (name: string) => screen.getByRole('button', { name });
+  const queryButton = (name: string) => screen.queryByRole('button', { name });
+
+  /** Opens the sheet from the screen, types the counted figure and presses its first action. */
+  async function check(counted: string, action: string) {
+    await fireEvent.press(await screen.findByRole('button', { name: 'Check this balance' }));
+    await fireEvent.changeText(await screen.findByLabelText('Actual amount counted'), counted);
+    await fireEvent.press(button(action));
+    await waitFor(() => expect(screen.queryByLabelText('Actual amount counted')).toBeNull());
+  }
+
+  it('a never-checked account says so and offers no Undo', async () => {
+    const s = await realServices();
+    await renderScreen(s, await cashOf(s));
+    expect(await screen.findByText(NEVER)).toBeOnTheScreen();
+    expect(button('Check this balance')).toBeOnTheScreen();
+    expect(queryButton('Undo this fix')).toBeNull();
+  });
+
+  it('"Check this balance" opens the sheet for this account, and each opening starts empty', async () => {
+    const s = await realServices();
+    await renderScreen(s, await cashOf(s));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Check this balance' }));
+    expect(await screen.findByRole('header', { name: 'Check Cash' })).toBeOnTheScreen();
+    await fireEvent.changeText(await screen.findByLabelText('Actual amount counted'), '2660');
+    await fireEvent.press(button('Not now — I will look for it'));
+    await waitFor(() => expect(screen.queryByLabelText('Actual amount counted')).toBeNull());
+    await fireEvent.press(button('Check this balance'));
+    expect((await screen.findByLabelText('Actual amount counted')).props.value).toBe('');
+  });
+
+  it('after a fix "Undo this fix" stays, a day and an entry later; pressing it restores the balance and hides it', async () => {
+    const clock = testClock(ANCHOR_TIMESTAMP);
+    const s = await realServices(clock);
+    const id = await cashOf(s);
+    const first = await renderScreen(s, id);
+    await check('2660', 'Record ₹340 of spending I missed');
+    expect(await screen.findByText(FIXED)).toBeOnTheScreen();
+    expect(screen.getByText('₹2,660')).toBeOnTheScreen();
+    expect(button('Undo this fix')).toBeOnTheScreen();
+    await first.unmount();
+
+    clock.set('2026-08-17T12:00:00+05:30');
+    await spend(s, id, 100, '2026-08-17');
+    await renderScreen(s, id);
+    expect(await screen.findByText(FIXED)).toBeOnTheScreen();
+    expect(screen.getByText('₹2,560')).toBeOnTheScreen();
+    await fireEvent.press(button('Undo this fix'));
+    expect(await screen.findByText('Last checked 16 Aug — the gap was not recorded.')).toBeOnTheScreen();
+    expect(screen.getByText('₹2,900')).toBeOnTheScreen();
+    expect(screen.getByText('Fix undone')).toBeOnTheScreen();
+    expect(queryButton('Undo this fix')).toBeNull();
+    expect(queryButton('Undo')).toBeNull();
+    expect(await balanceOf(s, id)).toBe(290000);
+  });
+
+  it('a matched check shows no Undo, and a second check ends the Undo of the fix before it', async () => {
+    const s = await realServices();
+    await renderScreen(s, await cashOf(s));
+    await check('2660', 'Record ₹340 of spending I missed');
+    expect(await screen.findByRole('button', { name: 'Undo this fix' })).toBeOnTheScreen();
+    await check('2660', 'Mark as checked');
+    expect(await screen.findByText('Last checked 16 Aug — it matched.')).toBeOnTheScreen();
+    expect(queryButton('Undo this fix')).toBeNull();
+  });
+
+  it('a refused Undo shows its message and reads the account again', async () => {
+    const s = await realServices();
+    const id = await cashOf(s);
+    unwrap(await s.balanceChecks.submit(id, paise(266000), paise(300000)));
+    await renderScreen(s, id);
+    await screen.findByText(FIXED);
+    // A newer check the screen has not seen: the fix on screen is superseded.
+    unwrap(await s.balanceChecks.submit(id, paise(266000), paise(266000)));
+    await fireEvent.press(button('Undo this fix'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(ERROR_MESSAGES.check_superseded);
+    expect(await screen.findByText('Last checked 16 Aug — it matched.')).toBeOnTheScreen();
+    expect(queryButton('Undo this fix')).toBeNull();
+    expect(screen.queryByText('Fix undone')).toBeNull();
+  });
+
+  it('an Undo whose write rejects shows the plain message and keeps the button', async () => {
+    const s = await realServices();
+    const id = await cashOf(s);
+    unwrap(await s.balanceChecks.submit(id, paise(266000), paise(300000)));
+    jest.spyOn(s.balanceChecks, 'undo').mockRejectedValueOnce(new Error('disk'));
+    await renderScreen(s, id);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Undo this fix' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This could not be saved. Nothing was changed');
+    expect(button('Undo this fix')).toBeOnTheScreen();
+    expect(await balanceOf(s, id)).toBe(266000);
+  });
+
+  it('an archived account keeps the note but has no Check and no Undo (BD-48)', async () => {
+    const s = await realServices();
+    const id = await cashOf(s);
+    // Only an empty account can be archived (EX-01), so the fix takes it to zero.
+    unwrap(await s.balanceChecks.submit(id, paise(0), paise(300000)));
+    expect(unwrap(await s.accounts.archive(id))).toEqual({ kind: 'archived' });
+    await renderScreen(s, id);
+    expect(await screen.findByText('Last checked 16 Aug — a gap of ₹3,000 was recorded.')).toBeOnTheScreen();
+    expect(screen.getByText(ARCHIVED_BANNER)).toBeOnTheScreen();
+    expect(queryButton('Check this balance')).toBeNull();
+    expect(queryButton('Undo this fix')).toBeNull();
   });
 });

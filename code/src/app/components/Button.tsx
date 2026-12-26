@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import type { RefObject } from 'react';
+import { Pressable, StyleSheet, Text, type HostInstance } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { PressOverlay } from './PressOverlay';
 
@@ -20,13 +21,15 @@ type Props = {
   accessibilityLabel?: string;
   /** False gives the content-width button of an empty state: 48 dp high, 20 dp of side padding (prototype 166). */
   fullWidth?: boolean;
+  /** For a control that opens a sheet: focus returns here on close (doc 25 §8). */
+  buttonRef?: RefObject<HostInstance | null>;
 };
 
 /**
  * The shared button: 50 dp high and full width by default, `md` radius, 15 sp / 600 label. A disabled button
  * is shown on the `sunken` fill (doc 13 §7) and never by colour alone: its label gives the reason.
  */
-export function Button({ label, onPress, variant = 'primary', disabled = false, softDisabled = false, accessibilityLabel, fullWidth = true }: Props) {
+export function Button({ label, onPress, variant = 'primary', disabled = false, softDisabled = false, accessibilityLabel, fullWidth = true, buttonRef }: Props) {
   const { colors, type, radius, space } = useTheme();
   const inactive = disabled || softDisabled;
 
@@ -43,6 +46,7 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
 
   return (
     <Pressable
+      ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive }}
