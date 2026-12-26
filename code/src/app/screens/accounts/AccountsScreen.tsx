@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AccountRow } from '../../components/AccountRow';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
-import { RowGroup } from '../../components/RowGroup';
+import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
@@ -30,7 +30,7 @@ interface Loaded {
 }
 
 /**
- * S-11: Money available, "What you have", "What you owe", "Add an account", and the Hide all switch in the
+ * S-11: Money available, "What you have", "What you owe", "Somewhere else", "Add an account", and the Hide all switch in the
  * header (BD-16). Reloads from the services on every focus, so an account added or edited elsewhere shows on
  * return. A failed read shows an inline error with Retry; a failed Hide all write shows its message and leaves the
  * switch as it was. Nothing here throws.
@@ -194,6 +194,31 @@ export function AccountsScreen({ navigation }: Props) {
 
       {model.assets !== null ? renderSection('What you have', model.assets) : null}
       {model.owed !== null ? renderSection('What you owe', model.owed) : null}
+
+      <View style={{ gap: space[12] }}>
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: colors.n600,
+            fontSize: type.caption.size,
+            lineHeight: type.caption.lineHeight,
+            fontWeight: '600',
+            letterSpacing: 0.5,
+            textTransform: 'uppercase',
+          }}
+        >
+          Somewhere else
+        </Text>
+        {/* EX-06, P1-34: no amount here. There is no total across labels (MT-5). */}
+        <RowGroup>
+          <Row
+            title="Money put somewhere untracked"
+            sub="Investments, savings elsewhere"
+            chevron
+            onPress={() => navigation.navigate('Outside')}
+          />
+        </RowGroup>
+      </View>
 
       <Button label="Add an account" variant="secondary" onPress={() => navigation.navigate('AccountEditor')} />
     </ScrollView>

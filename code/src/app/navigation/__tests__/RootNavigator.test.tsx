@@ -44,6 +44,11 @@ jest.mock('../../screens/transactions/TransactionsScreen', () => {
   return { TransactionsScreen: () => <MockText>Transactions list screen</MockText> };
 });
 
+jest.mock('../../screens/accounts/OutsideScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { OutsideScreen: () => <MockText>Outside screen</MockText> };
+});
+
 jest.mock('../../screens/accounts/AccountDetailScreen', () => {
   const { Text: MockText } = jest.requireActual('react-native');
   return { AccountDetailScreen: () => <MockText>Account detail screen</MockText> };
@@ -186,6 +191,13 @@ describe('RootNavigator', () => {
     expect(await screen.findByText('Categories screen')).toBeOnTheScreen();
     await act(async () => ref.navigate('SettingsTab', { screen: 'CategoryEditor', params: {}, initial: false }));
     expect(await screen.findByText('Category editor screen')).toBeOnTheScreen();
+  });
+
+  it('routes Outside to its screen with the header "Somewhere else" (Phase 3 T25)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('HomeTab', { screen: 'Outside' }));
+    expect(await screen.findByText('Outside screen')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Somewhere else' })).toBeOnTheScreen();
   });
 
   it('routes AccountEditor (Home and Settings) and AccountSetup to their built screens (Task 31)', async () => {

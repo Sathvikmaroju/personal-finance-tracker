@@ -15,6 +15,7 @@ import { ToastHost } from '../components/ToastHost';
 import { AccountDetailScreen } from '../screens/accounts/AccountDetailScreen';
 import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
+import { OutsideScreen } from '../screens/accounts/OutsideScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
@@ -54,6 +55,7 @@ function HomeStackScreens() {
     <HomeStack.Navigator initialRouteName="Home" screenOptions={stackScreenOptions}>
       <HomeStack.Screen name="Home" component={HomeRoot} options={{ headerShown: false }} />
       <HomeStack.Screen name="Accounts" component={AccountsScreen} options={{ title: 'Accounts' }} />
+      <HomeStack.Screen name="Outside" component={OutsideScreen} options={{ title: 'Somewhere else' }} />
       <HomeStack.Screen name="AccountDetail" component={AccountDetailScreen} options={{ title: 'Account' }} />
       <HomeStack.Screen
         name="AccountEditor"

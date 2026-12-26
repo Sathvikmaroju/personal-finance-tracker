@@ -223,6 +223,18 @@ describe('AccountsScreen (S-11)', () => {
   });
 });
 
+describe('AccountsScreen: the "Somewhere else" row (EX-06, P1-34)', () => {
+  it('shows the row with no amount, even with no accounts, and opens the Outside screen', async () => {
+    const s = await realServices();
+    const { navigation } = await renderScreen(s);
+    const row = await screen.findByRole('button', { name: 'Money put somewhere untracked, Investments, savings elsewhere' });
+    expect(screen.getByRole('header', { name: 'Somewhere else' })).toBeOnTheScreen();
+    expect(within(row).queryByText(/₹/)).toBeNull();
+    await fireEvent.press(row);
+    expect(navigation.navigate).toHaveBeenCalledWith('Outside');
+  });
+});
+
 describe('AccountsScreen: the checked date (prototype 3691, 3700)', () => {
   it('asset rows say when they were checked or "never checked"; an owed row keeps its subtype', async () => {
     const s = await realServices();

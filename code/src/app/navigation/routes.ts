@@ -18,6 +18,7 @@ export type TransactionListFilter = {
 export type HomeStackParamList = {
   Home: undefined;
   Accounts: undefined;
+  Outside: undefined;
   AccountDetail: { accountId: string };
   AccountEditor: { accountId?: string } | undefined;
   TransactionList: { filter: TransactionListFilter };
