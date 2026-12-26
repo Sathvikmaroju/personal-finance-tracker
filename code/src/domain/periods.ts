@@ -68,3 +68,45 @@ export function periodRange(key: PeriodKey, today: IsoDate, monthStartDay: numbe
   if (key === 'last') cur = shiftMonth(cur.y, cur.m, -1);
   return monthPeriod(cur.y, cur.m, monthStartDay);
 }
+
+/** Whole days since 1970-01-01. Both dates are UTC midnights, so no daylight saving shift applies. */
+function dayNumber(date: IsoDate): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+}
+
+export function daysInRange(range: PeriodRange): number {
+  return dayNumber(range.end) - dayNumber(range.start) + 1;
+}
+
+/** The 1-based day of `today` in the period: the full length once it has ended, 0 before it begins. */
+export function elapsedDays(range: PeriodRange, today: IsoDate): number {
+  return Math.max(0, Math.min(dayNumber(today) - dayNumber(range.start) + 1, daysInRange(range)));
+}
+
+/** `YYYY-MM` of the period's start, the key `periodRange` takes. */
+export function monthKeyOf(range: PeriodRange): string {
+  return range.start.slice(0, 7);
+}
+
+/**
+ * Up to `count` ended periods before the one that holds `today`, newest first. A period that starts
+ * before the first entry does not count, so a part first period is never a complete month (FX-20).
+ */
+export function completeMonthsBefore(
+  today: IsoDate,
+  monthStartDay: number,
+  count: number,
+  firstEntry: IsoDate | null,
+): { month: string; range: PeriodRange }[] {
+  const months: { month: string; range: PeriodRange }[] = [];
+  if (firstEntry === null) return months;
+  const [y, m] = monthKeyOf(periodRange('this', today, monthStartDay)).split('-').map(Number);
+  for (let back = 1; months.length < count; back += 1) {
+    const prior = shiftMonth(y, m, -back);
+    const range = monthPeriod(prior.y, prior.m, monthStartDay);
+    if (range.start < firstEntry) break;
+    months.push({ month: monthKeyOf(range), range });
+  }
+  return months;
+}

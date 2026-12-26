@@ -1,4 +1,4 @@
-import { periodRange } from '../periods';
+import { completeMonthsBefore, daysInRange, elapsedDays, monthKeyOf, periodRange } from '../periods';
 
 const TODAY = '2026-08-16';
 
@@ -28,4 +28,56 @@ test('BD-01: a start day past the month length follows the last day of that mont
 });
 test('all time covers every valid date', () => {
   expect(periodRange('all', TODAY, 1)).toEqual({ start: '1900-01-01', end: '2999-12-31' });
+});
+
+test('days in a period, including a leap February and a start day of 25', () => {
+  expect(daysInRange(periodRange({ month: '2026-02' }, TODAY, 1))).toBe(28);
+  expect(daysInRange(periodRange({ month: '2028-02' }, TODAY, 1))).toBe(29);
+  expect(daysInRange(periodRange({ month: '2026-07' }, TODAY, 25))).toBe(31);
+});
+test('elapsed days are 1-based and stop at the period length once it has ended', () => {
+  const august = periodRange('this', TODAY, 1);
+  expect(elapsedDays(august, '2026-08-01')).toBe(1);
+  expect(elapsedDays(august, TODAY)).toBe(16);
+  expect(elapsedDays(august, '2026-08-31')).toBe(31);
+  expect(elapsedDays(august, '2026-10-02')).toBe(31);
+});
+test('elapsed days of a period that has not begun are 0', () => {
+  expect(elapsedDays(periodRange({ month: '2026-09' }, TODAY, 1), TODAY)).toBe(0);
+});
+test('D-15: elapsed days count from start day 25 across the month end', () => {
+  const range = periodRange('this', TODAY, 25);
+  expect(elapsedDays(range, '2026-07-25')).toBe(1);
+  expect(elapsedDays(range, TODAY)).toBe(23);
+  expect(elapsedDays(range, '2026-09-01')).toBe(31);
+});
+test('the month key of a period is the month it starts in', () => {
+  expect(monthKeyOf(periodRange('this', TODAY, 25))).toBe('2026-07');
+});
+
+test('complete months are newest first and never include the current period', () => {
+  expect(completeMonthsBefore(TODAY, 1, 3, '2025-01-01')).toEqual([
+    { month: '2026-07', range: { start: '2026-07-01', end: '2026-07-31' } },
+    { month: '2026-06', range: { start: '2026-06-01', end: '2026-06-30' } },
+    { month: '2026-05', range: { start: '2026-05-01', end: '2026-05-31' } },
+  ]);
+});
+test('complete months cross the year end', () => {
+  expect(completeMonthsBefore('2026-02-10', 1, 3, '2025-01-01').map((p) => p.month)).toEqual(['2026-01', '2025-12', '2025-11']);
+});
+test('FX-20: the part first period does not count', () => {
+  expect(completeMonthsBefore(TODAY, 1, 6, '2026-05-20').map((p) => p.month)).toEqual(['2026-07', '2026-06']);
+});
+test('FX-20: a first entry on the first day of its period counts that period', () => {
+  expect(completeMonthsBefore(TODAY, 1, 6, '2026-05-01').map((p) => p.month)).toEqual(['2026-07', '2026-06', '2026-05']);
+});
+test('no complete month with no entry, or a first entry in the current period', () => {
+  expect(completeMonthsBefore(TODAY, 1, 6, null)).toEqual([]);
+  expect(completeMonthsBefore(TODAY, 1, 6, '2026-08-01')).toEqual([]);
+});
+test('complete months honour start day 25', () => {
+  expect(completeMonthsBefore(TODAY, 25, 6, '2026-05-25')).toEqual([
+    { month: '2026-06', range: { start: '2026-06-25', end: '2026-07-24' } },
+    { month: '2026-05', range: { start: '2026-05-25', end: '2026-06-24' } },
+  ]);
 });
