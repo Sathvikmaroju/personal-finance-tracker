@@ -7,6 +7,7 @@ import { storageError } from '../domain/errors';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator } from '../domain/time';
 import { createAccountService, type AccountService } from './accountService';
+import { createBalanceCheckService, type BalanceCheckService } from './balanceCheckService';
 import { createCategoryService, type CategoryService } from './categoryService';
 import { createPayeeService, type PayeeService } from './payeeService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
@@ -26,6 +27,8 @@ export interface AppServices {
   payees: PayeeService;
   /** The one undo slot of this app session (D-02). */
   undo: UndoService;
+  /** Balance checks and both of their undo paths (Phase 3 T07, BD-58). */
+  balanceChecks: BalanceCheckService;
 }
 
 /**
@@ -61,5 +64,6 @@ export async function createServices(deps: {
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
     undo,
+    balanceChecks: createBalanceCheckService({ db, writer, clock, newId, undo }),
   });
 }

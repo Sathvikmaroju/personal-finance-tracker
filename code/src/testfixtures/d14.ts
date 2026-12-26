@@ -265,7 +265,8 @@ export async function loadD14(size: number, seed: string = DATASET_SEED): Promis
   });
 
   const report = await runStartupChecks(db, { clock });
-  if (!report.ok) {
+  // Any failure, flag-only ones included: a fixture must load clean.
+  if (report.failures.length > 0) {
     await db.close();
     throw new Error(`D-14: the loaded ledger fails ${report.failures.map((f) => f.check).join(',')}`);
   }

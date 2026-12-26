@@ -80,6 +80,27 @@ export interface TransactionService {
   get(id: TransactionId): Promise<Result<Transaction>>;
 }
 
+/**
+ * The validation context of a write, read through `ex` (inside the write slot). Spent, Received, Moved and a correction
+ * never link to a parent; a write of a `back` replaces `backParent` and `refundedSoFar`. Shared with BalanceCheckService.
+ */
+export async function loadValidationContext(ex: SqlExecutor, clock: Clock): Promise<TransactionValidationContext> {
+  const [accounts, categories, accountsWithStart] = await Promise.all([
+    accountRepository(ex).listAll(),
+    categoryRepository(ex).list({ includeSystem: true }),
+    transactionRepository(ex).accountIdsWithStart(),
+  ]);
+  return {
+    today: clock.today(),
+    nowTime: clock.nowTime(),
+    accounts: new Map(accounts.map((a) => [a.id, a])),
+    categories: new Map(categories.map((c) => [c.id, c])),
+    backParent: null,
+    refundedSoFar: ZERO_MONEY,
+    accountsWithStart,
+  };
+}
+
 /** A typed payee name: none (blank), or a valid trimmed name. */
 function parsePayeeName(name: string | null | undefined): Result<string | null> {
   if (name === undefined || name === null || name.trim() === '') return ok(null);
@@ -197,23 +218,7 @@ export function createTransactionService(deps: {
   const { db, clock, newId, writer, undo } = deps;
 
   /** Reads through `ex`, the write slot's transaction, so nothing can change between this read and the write. */
-  async function loadContext(ex: SqlExecutor): Promise<TransactionValidationContext> {
-    const [accounts, categories, accountsWithStart] = await Promise.all([
-      accountRepository(ex).listAll(),
-      categoryRepository(ex).list({ includeSystem: true }),
-      transactionRepository(ex).accountIdsWithStart(),
-    ]);
-    return {
-      today: clock.today(),
-      nowTime: clock.nowTime(),
-      accounts: new Map(accounts.map((a) => [a.id, a])),
-      categories: new Map(categories.map((c) => [c.id, c])),
-      // Spent, Received and Moved never link to a parent. A write of a `back` replaces these two.
-      backParent: null,
-      refundedSoFar: ZERO_MONEY,
-      accountsWithStart,
-    };
-  }
+  const loadContext = (ex: SqlExecutor) => loadValidationContext(ex, clock);
 
   /**
    * Every write goes through here and returns the value of its `run`. Only a committed write registers its undo,
