@@ -120,13 +120,13 @@ export interface OverviewInput {
 }
 
 /** `formatMoneyRow(x, 'none')` drops the minus of a negative figure, so the sign is passed (MT4-3). */
-const figure = (value: Money): string => formatMoneyRow(value, isNegative(value) ? '−' : 'none');
+export const figure = (value: Money): string => formatMoneyRow(value, isNegative(value) ? '−' : 'none');
 
 /** "+" above zero, "−" below, none at zero (prototype 3347). */
 const kept = (value: Money): string => formatMoneyRow(value, isNegative(value) ? '−' : '+');
 
 /** "Aug 2026", or the range when the month starts on another day (D-15). */
-const periodTextOf = (period: PeriodRange, today: IsoDate): string =>
+export const periodTextOf = (period: PeriodRange, today: IsoDate): string =>
   period.start.endsWith('-01')
     ? periodLabel(period.start, 1)
     : `${formatDate(period.start, today, { relative: false })} – ${formatDate(period.end, today, { relative: false })}`;
@@ -179,8 +179,11 @@ function categoryBar(row: CategoryRowView, name: string): OverviewBar {
   };
 }
 
-/** The category rows, then "Not recorded" (last, hatched, in neither group: PC4-14). */
-function barsOf(report: OverviewReport, categories: readonly Category[]): OverviewBar[] {
+/** The category rows, then "Not recorded" (last, hatched, in neither group: PC4-14). Where it goes shares it. */
+export function barsOf(
+  report: Pick<OverviewReport, 'categories' | 'notRecordedOut' | 'notRecordedWidthRatio'>,
+  categories: readonly Category[],
+): OverviewBar[] {
   const names = new Map(categories.map((c) => [c.id, c.name] as const));
   const bars = report.categories.map((row) => categoryBar(row, names.get(row.categoryId) ?? 'Category'));
   const unrecorded = report.notRecordedOut.value!;
@@ -200,7 +203,8 @@ function barsOf(report: OverviewReport, categories: readonly Category[]): Overvi
   return bars;
 }
 
-function splitRows(report: OverviewReport): OverviewRow[] {
+/** The must-pay rows, which Where it goes shows too. */
+export function splitRows(report: Pick<OverviewReport, 'mustPay' | 'flexible' | 'notRecordedOut' | 'spent'>): OverviewRow[] {
   const rows: OverviewRow[] = [
     {
       title: 'Must-pay',
