@@ -117,7 +117,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
-- 2026-12-27: `npm run check` → exit 0, 2279 passed, perf 19 (after P4-T11).
+- 2026-12-27: `npm run check` → exit 0, 2298 passed, perf 19 (after P4-T11).
 - 2026-12-27: `npm run check` → exit 0, 2276 passed, perf 19 (after P4-T12, T13).
 - 2026-12-27: `npm run check` → exit 0, 2257 passed, perf 19 (after P4-T06).
 - 2026-12-27: `npm run check` → exit 0, 2241 passed, perf 19 (after P4-T07, T09, T10).
