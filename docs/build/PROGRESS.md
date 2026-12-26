@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** T13, T14, T15 dispatched (worktrees)
+- **Task:** T15 integrating (review fixes); Group F next
 - **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Integrate T13, T14, T15 as they return; then Group F (T16, T17, T18). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T15 with its review test gaps and the WRITE_SCOPES line; dispatch Group F (T16, T17, T18; T18 follows EX-09 for card-to-card moves). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -44,8 +44,8 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T10 Correction edit and delete keep the balance check in step
 - [x] T11 Outside read side
 - [x] T12 Archive guided move (EX-01, P1-32, T-81)
-- [ ] T13 Fixtures: balance-check and Outside steps
-- [ ] T14 Group A acceptance and T-86 over suite A
+- [x] T13 Fixtures: balance-check and Outside steps
+- [x] T14 Group A acceptance and T-86 over suite A
 - [ ] T15 Refund sheet (C-34) and "Mark money came back"
 - [ ] T16 D-06 credit-card user, 12 months
 - [ ] T17 D-08 cash-heavy user, 12 months; T-84
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1881 passed, perf 19 (after T13, T14).
 - 2026-12-26: `npm run check` → exit 0, 1852 passed, perf 19 (after T11).
 - 2026-12-26: `npm run check` → exit 0, 1847 passed, perf 19 (after T10).
 - 2026-12-26: `npm run check` → exit 0, 1838 passed, perf 19 (after T09, T12 with review fixes).
@@ -120,6 +121,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.
+- EX-09 (Phase 3 T14): doc 22 T-17 "Moved ₹5,000 A→B, total owed unchanged" read as a balance transfer (stored B→A). The literal reading gives owed 10,000 and 5,000 in credit under M-03. Both readings are pinned in tests. Confirm or correct.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
@@ -128,7 +130,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - PHASE CLOSE device check additions (senior review): clear Expo Go storage first (schema v1 was amended in place, BD-34 — an old database fails startup); Android back closes only the top sheet (picker over add sheet, then the discard prompt); no double gap above the navigation bar in sheets; list scroll frame rate while pages append; Home Money available updates after a save without leaving Home.
 - EAS build note (senior review): app.json has no android.package and no EAS projectId — the first `eas build` asks for both and a keystore and writes app.json; the owner runs it interactively and the change is committed after.
 - PHASE CLOSE device check (from P2-T44 review, "needs the phone"): category tile labels at 360 dp ("Subscriptions", "Entertainment" mid-word breaks, FX-38); add sheet at 200 % text on 360×640 (footer crowding the body); keyboard over sheet inputs (no KeyboardAvoidingView); Home hero digits at 200 %; row amounts at 200 %; native-stack transitions with Remove animations on; toast appears instantly (brief wants a 200 ms fade).
-- PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
+- PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Phase 3 note: under 4-agent load the desktop proxy printed the BD-33 TRIGGER at p95 201-221 ms (quiet runs were 37-51 ms); re-measure on a quiet machine before deciding. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
 - (done P2-T44b a1953c2) Phase 1 harness deleted.
 - (done P2-T44a 4ca4241) Home first-use count is one EXISTS read.
