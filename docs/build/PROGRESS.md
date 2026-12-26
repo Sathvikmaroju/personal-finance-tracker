@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** Group F: T16, T17, T18 dispatched (worktrees)
+- **Task:** Group G: T19, T20 in worktrees; T21 dispatched
 - **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Integrate T16, T17, T18 as they return (review each; record dump hashes for T21); then Group G (T19, T20, T21). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T19, T20, T21 as they return; then Group H (T22, T23, T24). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -47,9 +47,9 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T13 Fixtures: balance-check and Outside steps
 - [x] T14 Group A acceptance and T-86 over suite A
 - [x] T15 Refund sheet (C-34) and "Mark money came back"
-- [ ] T16 D-06 credit-card user, 12 months
-- [ ] T17 D-08 cash-heavy user, 12 months; T-84
-- [ ] T18 D-10 multi-account complexity; T-85
+- [x] T16 D-06 credit-card user, 12 months
+- [x] T17 D-08 cash-heavy user, 12 months; T-84
+- [x] T18 D-10 multi-account complexity; T-85
 - [ ] T19 Balance-check sheet (S-14)
 - [ ] T20 Outside as a Moved source; typed label
 - [ ] T21 Group D/F acceptance and dataset pins
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1948 passed, perf 19 (after T16, T17, T18). Seen twice under 4-agent load: one 20 s timeout in AccountEditor.test.tsx; passes alone and on re-run.
 - 2026-12-26: `npm run check` → exit 0, 1912 passed, perf 19 (after T15).
 - 2026-12-26: `npm run check` → exit 0, 1881 passed, perf 19 (after T13, T14).
 - 2026-12-26: `npm run check` → exit 0, 1852 passed, perf 19 (after T11).
