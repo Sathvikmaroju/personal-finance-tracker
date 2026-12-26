@@ -115,6 +115,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - OWNER AUTHORISATION (2026-12-26, overnight): (a) Phase 3 copy batch approved in advance: gate G1 passed, owner reviews docs/build/design/phase-3-ui-brief.md later; (b) Phase 3 sign-off pre-approved once every task passes `npm run check` + review, phone check and EAS build later; (c) Phase 4: main thread approves its plan and builds every task that avoids G-30, G-38, G-40; those are logged here. Not beyond Phase 4; no merge to main.
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
+- REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
