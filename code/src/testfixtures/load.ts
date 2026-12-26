@@ -1,22 +1,16 @@
 /**
  * Loads a generated dataset into an in-memory database through the real services and writer, so every
- * INV check runs on every row. A `back` goes through `validateTransaction` and the same writer directly,
- * because `recordMoneyBack` is Phase 3.
+ * INV check runs on every row.
  */
 import type { AppServices } from '../application/createServices';
 import { createServices } from '../application/createServices';
-import { accountRepository } from '../data/repositories/accountRepository';
-import { categoryRepository } from '../data/repositories/categoryRepository';
-import { transactionRepository } from '../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
 import { createWriter, type WriteOutcome, type Writer } from '../data/writer';
-import type { AccountId, CategoryId, Transaction, TransactionId } from '../domain/entities';
-import { ZERO_MONEY, sumMoney } from '../domain/money';
+import type { AccountId, CategoryId, TransactionId } from '../domain/entities';
 import type { Result } from '../domain/result';
-import { validateTransaction } from '../domain/validation/transactionValidator';
 import { ANCHOR_TIMESTAMP, testClock } from './clock';
-import type { DatasetSpec, GeneratedTransaction } from './dataset';
+import type { DatasetSpec } from './dataset';
 import { seededIdGenerator } from './ids';
 
 export interface LoadedDataset {
@@ -83,62 +77,12 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
   clock.set(ANCHOR_TIMESTAMP);
   const idsByRef = new Map<string, TransactionId>();
 
-  async function writeBack(t: GeneratedTransaction): Promise<TransactionId> {
-    const parentId = idsByRef.get(t.backOfRef ?? '');
-    if (parentId === undefined) throw new Error('a back row comes before its parent');
-    const txRepo = transactionRepository(db);
-    const [accounts, categories, withStart, parent, siblings] = await Promise.all([
-      accountRepository(db).listAll(),
-      categoryRepository(db).list({ includeSystem: true }),
-      txRepo.accountIdsWithStart(),
-      txRepo.getById(parentId),
-      txRepo.listBacksOf(parentId),
-    ]);
-    const at = clock.nowTimestamp();
-    const row: Transaction = {
-      id: newId(),
-      kind: 'back',
-      amount: t.amount,
-      date: t.date,
-      time: null,
-      fromAccountId: null,
-      toAccountId: account(t.to),
-      categoryId: null,
-      payeeId: null,
-      note: null,
-      essential: null,
-      repeating: null,
-      backOfId: parentId,
-      commitmentId: null,
-      groupId: null,
-      outsideLabel: null,
-      excludeFromTypical: false,
-      createdAt: at,
-      updatedAt: at,
-    };
-    const valid = validateTransaction(row, {
-      today: clock.today(),
-      nowTime: clock.nowTime(),
-      accounts: new Map(accounts.map((a) => [a.id, a])),
-      categories: new Map(categories.map((c) => [c.id, c])),
-      backParent: parent,
-      refundedSoFar: siblings.length === 0 ? ZERO_MONEY : sumMoney(siblings.map((b) => b.amount)),
-      accountsWithStart: withStart,
-    });
-    if (!valid.ok) throw new Error(`back row rejected with rule "${valid.error.rule}"`);
-    return unwrap(
-      await writer.write({ touchedAccountIds: [row.toAccountId!], insertedTransactions: [row] }, async (tx) => {
-        await transactionRepository(tx).insert(row);
-        return row.id;
-      }),
-      'back write',
-    ).value;
-  }
-
   for (const t of spec.transactions) {
     let id: TransactionId;
     if (t.kind === 'back') {
-      id = await writeBack(t);
+      const parentId = idsByRef.get(t.backOfRef ?? '');
+      if (parentId === undefined) throw new Error('a back row comes before its parent');
+      id = unwrap(await services.transactions.recordMoneyBack(parentId, t.amount, t.date, account(t.to)), 'record money back');
     } else if (t.kind === 'out') {
       id = unwrap(
         await services.transactions.record({

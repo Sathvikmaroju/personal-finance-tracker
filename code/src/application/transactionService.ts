@@ -9,7 +9,7 @@
  * equal to the uses it gains and loses, in the same write. Every payee row a write changes is declared in
  * `otherRows`, so the Writer reads it back by ID. `interestAmount` is deferred (D-03c).
  *
- * Undo (phase-2 Task 18, D-02): each of the four writes registers its undo after commit, from the Writer's outcome.
+ * Undo (phase-2 Task 18, D-02): each of the five writes registers its undo after commit, from the Writer's outcome.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
@@ -67,6 +67,11 @@ export interface DeleteOutcome {
 
 export interface TransactionService {
   record(cmd: RecordTransactionCommand): Promise<Result<TransactionId>>;
+  /**
+   * Money that came back on a purchase (F-06): a `back` row linked to `parentId`, into any active account (D-23),
+   * dated from the purchase date to today (BD-03). It stores no time, payee or note.
+   */
+  recordMoneyBack(parentId: TransactionId, amount: Money, date: IsoDate, accountId: AccountId): Promise<Result<TransactionId>>;
   edit(id: TransactionId, cmd: EditTransactionCommand): Promise<Result<void>>;
   /** Linked rows (D-22: backs and group members) go only with `cascadeConfirmed`; otherwise `ReferenceInUse` with their count. */
   delete(id: TransactionId, cascadeConfirmed: boolean, expectedUpdatedAt?: IsoTimestamp): Promise<Result<DeleteOutcome>>;
@@ -203,7 +208,7 @@ export function createTransactionService(deps: {
       nowTime: clock.nowTime(),
       accounts: new Map(accounts.map((a) => [a.id, a])),
       categories: new Map(categories.map((c) => [c.id, c])),
-      // Spent, Received and Moved never link to a parent or a start row.
+      // Spent, Received and Moved never link to a parent. A write of a `back` replaces these two.
       backParent: null,
       refundedSoFar: ZERO_MONEY,
       accountsWithStart,
@@ -278,6 +283,50 @@ export function createTransactionService(deps: {
           run: async (ex: SqlExecutor) => {
             // The payee first: the row's payee_id references it.
             await payeePlan.write(ex);
+            await transactionRepository(ex).insert(row);
+            return row.id;
+          },
+        });
+      });
+    },
+
+    async recordMoneyBack(parentId, amount, date, accountId) {
+      return commit('moneyBack', async (tx) => {
+        const txRepo = transactionRepository(tx);
+        const parent = await txRepo.getById(parentId);
+        if (parent === null) return err(notFound('transaction', parentId));
+        // Read inside the slot: a back queued before this one is already counted (INV-06).
+        const backs = await txRepo.listBacksOf(parentId);
+        const ctx = await loadContext(tx);
+        const at = clock.nowTimestamp();
+
+        const row: Transaction = {
+          id: newId(),
+          kind: 'back',
+          amount,
+          date,
+          time: null,
+          fromAccountId: null,
+          toAccountId: accountId,
+          categoryId: null,
+          payeeId: null,
+          note: null,
+          essential: null,
+          repeating: null,
+          backOfId: parentId,
+          commitmentId: null,
+          groupId: null,
+          outsideLabel: null,
+          excludeFromTypical: false,
+          createdAt: at,
+          updatedAt: at,
+        };
+        const valid = validateTransaction(row, { ...ctx, backParent: parent, refundedSoFar: sumMoney(backs.map((b) => b.amount)) });
+        if (!valid.ok) return valid;
+
+        return ok({
+          plan: { touchedAccountIds: sidesOf(row), insertedTransactions: [row] },
+          run: async (ex: SqlExecutor) => {
             await transactionRepository(ex).insert(row);
             return row.id;
           },

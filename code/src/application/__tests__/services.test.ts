@@ -641,7 +641,7 @@ describe('edit, delete and duplicate (phase-2 Task 15, doc 26 §1, D-22)', () =>
     return unwrap(await s.transactions.get(id));
   };
   const payee = async (name: string) => (await payeeRepository(db).findByNormalized(name.toLowerCase()))!;
-  /** A `back` row, written through the Writer directly (recordMoneyBack is Phase 3). */
+  /** A `back` row written through the Writer directly, to set up exact rows (the service path is `recordMoneyBack`). */
   let backCount = 0;
   const backOf = async (parent: Transaction, amount: number, payeeId: string | null = null): Promise<Transaction> => {
     const row: Transaction = {

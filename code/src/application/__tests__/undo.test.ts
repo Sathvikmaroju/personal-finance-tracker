@@ -73,7 +73,7 @@ const spend = async (amount: number, payeeName?: string): Promise<Transaction> =
   return unwrap(await s.transactions.get(id));
 };
 
-/** A `back` row, written through the Writer directly (recordMoneyBack is Phase 3), so it registers no undo. */
+/** A `back` row written through the Writer directly (not `recordMoneyBack`), so it registers no undo. */
 const backOf = async (parent: Transaction, amount: number): Promise<Transaction> => {
   const row: Transaction = {
     ...parent,
