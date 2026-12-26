@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 2 (Accounts and capture)
-- **Task:** Phase 2 close — WAITING FOR OWNER: Expo Go device check, one EAS build, Awaiting-owner answers, sign-off
-- **Status:** [~] all 44 tasks + senior-review fixes committed; build work for Phase 2 is complete
-- **Updated:** 2026-12-25
+- **Task:** Phase 3 planning (write docs/build/plans/phase-3.md, owner approves before any build)
+- **Status:** [ ] Phase 2 signed off 2026-12-26; Phase 3 plan not yet written
+- **Updated:** 2026-12-26
 
 ## Next action
 
-Owner: run the device check (PROGRESS Deferred: PHASE CLOSE items), run the EAS build (docs/build/README.md Build size check), answer Awaiting owner, then sign off. Do not merge to main without approval.
+Write the Phase 3 plan from engineering doc 28 (Phase 3, no loans: EX-07), ask the owner the open questions, get approval. Carried from Phase 2 to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -19,8 +19,8 @@ Owner: run the device check (PROGRESS Deferred: PHASE CLOSE items), run the EAS 
 |---|---|---|
 | 0 | Spec amendments + workflow | signed off 2026-11-29 |
 | 1 | Foundation | signed off 2026-12-25 |
-| 2 | Accounts and capture | not started |
-| 3 | Financial correctness (no loans: EX-07) | not started |
+| 2 | Accounts and capture | signed off 2026-12-26 |
+| 3 | Financial correctness (no loans: EX-07) | planning |
 | 4 | Reporting foundation | not started |
 | 5 | Planning | not started |
 | 7 | Data portability | not started |
@@ -106,6 +106,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 625 passed (after T05; T06 in tree).
 - 2026-12-25: `npm run check` → exit 0, 609 passed (T01-T03 in tree).
 - 2026-12-25: owner device smoke test in Expo Go passed (₹660 → ₹320 → −₹20 after restart).
+- 2026-12-26: owner skimmed the Phase 2 device check in Expo Go (after clearing storage): everything looked OK. Phase 2 signed off. Not measured: save_ms, add_sheet_open_ms, APK size; carried to Phase 3 close.
 - 2026-12-25: `npm run check` → exit 0, 543 passed; expo-doctor 20/20.
 - 2026-12-25: `npm run check` → exit 0, 528 passed; expo-doctor 20/20 (after T12, T14, BD-24).
 - 2026-12-25: `npm run check` → exit 0, 484 passed (after T11, T13).
@@ -126,19 +127,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- Q (P2-T24 review): should the Transactions list and its summary HIDE entries whose only accounts are archived? Doc 17 §Archived says hide (built that way now; an account filter always shows them, S-12); the prototype hides nothing, so archived-account spending would still count in the list total. Recommend: keep doc 17 (hide), as built. Easy to reverse.
-- Q (P2-T27): approve new error/loading copy (no prototype or brief text exists): "Your accounts could not be loaded." + "Retry"; skeleton label "Loading accounts". P2-T39 adds "Home could not be loaded." (brief S-01 says reuse the Phase 1 recovery screen instead). P2-T28 used a different line: "This could not be loaded. Try again." + Retry (LOAD_FAILED in settingsParts.tsx). Recommend ONE shared line for all screens; T44 unifies to whichever the owner picks.
-- Q (P2-T26): approve add-sheet load-failure copy "Accounts and categories could not be loaded. Close this sheet and open it again." (no prototype text).
-- Q (P2-T31): approve new copy with no prototype source: "Archived" (Account set-up group heading), "That account could not be found" (editor; Categories editor uses the same pattern), "Type" (read-only row on the edit form). Also: the "Counts in Money available" switch is shown when editing a Savings account (brief lists it on create only; BD-23/NC-8) — keep?
-- Q (P2-T34): approve new copy: delete refusal "A bill or limit still uses this category. Merge it instead." (T-100/NC-7 cover only the transaction count) and the delete toast "{name} deleted" (no Undo; BD-53 does not list category delete).
-- Q (P2-T32): approve new copy "+ Add an account" (account picker, Moved with fewer than two accounts) and the quick-sheet button "Add {name}" when it was not opened by Save (the prototype only has "Add {name} and save the entry").
-- Q (P2-T33): approve new filter copy: "Filter by account", "Every account" (account filter is in G-65/doc 17 §2 but has no prototype sheet), "Clear search" (screen-reader label), singular "1 payment", and the "Spending" / "Money in" headings in the Every-category filter picker (prototype groups: Everyday, Home & Bills, Health & Family, Other, Income — BD-47 flattens spending; option: use the prototype's "Income" for the second heading).
-- Q (P2-T35): approve the screen-reader count "N suggestions" / "1 suggestion" for typed payee suggestions (brief ND-3; the prototype has no typed suggestions, only the 6 recent chips).
-- Q (P2-T43): editing a private/hidden amount — built the brief line 108 reading (D-05c/D-05e): the edit sheet, edit toast and linked-amount sheet keep the amount masked until you type a new one. The prototype (editTx 4446) shows it in full. Keep masked?
-- Q (P2-T43): Edit is hidden on start rows (service refuses start_row; start balances change in the account editor, EX-08) while the prototype (4437) shows Edit on every row. Keep hidden?
-- Q (P2-T43): money-back and correction rows — the prototype (2127-2128) lets their account change; C-33 says they keep their accounts. Built per C-33 (spec). Confirm.
-- Q (P2-T44 review): the date sheet calendar has 7 columns (prototype, brief ND-6 "7 columns, 48 dp cells"); cells are 46.9 dp at 360 dp and 39 dp at 320 dp, below the 48 dp target (doc 19 §1). Options: keep 7 columns (prototype) and accept smaller cells on narrow phones, or shrink gaps / allow horizontal scroll. Kept as built.
-- Q (Phase 2 senior review): the phone cannot time a save at 10k rows — no loader exists in the app (D-14 runs on node:sqlite only; the harness is gone). Options: (a) a __DEV__-only "load test data" action (scaffolding; G-67/G-68 spirit says no scaffolding in the app) or (b) re-defer the 10k phone timing to Phase 8 and time saves on real-size data now. Recommend (b).
+- (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
 ## Deferred
