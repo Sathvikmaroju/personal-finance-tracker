@@ -328,6 +328,58 @@ describe('Edit transaction (S-09)', () => {
     });
   });
 
+  describe('the account row of a money-back or correction row is read-only (BD-54, MT-3)', () => {
+    /** The row shows its name and account, is not a button, and opens no picker. */
+    async function expectLocked(label: string, field: RegExp) {
+      expect(screen.queryByRole('button', { name: field })).toBeNull();
+      // Scoped to the sheet: the detail behind it has its own row of the same words.
+      await fireEvent.press(within(screen.getByTestId('sheet')).getByLabelText(label));
+      expect(screen.queryByLabelText('Account')).toBeNull();
+    }
+
+    it('shows "Into" for a money-back row, with no way to change it', async () => {
+      const w = await world();
+      await renderDetail(w, w.back);
+      await openEdit();
+      await expectLocked('Into, Bank', /^Into/);
+    });
+
+    it('shows "Account" for a correction, with no way to change it', async () => {
+      const w = await world();
+      const prompt = unwrap(await w.services.balanceChecks.prepare(w.cash));
+      const result = unwrap(
+        await w.services.balanceChecks.submit(w.cash, paise(prompt.appBalance - 10000), prompt.appBalance),
+      );
+      await renderDetail(w, result.createdTransactionId!);
+      await openEdit();
+      expect(screen.getByRole('radio', { name: 'Balance fix', checked: true })).toBeOnTheScreen();
+      await expectLocked('Account, Cash', /^(Account|Paid from)/);
+    });
+  });
+
+  it('an edit of a move from Outside keeps its source and label (P1-34)', async () => {
+    const w = await world();
+    const moved = unwrap(
+      await w.services.transactions.record({
+        chip: 'Moved',
+        amount: paise(50000),
+        date: '2026-08-15',
+        time: '10:00',
+        accountId: 'outside' as AccountId,
+        destinationAccountId: w.bank,
+        outsideLabel: 'Mutual fund',
+      }),
+    );
+    await renderDetail(w, moved);
+    await openEdit();
+    expect(screen.getByRole('button', { name: 'From, Somewhere else (not tracked)' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'What for, Mutual fund' })).toBeOnTheScreen();
+    await keys('Clear amount', '6', '0', '0');
+    await press('Save changes');
+    await screen.findByText('Moved ₹600 from Somewhere else (not tracked) to Bank');
+    expect(await stored(w, moved)).toMatchObject({ fromAccountId: 'outside', outsideLabel: 'Mutual fund', amount: paise(60000) });
+  });
+
   it('a stale write shows its message, keeps the sheet and the typed edits, and saves nothing', async () => {
     const w = await world();
     await renderDetail(w, w.plain);

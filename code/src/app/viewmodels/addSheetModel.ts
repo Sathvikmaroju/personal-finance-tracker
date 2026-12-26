@@ -6,9 +6,9 @@
  * so the keypad can show "34." (FX-30 a).
  *
  * Accounts: Spent and Moved read `fromId` ("Paid from" and "From"); Received reads `toId` ("Into"); Moved also
- * reads `toId` ("To"). A Moved entry may go to the Outside account (`SYSTEM_IDS.outside`, "Somewhere else (not
- * tracked)", S-03) with an optional label of at most 40 characters (`outsideLabel`); the record command carries it.
- * The per-label "Somewhere else" screen is Phase 3. The account field of the active chip is `primaryAccountId(state)`.
+ * reads `toId` ("To"). Either side of a Moved entry (never both) may be the Outside account (`SYSTEM_IDS.outside`,
+ * "Somewhere else (not tracked)", S-03, P1-34) with an optional label of at most 40 characters (`outsideLabel`); the
+ * record command carries it. The account field of the active chip is `primaryAccountId(state)`.
  */
 import type { TransactionDetail } from '../../application/transactionQueryService';
 import type { EditTransactionCommand, RecordTransactionCommand } from '../../application/transactionService';
@@ -61,7 +61,7 @@ export interface AddEditing {
   date: IsoDate;
   time: HhMm | null;
   essential: boolean | null;
-  /** The label of a move to the Outside account. */
+  /** The label of a move to or from the Outside account. */
   outsideLabel?: string | null;
   /** A money-back or correction row keeps its kind: no chips, no category (S-09). */
   fixed?: 'back' | 'correction' | null;
@@ -99,7 +99,7 @@ interface Baseline {
   date: IsoDate;
   time: HhMm | null;
   essential: boolean | null;
-  /** Moved to the Outside account only: what the money is for. Empty when none was given. */
+  /** Moved to or from the Outside account only: what the money is for. Empty when none was given. */
   outsideLabel: string;
 }
 
@@ -163,6 +163,11 @@ function defaultAccount(defaults: AddDefaults, chip: AddChip, exclude?: AccountI
   const last = defaults.lastUsedAccountId[chip];
   if (last !== undefined && last !== null && open.includes(last)) return last;
   return open[0] ?? null;
+}
+
+/** A label belongs to a move with one side Outside. */
+export function hasOutsideSide(fromId: AccountId | null, toId: AccountId | null): boolean {
+  return fromId === SYSTEM_IDS.outside || toId === SYSTEM_IDS.outside;
 }
 
 export function primaryAccountId(state: AddState): AccountId | null {
@@ -282,17 +287,20 @@ function evaluate(state: AddState): AddState {
 function switchChip(state: AddState, chip: AddChip): AddState {
   // A money-back or correction row keeps its kind (S-09).
   if (chip === state.chip || state.editing?.fixed) return state;
-  const primary = state.accountTouched ? primaryAccountId(state) : defaultAccount(state.defaults, chip);
+  // Outside is a side of a move only: it is never carried to Spent or Received.
+  const picked = state.accountTouched ? primaryAccountId(state) : null;
+  const primary = picked !== null && picked !== SYSTEM_IDS.outside ? picked : defaultAccount(state.defaults, chip);
   // An edit that returns to the loaded kind before Save gets back what the change cleared (S-09).
   const loaded = state.baseline;
   const restore = state.editing !== null && chip === loaded.chip;
+  const fromOutside = restore && chip === 'Moved' && loaded.fromId === SYSTEM_IDS.outside;
   // T-77: Moved carries no category or flags; Spent and Received use different category kinds.
   return {
     ...state,
     chip,
     categoryId: restore ? loaded.categoryId : null,
     essential: restore ? loaded.essential : null,
-    fromId: chip === 'Received' ? null : primary,
+    fromId: chip === 'Received' ? null : fromOutside ? loaded.fromId : primary,
     toId: chip === 'Received' ? primary : restore && chip === 'Moved' ? loaded.toId : null,
     outsideLabel: restore ? loaded.outsideLabel : '',
     // The prototype keeps digits and a pending sum on a chip change; only a number over the new cap is dropped.
@@ -310,19 +318,15 @@ export function addSheetReducer(state: AddState, action: AddAction): AddState {
       return switchChip(state, action.chip);
     case 'category':
       return { ...state, categoryId: action.categoryId, tried: state.tried };
-    case 'account':
-      return action.field === 'from'
-        ? { ...state, fromId: action.accountId, accountTouched: true }
-        : {
-            ...state,
-            toId: action.accountId,
-            accountTouched: true,
-            // The label belongs to the Outside destination only.
-            outsideLabel: action.accountId === SYSTEM_IDS.outside ? state.outsideLabel : '',
-          };
+    case 'account': {
+      const fromId = action.field === 'from' ? action.accountId : state.fromId;
+      const toId = action.field === 'to' ? action.accountId : state.toId;
+      return { ...state, fromId, toId, accountTouched: true, outsideLabel: hasOutsideSide(fromId, toId) ? state.outsideLabel : '' };
+    }
     case 'outsideLabel':
-      return state.chip === 'Moved' && state.toId === SYSTEM_IDS.outside
-        ? { ...state, outsideLabel: action.label.slice(0, OUTSIDE_LABEL_MAX) }
+      // Counted in characters, as the database counts them, so an emoji is never cut in half.
+      return state.chip === 'Moved' && hasOutsideSide(state.fromId, state.toId)
+        ? { ...state, outsideLabel: Array.from(action.label.trim()).slice(0, OUTSIDE_LABEL_MAX).join('') }
         : state;
     case 'payee': {
       // G-33: picking a payee fills its usual category when none is chosen (the caller passes it only when the kind matches).
@@ -420,7 +424,7 @@ export function toRecordCommand(state: AddState): RecordTransactionCommand | nul
   if (state.chip === 'Moved') {
     cmd.destinationAccountId = state.toId ?? undefined;
     const label = state.outsideLabel.trim();
-    if (state.toId === SYSTEM_IDS.outside && label !== '') cmd.outsideLabel = label;
+    if (hasOutsideSide(state.fromId, state.toId) && label !== '') cmd.outsideLabel = label;
   }
   else cmd.categoryId = state.categoryId ?? undefined;
   if (payeeName !== '') cmd.payeeName = payeeName;
@@ -442,7 +446,7 @@ export function toEditCommand(state: AddState): EditTransactionCommand | null {
   };
   if (state.editing.fixed !== null) {
     // The kind and the category stay on the row. A correction or money-back row also keeps its account (BD-54, C-33);
-    // `applyEdit` refuses another one. The account row is locked for them in Phase 3 Task 20.
+    // `applyEdit` refuses another one, so the add sheet shows their account row read-only.
     return {
       ...common,
       kind: state.editing.fixed,
@@ -459,7 +463,7 @@ export function toEditCommand(state: AddState): EditTransactionCommand | null {
     fromAccountId: state.chip === 'Received' ? null : state.fromId,
     toAccountId: state.chip === 'Spent' ? null : state.toId,
     essential: state.chip === 'Spent' ? state.essential : null,
-    outsideLabel: moved && state.toId === SYSTEM_IDS.outside && label !== '' ? label : null,
+    outsideLabel: moved && hasOutsideSide(state.fromId, state.toId) && label !== '' ? label : null,
   };
 }
 

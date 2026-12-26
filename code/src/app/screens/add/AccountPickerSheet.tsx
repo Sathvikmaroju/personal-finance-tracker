@@ -25,7 +25,7 @@ type Props = {
   /** The chosen account, marked in the list. */
   selectedId: AccountId | null;
   onPick: (accountId: AccountId) => void;
-  /** True for the destination of a Moved entry: the list ends with "Somewhere else (not tracked)" (S-03, PC-19). */
+  /** True for either side of a Moved entry (not when the other side is already Outside): the list ends with "Somewhere else (not tracked)" (S-03, PC-19, P1-34). */
   allowOutside?: boolean;
   /** Set when the list cannot be complete without a new account (a Moved entry with fewer than two). Shows "+ Add an account". */
   onAdd?: () => void;

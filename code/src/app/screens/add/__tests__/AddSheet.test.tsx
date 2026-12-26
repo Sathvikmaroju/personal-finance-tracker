@@ -520,3 +520,102 @@ describe('add sheet: Save is aria-disabled and explains itself when pressed (rev
     expect(await allRows(services)).toHaveLength(0);
   });
 });
+
+describe('add sheet: Outside as a Moved source and a typed label (P1-34, BD-56, T-29)', () => {
+  const picker = () => within(screen.getByLabelText('Account'));
+  const outsideRow = () => picker().queryByRole('radio', { name: /^Somewhere else \(not tracked\)/ });
+  const closePicker = () => fireEvent.press(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+  const openField = async (field: RegExp) => {
+    await fireEvent.press(screen.getByRole('button', { name: field }));
+    await screen.findByLabelText('Account');
+  };
+  const pick = async (field: RegExp, name: RegExp) => {
+    await openField(field);
+    await fireEvent.press(picker().getByRole('radio', { name }));
+  };
+  const OUTSIDE = /^Somewhere else/;
+
+  /** Moved ₹500, From "Somewhere else", To Bank. */
+  async function movedFromOutside() {
+    const services = await realServices(['Cash', 'Bank']);
+    await renderApp(services);
+    await openSheet();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
+    await type('5', '0', '0');
+    await pick(/^From,/, OUTSIDE);
+    await pick(/^To,/, /^Bank,/);
+    return services;
+  }
+
+  const openLabel = async (current = 'Give it a label') => {
+    await fireEvent.press(screen.getByRole('button', { name: `What for, ${current}` }));
+    await screen.findByRole('header', { name: 'What is it for?' });
+  };
+  const labelInput = () => screen.getByLabelText('Your own label');
+  const useLabel = () => screen.getByRole('button', { name: 'Use this label' });
+
+  async function saveAndRead(services: AppServices) {
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Moved ₹500 from Somewhere else (not tracked) to Bank');
+    const rows = await allRows(services);
+    expect(rows).toHaveLength(1);
+    return rows[0]!;
+  }
+
+  it('stores a move from Outside with its preset label', async () => {
+    const services = await movedFromOutside();
+    await openLabel();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Mutual fund' }));
+    expect(await saveAndRead(services)).toMatchObject({ kind: 'move', fromAccountId: 'outside', outsideLabel: 'Mutual fund' });
+  });
+
+  it('takes a typed label, cut to 40 characters, and shows it in the field again on reopen', async () => {
+    const services = await movedFromOutside();
+    await openLabel();
+    expect(labelInput().props.placeholder).toBe('Or type one, e.g. Gold scheme');
+    expect(labelInput().props.maxLength).toBe(40);
+    await fireEvent.changeText(labelInput(), 'g'.repeat(41));
+    await fireEvent.press(useLabel());
+    expect(screen.queryByRole('header', { name: 'What is it for?' })).toBeNull();
+    await openLabel('g'.repeat(40));
+    expect(labelInput().props.value).toBe('g'.repeat(40));
+    await closePicker();
+    expect((await saveAndRead(services)).outsideLabel).toBe('g'.repeat(40));
+  });
+
+  it('keeps "Use this label" disabled while the text is blank, and stores no label', async () => {
+    const services = await movedFromOutside();
+    await openLabel();
+    expect(useLabel()).toBeDisabled();
+    await fireEvent.changeText(labelInput(), '   ');
+    expect(useLabel()).toBeDisabled();
+    await fireEvent.press(useLabel());
+    expect(screen.getByRole('header', { name: 'What is it for?' })).toBeOnTheScreen();
+    await closePicker();
+    expect((await saveAndRead(services)).outsideLabel).toBeNull();
+  });
+
+  it('leaves the typed field empty when the label is a preset', async () => {
+    await movedFromOutside();
+    await openLabel();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Mutual fund' }));
+    await openLabel('Mutual fund');
+    expect(labelInput().props.value).toBe('');
+  });
+
+  it('never offers Outside on both sides, or to Received', async () => {
+    await movedFromOutside();
+    await openField(/^To,/); // From is Outside
+    expect(outsideRow()).toBeNull();
+    await closePicker();
+    await pick(/^From,/, /^Cash,/);
+    expect(screen.queryByRole('button', { name: /^What for/ })).toBeNull();
+    await pick(/^To,/, OUTSIDE); // now To is Outside
+    await openField(/^From,/);
+    expect(outsideRow()).toBeNull();
+    await closePicker();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Received' }));
+    await openField(/^Into,/);
+    expect(outsideRow()).toBeNull();
+  });
+});

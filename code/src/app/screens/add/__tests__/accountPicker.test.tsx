@@ -188,7 +188,7 @@ describe('account picker (S-03, C-06, BD-48)', () => {
     expect(rows[0]?.kind).toBe('move');
   });
 
-  it('lists "Somewhere else (not tracked)" for the Moved destination only', async () => {
+  it('lists "Somewhere else (not tracked)" for either side of Moved, never for Spent or Received', async () => {
     await renderApp(await realServices());
     await openAddSheet('Cash');
     const OUTSIDE = /^Somewhere else \(not tracked\)/;
@@ -204,7 +204,7 @@ describe('account picker (S-03, C-06, BD-48)', () => {
     await closePicker();
     await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
     await openPicker(/^From/);
-    expect(listed()).toBeNull();
+    expect(listed()).toBeOnTheScreen();
     await closePicker();
     await openPicker(/^To,/);
     expect(listed()).toBeOnTheScreen();
@@ -247,10 +247,8 @@ describe('account picker (S-03, C-06, BD-48)', () => {
         'Savings elsewhere',
         'Something else',
       ]);
-      // No free-text field and no lending copy in P0 (D-03c, EX-07).
-      expect(screen.queryByLabelText('What it is for')).toBeNull();
+      // No lending copy in P0 (D-03c, EX-07).
       expect(screen.queryByText(/Money lent/)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
       await fireEvent.press(within(group).getByRole('radio', { name: 'Mutual fund' }));
       expect(screen.queryByRole('header', { name: 'What is it for?' })).toBeNull();
       expect(await screen.findByRole('button', { name: 'What for, Mutual fund' })).toBeOnTheScreen();

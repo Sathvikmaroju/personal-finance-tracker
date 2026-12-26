@@ -12,6 +12,7 @@ import {
   chipChangeClears,
   initialAddState,
   isDirty,
+  primaryAccountId,
   quickCategoryIds,
   saveBlock,
   toEditCommand,
@@ -270,6 +271,43 @@ describe('commands', () => {
     expect(toRecordCommand(back)).not.toHaveProperty('outsideLabel');
     expect(addSheetReducer(s, { type: 'chip', chip: 'Spent' }).outsideLabel).toBe('');
   });
+  /** Moved, From "Somewhere else", To Bank, 5 paise typed. */
+  const fromOutside = () => {
+    let s = addSheetReducer(fresh(), { type: 'chip', chip: 'Moved' });
+    s = press(s, ['5']);
+    s = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'outside' });
+    return addSheetReducer(s, { type: 'account', field: 'to', accountId: 'bank' });
+  };
+
+  it('carries the label when Outside is the source (P1-34, T-29)', () => {
+    const s = addSheetReducer(fromOutside(), { type: 'outsideLabel', label: ' Mutual fund ' });
+    expect(toRecordCommand(s)).toMatchObject({ accountId: 'outside', destinationAccountId: 'bank', outsideLabel: 'Mutual fund' });
+    // Picking a real account for From leaves no Outside side, so the label goes.
+    const real = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'cash' });
+    expect(real.outsideLabel).toBe('');
+    expect(toRecordCommand(real)).not.toHaveProperty('outsideLabel');
+  });
+  it('keeps at most 40 characters of a label, counted after trimming, and a blank one is none (BD-56)', () => {
+    const long = addSheetReducer(fromOutside(), { type: 'outsideLabel', label: `  ${'x'.repeat(41)}` });
+    expect(toRecordCommand(long)?.outsideLabel).toBe('x'.repeat(40));
+    // Characters, as the database counts them: an emoji is one and is never cut in half.
+    const emoji = addSheetReducer(fromOutside(), { type: 'outsideLabel', label: '😀'.repeat(41) });
+    expect(emoji.outsideLabel).toBe('😀'.repeat(40));
+    expect(toRecordCommand(addSheetReducer(fromOutside(), { type: 'outsideLabel', label: '   ' }))).not.toHaveProperty('outsideLabel');
+  });
+  it('blocks Outside on both sides', () => {
+    const s = addSheetReducer(fromOutside(), { type: 'account', field: 'to', accountId: 'outside' });
+    expect(saveBlock(s)).toBe('self_transfer');
+    expect(toRecordCommand(s)).toBeNull();
+  });
+  it('never carries the Outside source to Spent or Received', () => {
+    for (const chip of ['Spent', 'Received'] as const) {
+      const s = addSheetReducer(fromOutside(), { type: 'chip', chip });
+      expect(primaryAccountId(s)).not.toBe('outside');
+      expect(primaryAccountId(s)).not.toBeNull();
+      expect(s.outsideLabel).toBe('');
+    }
+  });
   it('builds an edit command with the stale-write token', () => {
     const s = addSheetReducer(initialAddState({ defaults, editing }), { type: 'payee', name: '' });
     expect(toEditCommand(s)).toMatchObject({
@@ -393,6 +431,15 @@ describe('edit mode (S-09, C-33)', () => {
     expect(isDirty(s)).toBe(true);
     s = addSheetReducer(initialAddState({ defaults, editing: addEditingFromDetail(detail(move)) }), { type: 'chip', chip: 'Spent' });
     expect(chipChangeClears(s)).toEqual(['what for', 'To account']);
+  });
+
+  it('an edit of a move from Outside keeps its label, and a kind change and back restores it', () => {
+    const move = row({ kind: 'move', fromAccountId: 'outside', toAccountId: 'bank', categoryId: null, essential: null, repeating: null, outsideLabel: 'Mutual fund' });
+    const s = initialAddState({ defaults, editing: addEditingFromDetail(detail(move)) });
+    expect(toEditCommand(s)).toMatchObject({ kind: 'move', fromAccountId: 'outside', toAccountId: 'bank', outsideLabel: 'Mutual fund' });
+    const there = addSheetReducer(addSheetReducer(s, { type: 'chip', chip: 'Spent' }), { type: 'chip', chip: 'Moved' });
+    expect(there).toMatchObject({ fromId: 'outside', toId: 'bank', outsideLabel: 'Mutual fund' });
+    expect(isDirty(there)).toBe(false);
   });
 
   it('returning to the loaded kind before Save restores what the change cleared', () => {

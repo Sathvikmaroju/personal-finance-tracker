@@ -29,6 +29,7 @@ import {
   amountChanged,
   amountHidden,
   chipChangeClears,
+  hasOutsideSide,
   initialAddState,
   isDirty,
   primaryAccountId,
@@ -212,7 +213,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   // An account made here: its name shows at once, before the pre-warm read has caught up. `saveAfter` is its id while a save waits.
   const [justAdded, setJustAdded] = useState<{ id: AccountId; name: string } | null>(null);
   const [saveAfter, setSaveAfter] = useState<AccountId | null>(null);
-  // S-03 `outlabel`: the "What is it for?" sheet of a move to Somewhere else.
+  // S-03 `outlabel`: the "What is it for?" sheet of a move to or from Somewhere else.
   const [labelOpen, setLabelOpen] = useState(false);
   // S-06: the date and time sheets, opened from the When row in More.
   const [whenSheet, setWhenSheet] = useState<'closed' | 'date' | 'time'>('closed');
@@ -455,14 +456,21 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     );
   };
 
-  const fields =
-    state.chip === 'Spent'
+  /** A money-back or correction row keeps its account (BD-54, C-33): prototype 2892 and 2894, read-only. */
+  const lockedField = (label: string, id: AccountId | null) => (
+    <FieldRow key="locked" label={label} value={accountName(id) ?? ''} placeholder={false} wide />
+  );
+
+  const fixed = state.editing?.fixed;
+  const fields = fixed
+    ? [fixed === 'back' ? lockedField('Into', state.toId) : lockedField('Account', primaryAccountId(state))]
+    : state.chip === 'Spent'
       ? [field('from', 'Paid from', state.fromId)]
       : state.chip === 'Received'
         ? [field('to', 'Into', state.toId)]
         : [field('from', 'From', state.fromId), field('to', 'To', state.toId)];
-  // Prototype 2898: money sent somewhere untracked takes an optional label.
-  if (state.chip === 'Moved' && state.toId === SYSTEM_IDS.outside) {
+  // Prototype 2898: money moved to or from somewhere untracked takes an optional label.
+  if (state.chip === 'Moved' && hasOutsideSide(state.fromId, state.toId)) {
     fields.push(
       <FieldRow
         key="outside-label"
@@ -630,7 +638,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
         visible={accSheet === 'pick'}
         field={accField}
         selectedId={accField === 'from' ? state.fromId : state.toId}
-        allowOutside={state.chip === 'Moved' && accField === 'to'}
+        // Either side of a move, never both (P1-34).
+        allowOutside={state.chip === 'Moved' && (accField === 'from' ? state.toId : state.fromId) !== SYSTEM_IDS.outside}
         returnFocusTo={accField === 'from' ? fromField : toField}
         onClose={() => setAccSheet('closed')}
         onPick={(accountId) => {
@@ -742,16 +751,17 @@ type FieldRowProps = {
   value: string;
   placeholder: boolean;
   wide: boolean;
-  onPress: () => void;
+  /** Without it the row is read-only: not a button, and no chevron. */
+  onPress?: () => void;
   /** The row's node: the pickers return focus to it when they close. */
-  buttonRef: RefObject<HostInstance | null>;
+  buttonRef?: RefObject<HostInstance | null>;
   /** The spoken name when it is not "label, value" (the refund sheet's date row, prototype 2929). */
   accessibilityLabel?: string;
 };
 
 /**
  * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized), a button with a chevron
- * that opens the account picker (S-03).
+ * that opens the account picker (S-03). With no `onPress` it only shows the value.
  */
 export function FieldRow({ label, value, placeholder, wide, onPress, buttonRef, accessibilityLabel }: FieldRowProps) {
   const { colors, type, space, radius } = useTheme();
@@ -784,8 +794,16 @@ export function FieldRow({ label, value, placeholder, wide, onPress, buttonRef, 
       </Text>
     </>
   );
+  const spoken = accessibilityLabel ?? `${label}, ${value}`;
+  if (onPress === undefined) {
+    return (
+      <View accessible accessibilityLabel={spoken} style={boxStyle}>
+        {texts}
+      </View>
+    );
+  }
   return (
-    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} onPress={onPress} style={boxStyle}>
+    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={spoken} onPress={onPress} style={boxStyle}>
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />
