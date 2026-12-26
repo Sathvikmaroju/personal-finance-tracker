@@ -56,8 +56,8 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T22 Account detail check, hero note, "Undo this fix"; accounts "checked" date
 - [x] T23 Settings "Balance check" row; start_locked link
 - [x] T24 Money-back and correction rows in the list and detail; T-69
-- [ ] T25 "Somewhere else" screen and Accounts row
-- [ ] T26 Polish and accessibility review
+- [x] T25 "Somewhere else" screen and Accounts row
+- [x] T26 Polish and accessibility review
 
 Phase 2 (signed off 2026-12-26): T01-T44 + senior-review fixes; logs in docs/build/tasks/P2-*.md; last code commit 93bc641.
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 2054 passed, perf 19 (after T25, T26); expo-doctor 20/20.
 - 2026-12-26: `npm run check` → exit 0, 2030 passed, perf 19 (after T22, T23, T24).
 - 2026-12-26: `npm run check` → exit 0, 2000 passed, perf 19 (after T20, T21).
 - 2026-12-26: `npm run check` → exit 0, 1982 passed, perf 19 (after T19).
@@ -138,7 +139,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - PHASE CLOSE device check additions (senior review): clear Expo Go storage first (schema v1 was amended in place, BD-34 — an old database fails startup); Android back closes only the top sheet (picker over add sheet, then the discard prompt); no double gap above the navigation bar in sheets; list scroll frame rate while pages append; Home Money available updates after a save without leaving Home.
 - EAS build note (senior review): app.json has no android.package and no EAS projectId — the first `eas build` asks for both and a keystore and writes app.json; the owner runs it interactively and the change is committed after.
 - PHASE CLOSE device check (from P2-T44 review, "needs the phone"): category tile labels at 360 dp ("Subscriptions", "Entertainment" mid-word breaks, FX-38); add sheet at 200 % text on 360×640 (footer crowding the body); keyboard over sheet inputs (no KeyboardAvoidingView); Home hero digits at 200 %; row amounts at 200 %; native-stack transitions with Remove animations on; toast appears instantly (brief wants a 200 ms fade).
-- PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Phase 3 note: under 4-agent load the desktop proxy printed the BD-33 TRIGGER at p95 201-221 ms (quiet runs were 37-51 ms); re-measure on a quiet machine before deciding. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
+- PHASE CLOSE device check (owner, Expo Go; BD-28/BD-43): load D-14 at 10k rows, save on the largest account and read `[perf] save_ms` in the Metro console — desktop proxy p95 is 47-51 ms (lean INV-01 read scans the account, O(rows), BD-33); a 3-4 GB phone may be 150-400 ms. Over the 80 ms budget → switch the Writer assertion to the SQL total (BD-33) and re-pin reads. Phase 3 note: under 4-agent load the desktop proxy printed the BD-33 TRIGGER at p95 201-221 ms (quiet runs were 37-51 ms); re-measure on a quiet machine before deciding. Quiet re-measure 2026-12-26 after T26: 10k-row save p50 39 ms, p95 55 ms (under 80 ms, no TRIGGER); add sheet open p95 64 ms. Also read `[perf] add_sheet_open_ms` (RN Modal unmounts content between opens) and the Perf Monitor frame rate (BD-27).
 - P2-T44: Settings "1 accounts" (prototype 3682 always pluralises) — singular for 1 needs an owner nod (copy).
 - (done P2-T44b a1953c2) Phase 1 harness deleted.
 - (done P2-T44a 4ca4241) Home first-use count is one EXISTS read.
