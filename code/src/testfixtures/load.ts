@@ -7,10 +7,10 @@ import { createServices } from '../application/createServices';
 import { openNodeSqliteDatabase } from '../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
 import { createWriter, type WriteOutcome, type Writer } from '../data/writer';
-import type { AccountId, CategoryId, TransactionId } from '../domain/entities';
+import { SYSTEM_IDS, type AccountId, type CategoryId, type TransactionId } from '../domain/entities';
 import type { Result } from '../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from './clock';
-import type { DatasetSpec } from './dataset';
+import { OUTSIDE, type DatasetSpec } from './dataset';
 import { seededIdGenerator } from './ids';
 
 export interface LoadedDataset {
@@ -62,13 +62,17 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
     );
   }
 
-  const categoryIds = new Map<string, CategoryId>((await services.categories.list()).map((c) => [c.name, c.id]));
+  // System categories too: a dataset may name "Interest & charges".
+  const categoryIds = new Map<string, CategoryId>(
+    (await services.categories.list({ includeSystem: true })).map((c) => [c.name, c.id]),
+  );
   const categoryId = (name: string | null): CategoryId => {
     const id = name === null ? undefined : categoryIds.get(name);
     if (id === undefined) throw new Error('dataset names a category that does not exist');
     return id;
   };
   const account = (name: string | null): AccountId => {
+    if (name === OUTSIDE) return SYSTEM_IDS.outside;
     const id = name === null ? undefined : accountIds[name];
     if (id === undefined) throw new Error('dataset names an account that does not exist');
     return id;
@@ -79,7 +83,15 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
 
   for (const t of spec.transactions) {
     let id: TransactionId;
-    if (t.kind === 'back') {
+    if (t.kind === 'check') {
+      if (t.reported === undefined) throw new Error('a check row has no reported balance');
+      const accountId = account(t.from);
+      clock.set(`${t.date}T21:00:00+05:30`);
+      const prompt = unwrap(await services.balanceChecks.prepare(accountId), 'prepare balance check');
+      unwrap(await services.balanceChecks.submit(accountId, t.reported, prompt.appBalance), 'submit balance check');
+      clock.set(ANCHOR_TIMESTAMP);
+      continue;
+    } else if (t.kind === 'back') {
       const parentId = idsByRef.get(t.backOfRef ?? '');
       if (parentId === undefined) throw new Error('a back row comes before its parent');
       id = unwrap(await services.transactions.recordMoneyBack(parentId, t.amount, t.date, account(t.to)), 'record money back');
@@ -115,6 +127,7 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
           date: t.date,
           accountId: account(t.from),
           destinationAccountId: account(t.to),
+          ...(t.outsideLabel === undefined ? {} : { outsideLabel: t.outsideLabel }),
           ...(t.payee === undefined ? {} : { payeeName: t.payee }),
         }),
         'record moved',

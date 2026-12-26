@@ -18,10 +18,17 @@ export interface GeneratedAccount {
   openedOn: IsoDate;
 }
 
+export type DatasetId = 'D-01' | 'D-02' | 'D-06' | 'D-08' | 'D-10';
+
+/** The name a `move` uses for the Outside account. */
+export const OUTSIDE = '@outside';
+
 /** Accounts and categories are named, not identified: IDs come from the seeded generator at load time. */
 export interface GeneratedTransaction {
   ref: string;
-  kind: 'out' | 'in' | 'move' | 'back';
+  /** A `check` is a balance check on `from`; it writes a `correction` only when the figures differ. */
+  kind: 'out' | 'in' | 'move' | 'back' | 'check';
+  /** 0 for a `check`: the service works out the correction's size. */
   amount: Money;
   date: IsoDate;
   from: string | null;
@@ -30,21 +37,32 @@ export interface GeneratedTransaction {
   backOfRef: string | null;
   /** The payee name as typed, when the row has one (phase-2 Task 15). The manifest does not use it. */
   payee?: string;
+  /** `check` only: the balance the user reports, signed like the app balance (an owed amount is negative). */
+  reported?: Money;
+  /** `move` to or from `OUTSIDE` only. */
+  outsideLabel?: string;
 }
 
 export interface Manifest {
-  datasetId: 'D-01' | 'D-02';
-  /** Generated rows only: the `start` rows the services write for opening balances are counted in `kindCounts.start` but not here. */
+  datasetId: DatasetId;
+  /**
+   * Ledger rows from the generated rows (a `check` counts as its correction, a matched one as nothing). The `start` rows
+   * the services write for opening balances are counted in `kindCounts.start` but not here.
+   */
   transactionCount: number;
   kindCounts: Record<TransactionKind, number>;
   /** Signed ledger balance per account name (a card that owes money is negative). */
   balancesByAccount: Record<string, Money>;
-  /** 'YYYY-MM' to the sum of `out` minus the sum of `back`. */
+  /** 'YYYY-MM' to the sum of `out` and money-out corrections, minus the sum of `back`. */
   spentByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the sum of `in` and corrections into an asset. A card that owes less counts nowhere (D-18a). */
+  receivedByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the money-out corrections alone. */
+  notRecordedByMonth: Record<string, Money>;
 }
 
 export interface DatasetSpec {
-  id: 'D-01' | 'D-02';
+  id: DatasetId;
   /** Seed of the ID stream, so the loader reproduces every ID including `app_meta.install_id`. */
   idSeed: string;
   accounts: GeneratedAccount[];
@@ -58,7 +76,7 @@ export function uniformInt(r: () => number, lo: number, hi: number): number {
 }
 
 export function buildManifest(
-  id: 'D-01' | 'D-02',
+  id: DatasetId,
   accounts: readonly GeneratedAccount[],
   transactions: readonly GeneratedTransaction[],
 ): Manifest {
@@ -67,17 +85,37 @@ export function buildManifest(
   // An asset opens at the entered balance; a card opens owing the entered amount, which is a negative balance.
   for (const a of accounts) balances.set(a.name, a.subtype === 'card' ? 0 - a.opening : a.opening);
   const spent = new Map<string, number>();
+  const received = new Map<string, number>();
+  const notRecorded = new Map<string, number>();
+  const add = (m: Map<string, number>, key: string, amount: number) => m.set(key, (m.get(key) ?? 0) + amount);
+  const cards = new Set(accounts.filter((a) => a.subtype === 'card').map((a) => a.name));
+  let transactionCount = 0;
   // AccountService.create writes one `start` row per account with a non-zero opening balance (EX-08).
   for (const a of accounts) if (a.opening !== 0) kindCounts.start += 1;
 
   for (const t of transactions) {
+    const month = t.date.slice(0, 7);
+    if (t.kind === 'check') {
+      const difference = t.reported! - balances.get(t.from!)!;
+      if (difference === 0) continue;
+      balances.set(t.from!, t.reported!);
+      kindCounts.correction += 1;
+      transactionCount += 1;
+      if (difference < 0) {
+        add(spent, month, -difference);
+        add(notRecorded, month, -difference);
+      } else if (!cards.has(t.from!)) add(received, month, difference);
+      continue;
+    }
     kindCounts[t.kind] += 1;
+    transactionCount += 1;
     if (t.to !== null) balances.set(t.to, (balances.get(t.to) ?? 0) + t.amount);
     if (t.from !== null) balances.set(t.from, (balances.get(t.from) ?? 0) - t.amount);
-    const month = t.date.slice(0, 7);
-    if (t.kind === 'out') spent.set(month, (spent.get(month) ?? 0) + t.amount);
-    if (t.kind === 'back') spent.set(month, (spent.get(month) ?? 0) - t.amount);
+    if (t.kind === 'out') add(spent, month, t.amount);
+    if (t.kind === 'back') add(spent, month, -t.amount);
+    if (t.kind === 'in') add(received, month, t.amount);
   }
+  balances.delete(OUTSIDE);
 
   const toRecord = (m: Map<string, number>): Record<string, Money> => {
     const out: Record<string, Money> = {};
@@ -86,9 +124,11 @@ export function buildManifest(
   };
   return {
     datasetId: id,
-    transactionCount: transactions.length,
+    transactionCount,
     kindCounts,
     balancesByAccount: toRecord(balances),
     spentByMonth: toRecord(spent),
+    receivedByMonth: toRecord(received),
+    notRecordedByMonth: toRecord(notRecorded),
   };
 }

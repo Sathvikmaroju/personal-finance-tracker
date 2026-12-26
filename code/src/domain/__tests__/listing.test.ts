@@ -71,7 +71,7 @@ describe('summarize', () => {
     const spec = buildD02();
     const rows = spec.transactions
       .filter((t) => t.date.startsWith('2026-08'))
-      .map((t) => tx({ kind: t.kind, amount: t.amount, date: t.date, fromAccountId: t.from, toAccountId: t.to }));
+      .map((t) => tx({ kind: t.kind as Exclude<typeof t.kind, 'check'>, amount: t.amount, date: t.date, fromAccountId: t.from, toAccountId: t.to })); // D-02 has no checks
     let independent = 0;
     for (const r of rows) {
       if (r.kind === 'out') independent += r.amount;
