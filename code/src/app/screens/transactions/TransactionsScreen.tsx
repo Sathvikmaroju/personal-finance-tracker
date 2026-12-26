@@ -1,9 +1,10 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, Text, View } from 'react-native';
 import type { TransactionCursor, TransactionPage } from '../../../application/transactionQueryService';
 import type { Account, Category, Transaction, TransactionId } from '../../../domain/entities';
 import { Button } from '../../components/Button';
+import { DayHeader } from '../../components/DayHeader';
 import { EmptyState } from '../../components/EmptyState';
 import { RowGroup } from '../../components/RowGroup';
 import { TransactionRow } from '../../components/TransactionRow';
@@ -344,23 +345,6 @@ const SummaryLine = memo(function SummaryLine({ text }: { text: string | null })
   );
 });
 
-const DayHeader = memo(function DayHeader({ label, total }: { label: string; total: string }) {
-  const { colors, type, space } = useTheme();
-  return (
-    <View style={[styles.dayHead, { paddingHorizontal: space[16], paddingTop: space[16], paddingBottom: 6 }]}>
-      <Text
-        accessibilityRole="header"
-        style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight, fontWeight: '600' }}
-      >
-        {label}
-      </Text>
-      <Text style={{ color: colors.n500, fontSize: type.caption.size, lineHeight: type.caption.lineHeight, fontVariant: ['tabular-nums'] }}>
-        {total}
-      </Text>
-    </View>
-  );
-});
-
 /** The end of the list: nothing, or a failed page with its own Retry (the rows already loaded stay). */
 function PageFooter({ state, onRetry }: { state: More; onRetry: () => void }) {
   const { colors, type, space } = useTheme();
@@ -398,7 +382,3 @@ function ListSkeleton() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  dayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-});
