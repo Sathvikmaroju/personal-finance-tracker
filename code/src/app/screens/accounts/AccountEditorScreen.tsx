@@ -240,6 +240,8 @@ interface Loaded {
   count: number;
   /** The Hide all switch (D-05e). */
   hideAll: boolean;
+  /** The other side of "Move it somewhere": the first other active asset in display order (BD-41 fallback). */
+  counterId: Account['id'] | undefined;
 }
 
 function EditAccount({ accountId, navigation }: { accountId: string; navigation: Nav }) {
@@ -250,7 +252,8 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
   const load = useCallback(async () => {
     try {
       // The accounts table gives the account; only its own rows give its balance (no other account's rows are read).
-      const found = (await accounts.listUser(true)).find((a) => a.id === accountId);
+      const all = await accounts.listUser(true);
+      const found = all.find((a) => a.id === accountId);
       if (found === undefined) {
         setLoaded(null);
       } else {
@@ -262,7 +265,8 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
         if (!balance.ok) {
           setLoaded(null); // deleted between the two reads
         } else {
-          setLoaded({ account: found, balance: balance.value, count, hideAll: prefs.hideAll });
+          const counterId = all.find((a) => a.id !== accountId && !a.isArchived && a.class === 'asset')?.id;
+          setLoaded({ account: found, balance: balance.value, count, hideAll: prefs.hideAll, counterId });
           navigation.setOptions({ title: found.name });
         }
       }
@@ -318,7 +322,7 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
   const toast = useToast();
   const addSheet = useAddSheet();
   const { colors, type } = useTheme();
-  const { account, balance, count, hideAll } = loaded;
+  const { account, balance, count, hideAll, counterId } = loaded;
   const masked = isMaskedBalance(account, hideAll);
   const cls = account.class as Class;
   const archived = account.isArchived;
@@ -434,13 +438,12 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
   const zeroBalance = isZero(balance);
   const shownBalance = masked ? MASKED : owed ? formatMoneyRow(absMoney(balance), 'none') : formatBalance(cls, balance).text;
   const balanceLabel = masked ? MASKED_LABEL : undefined;
-  // Money in or out to reach zero: out of a positive balance, into an overdrawn or owed one.
-  const moveIt = () =>
-    addSheet.open({
-      chip: 'Moved',
-      ...(isNegative(balance) ? { toId: account.id } : { fromId: account.id }),
-      amount: absMoney(balance),
-    });
+  // To reach zero the sign of the balance decides (brief §5.9): out of a positive one, into a negative one.
+  // With no other asset only this account's side is preset. The app never archives by itself.
+  const moveIt = () => {
+    const [fromId, toId] = isNegative(balance) ? [counterId, account.id] : [account.id, counterId];
+    addSheet.open({ chip: 'Moved', fromId, toId, amount: absMoney(balance) }, { onSaved: () => void reload() });
+  };
 
   const sections: ReactNode = (
     <>

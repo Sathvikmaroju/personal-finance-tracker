@@ -488,6 +488,87 @@ describe('AccountEditor, edit (S-13)', () => {
   });
 });
 
+describe('AccountEditor, archive guided move (S-13, EX-01, P1-32, T-81)', () => {
+  const bank = (name: string, balance: number) =>
+    services.accounts.create({ name, subtype: 'bank', openingBalance: paise(balance) }).then(unwrap);
+  const card = (owed: number) =>
+    services.accounts.create({ name: 'Axis card', subtype: 'card', openingBalance: paise(owed), dueDay: 20 }).then(unwrap);
+  const moveSheet = async (from: string | null, to: string | null, amount: string) => {
+    await press('Move it somewhere');
+    expect(await screen.findByRole('radio', { name: 'Moved', checked: true })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: `From, ${from ?? 'Add an account'}` })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: `To, ${to ?? 'Add an account'}` })).toBeOnTheScreen();
+    expect(screen.getByLabelText(new RegExp(`^Amount ${amount}(\\.00)?$`))).toBeOnTheScreen();
+  };
+
+  it('a card owing ₹3,350 moves from the first active asset to the card, then archives', async () => {
+    const old = await bank('Old bank', 0);
+    unwrap(await services.accounts.archive(old));
+    const bankId = await bank('Bank', 1000000);
+    const spare = await bank('Spare', 100);
+    // The last Moved came from Spare, so BD-41's last-used default differs from the counter account (the first asset).
+    unwrap(await services.transactions.record({ chip: 'Moved', amount: paise(50), date: services.clock.today(), accountId: spare, destinationAccountId: bankId }));
+    const id = await card(335000);
+    await renderEditor(id);
+    expect(await screen.findByText('Move the remaining ₹3,350 first')).toBeOnTheScreen();
+
+    await moveSheet('Bank', 'Axis card', '₹3,350');
+    await press('Save');
+
+    expect(await screen.findByRole('button', { name: 'Archive this account' })).toBeEnabled();
+    expect(await balanceOf('Axis card')).toBe(paise(0));
+    expect(await balanceOf('Bank')).toBe(paise(665050));
+    expect(screen.queryByText(/^Move the remaining/)).toBeNull();
+    expect((await accountNamed('Axis card')).isArchived).toBe(false); // no automatic archive (conflict 9)
+
+    await press('Archive this account');
+    expect(await screen.findByText('Axis card archived')).toBeOnTheScreen();
+    expect((await accountNamed('Axis card')).isArchived).toBe(true);
+  });
+
+  it('a positive balance moves from this account to the first other asset', async () => {
+    await bank('Bank', 100000);
+    const id = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(50000) }));
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹500 first');
+    await moveSheet('Cash', 'Bank', '₹500');
+  });
+
+  it('a card in credit moves from the card to the asset: the balance sign decides (brief §5.9)', async () => {
+    const bankId = await bank('Bank', 100000);
+    const id = await card(0);
+    unwrap(
+      await services.transactions.record({
+        chip: 'Moved',
+        amount: paise(20000),
+        date: services.clock.today(),
+        accountId: bankId,
+        destinationAccountId: id,
+      }),
+    );
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹200 first');
+    await moveSheet('Axis card', 'Bank', '₹200');
+  });
+
+  it('presets only this account side when there is no other asset account', async () => {
+    const id = await bank('Bank', 50000);
+    await card(100);
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹500 first');
+    await moveSheet('Bank', null, '₹500');
+  });
+
+  it('an overdrawn sole asset presets only To; From stays empty, never the account itself (brief §5.9)', async () => {
+    const id = await bank('Bank', 0);
+    await card(100);
+    unwrap(await services.transactions.record({ chip: 'Spent', amount: paise(50000), date: services.clock.today(), accountId: id, categoryId: (await services.categories.list())[0]!.id }));
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹500 first');
+    await moveSheet(null, 'Bank', '₹500');
+  });
+});
+
 describe('AccountSetupScreen (S-13, D-14, BD-07)', () => {
   it('lists active accounts with their type and no balance, and archived ones apart', async () => {
     unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));

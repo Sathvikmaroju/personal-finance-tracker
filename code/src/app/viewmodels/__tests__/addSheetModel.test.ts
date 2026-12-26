@@ -138,6 +138,15 @@ describe('chips, defaults, presets', () => {
     expect(initialAddState({ defaults: { ...defaults, lastUsedAccountId: { Spent: 'archived' } } }).fromId).toBe('cash');
     expect(initialAddState({ defaults: { ...defaults, assetAccountIds: [], lastUsedAccountId: {} } }).fromId).toBeNull();
   });
+  it('a Moved preset with only To set never defaults From to that same account (Phase 3 T12, brief §5.9)', () => {
+    const only = { ...defaults, assetAccountIds: ['bank'], lastUsedAccountId: { Moved: 'bank' } };
+    const s = initialAddState({ defaults: only, preset: { chip: 'Moved', toId: 'bank' } });
+    expect(s.toId).toBe('bank');
+    expect(s.fromId).toBeNull();
+    const two = initialAddState({ defaults: { ...defaults, lastUsedAccountId: { Moved: 'bank' } }, preset: { chip: 'Moved', toId: 'bank' } });
+    expect(two.fromId).toBe('cash');
+  });
+
   it('Spent to Moved drops the category and the flag (T-77)', () => {
     let s = addSheetReducer(addSheetReducer(fresh(), { type: 'account', field: 'from', accountId: 'bank' }), { type: 'category', categoryId: 'food' });
     s = addSheetReducer(s, { type: 'essential', essential: true });

@@ -154,11 +154,15 @@ export function typedFromMoney(value: Money): string {
   return fraction === '' ? whole : `${whole}.${fraction}`;
 }
 
-/** BD-41: the chip's last used account if still open, else the first open asset account. */
-function defaultAccount(defaults: AddDefaults, chip: AddChip): AccountId | null {
+/**
+ * BD-41: the chip's last used account if still open, else the first open asset account. `exclude` is never chosen: a
+ * Moved preset that sets only To must not default From to the same account (self_transfer; Phase 3 brief §5.9).
+ */
+function defaultAccount(defaults: AddDefaults, chip: AddChip, exclude?: AccountId): AccountId | null {
+  const open = exclude === undefined ? defaults.assetAccountIds : defaults.assetAccountIds.filter((id) => id !== exclude);
   const last = defaults.lastUsedAccountId[chip];
-  if (last !== undefined && last !== null && defaults.assetAccountIds.includes(last)) return last;
-  return defaults.assetAccountIds[0] ?? null;
+  if (last !== undefined && last !== null && open.includes(last)) return last;
+  return open[0] ?? null;
 }
 
 export function primaryAccountId(state: AddState): AccountId | null {
@@ -188,7 +192,7 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
     const chip = preset?.chip ?? 'Spent';
     const presetAccount = chip === 'Received' ? preset?.toId : preset?.fromId;
     accountTouched = presetAccount !== undefined;
-    const primary = presetAccount ?? defaultAccount(defaults, chip);
+    const primary = presetAccount ?? defaultAccount(defaults, chip, chip === 'Moved' ? preset?.toId : undefined);
     base = {
       chip,
       typed: preset?.amount !== undefined ? typedFromMoney(preset.amount) : '',
