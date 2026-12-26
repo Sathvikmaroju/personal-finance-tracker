@@ -51,7 +51,7 @@ const renderScreen = (s: AppServices = services) =>
   );
 
 describe('SettingsScreen', () => {
-  it('shows exactly the four working rows with count subtitles, no rupee amount, and the closing note', async () => {
+  it('shows exactly the five working rows with count subtitles, no rupee amount, and the closing note', async () => {
     const view = await renderScreen();
     const accountCount = (await services.accounts.listActive()).length;
     const categoryCount = (await services.categories.list()).length;
@@ -60,7 +60,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('button', { name: `Categories, ${categoryCount} categories` })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Getting started, Replay the first-run setup' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Balance check, Compare an account with what is really there' })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(4);
+    expect(screen.getAllByRole('button')).toHaveLength(5);
     expect(screen.getByText('Your money')).toBeTruthy();
     expect(screen.getByText('App')).toBeTruthy();
     expect(
@@ -72,7 +72,7 @@ describe('SettingsScreen', () => {
   it('leaves out the undecided rows (G-60 theme and paise, G-41 month start) and the later-phase rows', async () => {
     await renderScreen();
     await screen.findByText(/accounts$/);
-    for (const text of [/paise/i, /theme/i, /month start/i, /Preferences/, /Hide all/, /About/]) {
+    for (const text of [/paise/i, /theme/i, /month start/i, /Preferences/, /Hide all/]) {
       expect(screen.queryByText(text)).toBeNull();
     }
   });
