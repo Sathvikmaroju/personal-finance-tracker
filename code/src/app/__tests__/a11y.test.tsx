@@ -19,6 +19,7 @@ import { MASKED_LABEL } from '../format/money';
 import { StackHeader } from '../navigation/StackHeader';
 import { ServicesProvider } from '../ServicesContext';
 import { AccountDetailScreen } from '../screens/accounts/AccountDetailScreen';
+import { OutsideScreen } from '../screens/accounts/OutsideScreen';
 import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
 import { AccountPickerSheet } from '../screens/add/AccountPickerSheet';
@@ -180,6 +181,10 @@ let spentWithBackId: string;
 let spentPlainId: string;
 let foodId: string;
 let shoppingId: string;
+/** A private account whose latest check is a fix, so account detail offers "Undo this fix" (Phase 3, BD-58). */
+let fixedId: string;
+/** Its balances before and after the fix. The gap itself (313) stays visible on a private account (D-05c). */
+const FIXED_FIGURES = ['6,421', '6,108'];
 
 beforeAll(async () => {
   loaded = await loadDataset(buildD02());
@@ -200,6 +205,10 @@ beforeAll(async () => {
   const categories = await services.categories.list({ kind: 'out' });
   foodId = categories.find((c) => c.name.startsWith('Food'))!.id;
   shoppingId = categories.find((c) => c.name === 'Shopping')!.id;
+  const tin = unwrap(await services.accounts.create({ name: 'Tin', subtype: 'cash', openingBalance: paise(642100), isPrivate: true }));
+  const prompt = unwrap(await services.balanceChecks.prepare(tin));
+  unwrap(await services.balanceChecks.submit(tin, paise(610800), prompt.appBalance));
+  fixedId = tin;
 });
 afterAll(async () => {
   await loaded.db.close();
@@ -349,6 +358,20 @@ const CASES: Case[] = [
     element: () => stack('Account', (nav) => <AccountDetailScreen navigation={nav as never} route={{ params: { accountId: cardId } } as never} />),
     ready: () => settled(),
     options: { transactionRows: true },
+  },
+  {
+    name: 'AccountDetail with "Undo this fix" (private account)',
+    element: () => stack('Account', (nav) => <AccountDetailScreen navigation={nav as never} route={{ params: { accountId: fixedId } } as never} />),
+    ready: () => screen.findByRole('button', { name: 'Undo this fix' }),
+    options: { transactionRows: true, hidden: FIXED_FIGURES },
+  },
+  {
+    name: 'Somewhere else (Outside per label)',
+    element: () => stack('Somewhere else', (nav) => <OutsideScreen navigation={nav as never} />),
+    ready: () => screen.findByRole('header', { name: 'Put in, somewhere untracked' }),
+    then: async () => {
+      screen.getByRole('button', { name: 'Put money somewhere untracked' });
+    },
   },
   {
     name: 'AccountEditor (new)',
@@ -580,6 +603,54 @@ const CASES: Case[] = [
       </Providers>
     ),
     ready: () => screen.findByRole('header', { name: 'What is it for?' }),
+  },
+  {
+    name: 'Outside label sheet with a typed label',
+    element: () => (
+      <Providers>
+        <OutsideLabelSheet visible label="Gold scheme" onChange={() => {}} onClose={() => {}} />
+      </Providers>
+    ),
+    ready: () => screen.findByDisplayValue('Gold scheme'),
+    then: async () => {
+      screen.getByLabelText('Your own label');
+      screen.getByRole('button', { name: 'Use this label' });
+    },
+  },
+  {
+    name: 'Balance check sheet from account detail, with a difference typed',
+    element: () => stack('Account', (nav) => <AccountDetailScreen navigation={nav as never} route={{ params: { accountId: bankId } } as never} />),
+    ready: () => screen.findByRole('button', { name: 'Check this balance' }),
+    then: async () => {
+      await pressAndWait('Check this balance', 'Check Bank')();
+      // Hide all leaves nothing to type: the sheet says why instead (OQ3-3).
+      if ((await services.preferences.get()).hideAll) {
+        await screen.findByLabelText(`App thinks you have, ${MASKED_LABEL}`);
+        return;
+      }
+      await fireEvent.changeText(await screen.findByLabelText('Actual amount counted'), '1');
+      await screen.findByText(/less than expected|more than expected/);
+      screen.getByRole('button', { name: /^Record .*₹/ });
+    },
+  },
+  {
+    name: 'Money came back sheet with an amount typed',
+    element: () => stack('Transaction', (nav) => <TransactionDetailScreen navigation={nav as never} route={{ params: { id: spentPlainId } } as never} />),
+    ready: () => screen.findByRole('button', { name: 'Mark money came back' }),
+    then: async () => {
+      await pressAndWait('Mark money came back', 'Money came back')();
+      await fireEvent.changeText(screen.getByLabelText('Amount that came back'), '1');
+    },
+  },
+  {
+    name: 'Settings: balance check chooser',
+    element: () => stack('Settings', (nav) => <SettingsScreen navigation={nav as never} route={{} as never} />),
+    ready: () => settled(),
+    then: async () => {
+      await pressAndWait(/^Balance check/, 'Check which account?')();
+      await screen.findByRole('button', { name: /^Tin/ });
+    },
+    options: { hidden: [...PRIVATE_FIGURES, ...FIXED_FIGURES] },
   },
 ];
 
