@@ -4,14 +4,14 @@
 
 ## Current position
 
-- **Phase:** 2 (Accounts and capture)
-- **Task:** Phase 3 planning (write docs/build/plans/phase-3.md, owner approves before any build)
-- **Status:** [ ] Phase 2 signed off 2026-12-26; Phase 3 plan not yet written
+- **Phase:** 3 (Financial correctness)
+- **Task:** Group A: T01 (inline), T02, T03
+- **Status:** [ ] Phase 3 plan approved 2026-12-26; Group A starting
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Write the Phase 3 plan from engineering doc 28 (Phase 3, no loans: EX-07), ask the owner the open questions, get approval. Carried from Phase 2 to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Start Group A (plan docs/build/plans/phase-3.md): T01 inline, T02 and T03 dispatched. Gate G1 (owner approves the T04 copy batch) blocks UI tasks 15, 19, 20, 22-25. Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -20,7 +20,7 @@ Write the Phase 3 plan from engineering doc 28 (Phase 3, no loans: EX-07), ask t
 | 0 | Spec amendments + workflow | signed off 2026-11-29 |
 | 1 | Foundation | signed off 2026-12-25 |
 | 2 | Accounts and capture | signed off 2026-12-26 |
-| 3 | Financial correctness (no loans: EX-07) | planning |
+| 3 | Financial correctness (no loans: EX-07) | in progress (plan approved 2026-12-26) |
 | 4 | Reporting foundation | not started |
 | 5 | Planning | not started |
 | 7 | Data portability | not started |
@@ -28,55 +28,38 @@ Write the Phase 3 plan from engineering doc 28 (Phase 3, no loans: EX-07), ask t
 
 Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
-## Phase 2 tasks (plan: docs/build/plans/phase-2.md, approved by owner 2026-12-25)
+## Phase 3 tasks (plan: docs/build/plans/phase-3.md, approved by owner 2026-12-26)
 
-Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14 · F 15/16/17 · G 18/19/20 · H 21/22 · I 23/24/25 · J 26/27/28 · K 29/30/31 · L 32/33/34 · M 35/36/37 · N 38/39/40 · O 41/42 · P 43 · Q 44
+Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14/15 · F 16/17/18 · G 19/20/21 · H 22/23/24 · I 25 · J 26. Gate G1 (owner approves the T04 copy batch) before UI tasks 15, 19, 20, 22-25.
 
-- [x] T01 Writer run(prepare): preconditions and plans built inside the write slot (e13c504)
-- [x] T02 Theme tokens, WCAG audit (D-04), theme provider (f213516)
-- [x] T03 Calculator in exact integers (Q-5, Q-5a, FX-30, BD-39) (93fb645)
-- [x] T04 INV-01 from a lean read; read counts pinned (59be258)
-- [x] T05 Validator rules BD-31 and FX-50; message copy check (c605951)
-- [x] T06 Change sets: inversion and apply order (pure domain) (b44ed24)
-- [x] T07 WritePlan updates, deletes and other rows; total_changes(); INV-06 and INV-15 on every stored row (c888f68)
-- [x] T08 Edit rules and linked records (pure domain) (68848a5)
-- [x] T09 Icon set, prototype category icons, account icon validation (66d2cee)
-- [x] T10 Design brief (decide phase) (9d4b8ed)
-- [x] T11 Schema v1 amendment (BD-34); PreferencesRepository and PreferencesService (7955fca)
-- [x] T12 Formatter: signs, owed, masked, row and detail forms; dates and times (88b73de)
-- [x] T13 Payees: normalised names, repository, PayeeService (0b86da6)
-- [x] T14 AccountService.update and starting-balance edit (EX-08) (d315756)
-- [x] T15 record() with payees; edit, delete and duplicate (c55162d)
-- [x] T16 Periods, list maths, quick categories, search matching, masking rule (pure domain) (f14e398)
-- [x] T17 Archive, unarchive, delete, list with balances, totals (M-02, M-03) (cfe3ccb)
-- [x] T18 UndoService (D-02, C-21) (698dba5)
-- [x] T19 Add-sheet view model (f1206d4)
-- [x] T20 Add-sheet components: chip group, keypad, category grid (d699d28)
-- [x] T21 CategoryService through the Writer: create, update, delete, usage (e54e8ea)
-- [x] T22 Navigation shell with React Navigation (BD-29, BD-35) (b91b050)
-- [~] T23 Category merge with Undo (T-99, Q-14, BD-10)
-- [~] T24 TransactionQueryService; doc 22 T-01, T-02, T-19 to T-22; F-07 card purchase and payment
-- [~] T25 UI kit: bottom sheet, toast with Undo, FAB
-- [x] T26 Add sheet (S-02) with pre-warm and three-tap entry (5f803bd)
-- [x] T27 Accounts list under Home (S-11) with Hide all (9fb5566)
-- [x] T28 Categories list, new category, editor, rename (S-20, S-21, S-47) (3683356)
-- [ ] T29 Category picker and inline create (S-04, G-32)
-- [ ] T30 Transaction row and Transactions list (S-07)
-- [ ] T31 Create and edit account (S-13); Account set-up
-- [ ] T32 Account picker and "Add an account first" (S-03)
-- [ ] T33 Filter and search (S-10, G-65, BD-40)
-- [ ] T34 Category merge and delete UI
-- [ ] T35 Payee and note in More (G-33)
-- [ ] T36 Transaction detail (S-08), delete, duplicate
-- [ ] T37 Account detail (S-12, G-61)
-- [ ] T38 Date and time sheets (S-06, C-09, FX-30 d)
-- [ ] T39 Home (S-01 partial, BD-38)
-- [ ] T40 Settings (S-19, BD-36)
-- [ ] T41 Add-flow cost gate, wall-clock record, APK size check (BD-25 to BD-28, BD-33, BD-42)
-- [ ] T42 Onboarding (S-31, BD-37) and Getting started
-- [x] T43 Edit transaction (S-09, C-33) (10401ae)
-- [x] T44 Polish and accessibility review (4ca4241, 012e506, a1953c2, f4a088f, 29b33fb)
+- [ ] T01 Undo and snapshots learn balance_checks; action entries in the undo slot
+- [ ] T02 Balance-check domain: INV-16, correction row, check state, link check, signed input
+- [ ] T03 Refund date rule, correction keeps its account, Outside per-label summary
+- [ ] T04 Phase 3 UI brief addendum (decide phase)
+- [ ] T05 balance_checks repository, startup link check, account delete with checks
+- [ ] T06 recordMoneyBack; the loader writes backs through it
+- [ ] T07 BalanceCheckService
+- [ ] T08 "Interest & charges" in the Spent pickers; INV-09 predicate
+- [ ] T09 Money-back rows in the list: parent payee and category, category filter, refund totals
+- [ ] T10 Correction edit and delete keep the balance check in step
+- [ ] T11 Outside read side
+- [ ] T12 Archive guided move (EX-01, P1-32, T-81)
+- [ ] T13 Fixtures: balance-check and Outside steps
+- [ ] T14 Group A acceptance and T-86 over suite A
+- [ ] T15 Refund sheet (C-34) and "Mark money came back"
+- [ ] T16 D-06 credit-card user, 12 months
+- [ ] T17 D-08 cash-heavy user, 12 months; T-84
+- [ ] T18 D-10 multi-account complexity; T-85
+- [ ] T19 Balance-check sheet (S-14)
+- [ ] T20 Outside as a Moved source; typed label
+- [ ] T21 Group D/F acceptance and dataset pins
+- [ ] T22 Account detail check, hero note, "Undo this fix"; accounts "checked" date
+- [ ] T23 Settings "Balance check" row; start_locked link
+- [ ] T24 Money-back and correction rows in the list and detail; T-69
+- [ ] T25 "Somewhere else" screen and Accounts row
+- [ ] T26 Polish and accessibility review
 
+Phase 2 (signed off 2026-12-26): T01-T44 + senior-review fixes; logs in docs/build/tasks/P2-*.md; last code commit 93bc641.
 Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/build/tasks/P1-*.md; last commit 2b7248d.
 
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
