@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** Group A: T01 (inline), T02, T03
-- **Status:** [ ] Phase 3 plan approved 2026-12-26; Group A starting
+- **Task:** Group B: T04 (brief review), T05, T06; T08 early (no shared files)
+- **Status:** [~] Group A committed (4c1062d, e88a54e, 2a716d5); Group B starting
 - **Updated:** 2026-12-26
 
 ## Next action
@@ -32,9 +32,9 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14/15 · F 16/17/18 · G 19/20/21 · H 22/23/24 · I 25 · J 26. Gate G1 (owner approves the T04 copy batch) before UI tasks 15, 19, 20, 22-25.
 
-- [ ] T01 Undo and snapshots learn balance_checks; action entries in the undo slot
-- [ ] T02 Balance-check domain: INV-16, correction row, check state, link check, signed input
-- [ ] T03 Refund date rule, correction keeps its account, Outside per-label summary
+- [x] T01 Undo and snapshots learn balance_checks; action entries in the undo slot (4c1062d)
+- [x] T02 Balance-check domain: INV-16, correction row, check state, link check, signed input (e88a54e)
+- [x] T03 Refund date rule, correction keeps its account, Outside per-label summary (2a716d5)
 - [ ] T04 Phase 3 UI brief addendum (decide phase)
 - [ ] T05 balance_checks repository, startup link check, account delete with checks
 - [ ] T06 recordMoneyBack; the loader writes backs through it
@@ -65,6 +65,8 @@ Phase 1 (signed off 2026-12-25): T01-T14 + P1-SR + device test; logs in docs/bui
 Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md.
 
 ## Last verified state
+
+- 2026-12-26 Phase 3 Group A: `npm run check` exit 0, "Tests: 1770 passed, 1770 total", perf 19 passed. Jest testTimeout raised to 20 s (cb before T01) after 5 s timeouts under 4-agent load.
 
 - 2026-12-26: `npm run check` → exit 0, 1691 passed + perf 19 (account-names perf fix 93bc641; Phase 2 ready for the owner's device check).
 - 2026-12-26: `npm run check` → exit 0, 1683 passed + perf 13 (senior-review HIGH fixed: ecadc9b).
@@ -109,6 +111,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-11-29: `npm test` → 1 test passed; `npm run typecheck` → exit 0.
 
 ## Awaiting owner
+
+- OWNER AUTHORISATION (2026-12-26, overnight): (a) Phase 3 copy batch approved in advance: gate G1 passed, owner reviews docs/build/design/phase-3-ui-brief.md later; (b) Phase 3 sign-off pre-approved once every task passes `npm run check` + review, phone check and EAS build later; (c) Phase 4: main thread approves its plan and builds every task that avoids G-30, G-38, G-40; those are logged here. Not beyond Phase 4; no merge to main.
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
