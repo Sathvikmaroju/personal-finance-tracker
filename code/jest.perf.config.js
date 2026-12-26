@@ -1,5 +1,9 @@
 // Perf run (phase-2 Task 41). `npm test` does not match these files; `npm run perf` and `npm run check` do.
 module.exports = {
   preset: 'jest-expo',
-  testMatch: ['<rootDir>/perf/**/*.perf.ts?(x)'],
+  // `roots` + a relative glob, not `<rootDir>/perf/**`: under a worktree inside `.claude/` that glob matched nothing
+  // and the gate passed with no tests (Phase 3 Group B). `passWithNoTests: false` makes an empty run fail.
+  roots: ['<rootDir>/perf'],
+  testMatch: ['**/*.perf.ts?(x)'],
+  passWithNoTests: false,
 };
