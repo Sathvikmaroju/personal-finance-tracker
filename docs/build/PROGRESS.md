@@ -4,14 +4,16 @@
 
 ## Current position
 
-- **Phase:** 3 (Financial correctness)
-- **Task:** T25 (Somewhere else screen); Phase 4 plan being drafted
-- **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
-- **Updated:** 2026-12-26
+- **Phase:** 4 (Reporting foundation)
+- **Task:** T01 (report contracts, route types, scan rules; inline, high risk)
+- **Status:** [~] plan approved 2026-12-27 (main thread, owner authorisation (c)); T01 next
+- **Updated:** 2026-12-27
 
 ## Next action
 
-Integrate T25 (then route `Outside`), then T26 and the phase close. Phase 4 plan draft in progress (docs/build/plans/phase-4.md). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/plans/phase-4.md. Gate G4 is a main-thread copy approval in Task 5 (flagged REVIEW WHEN AWAKE).
+- Phase 4 plan approved by me under (c) after an adversarial review (docs/build/plans/phase-4.md "Decided" and "Adversarial pass"). Your calls, each built behind one switch with a default: (1) G-30 Overview trend/multi-month left out (`OverviewTimeline = 'month'`); (3) G-40 reliability surfaces built but off (`RELIABILITY_RULE = null`; the doc 31 G-40 row is stale); (4) archived-only rows hidden in reports, so list = Home = R-01 (PL4-9, P1-14 over doc 18 L112); (5) Must-pay by category flag (PL4-7, prototype) vs by row (doc 06 M-08); (6) shares when categorised spending is 0 or less shown as insufficient (PL4-8); (7) EX-10 BLOCKING: T-55 (P0) needs Typical M-17/M-18, scheduled in Phase 6 — build them in Phase 5? Interim: no comparison line at 3+ months.
+- Phase 4 also: S-33 payee drill-down dropped per Q-11 / D-29 (confirm); Plan hub, Limits report, Left to spend, T-44, T-49, T-92 moved to Phase 5 (BD-35, BD-38, BD-57). The CLAUDE.md gap table is stale: design doc 32 decided G-32, G-33, G-35, G-43, G-61, G-65 on 2026-12-25 (I can update the project CLAUDE.md if you want).
 
 ## Phases
 
@@ -21,12 +23,43 @@ Integrate T25 (then route `Outside`), then T26 and the phase close. Phase 4 plan
 | 1 | Foundation | signed off 2026-12-25 |
 | 2 | Accounts and capture | signed off 2026-12-26 |
 | 3 | Financial correctness (no loans: EX-07) | signed off 2026-12-27 (owner pre-approval; phone check, EAS build and fable senior review pending) |
-| 4 | Reporting foundation | not started |
+| 4 | Reporting foundation | in progress (plan approved 2026-12-27 by the main thread under owner authorisation (c)) |
 | 5 | Planning | not started |
 | 7 | Data portability | not started |
 | 8 | Accessibility, security, performance | not started |
 
 Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
+
+## Phase 4 tasks (plan: docs/build/plans/phase-4.md, approved 2026-12-27 by the main thread under owner authorisation (c), after an adversarial review)
+
+Groups (max 4 agents at once, reviewers included): A 1 · B 2/3/4 · C 5/6/7 · D 8/9/10 · E 11/12/13 · F 14/15/16 · G 17/18/19 · H 20/21/22 · I 23/24 · J 25 · K 26. Gate G4 (main thread approves the Task 5 copy batch) before UI tasks 11 and 15-22.
+
+- [ ] T01 Report contracts, route types and two scan rules
+- [ ] T02 Period metrics M-04 to M-11 and share rounding
+- [ ] T03 Periods and the comparison line
+- [ ] T04 Reliability facts behind the G-40 seam
+- [ ] T05 Phase 4 UI brief addendum (decide phase)
+- [ ] T06 Lean report read and the drill filter
+- [ ] T07 Revised periods: the rule and the session tracker
+- [ ] T08 ReportService
+- [ ] T09 Manifest metrics (doc 23 requirement 3)
+- [ ] T10 Percent formatter
+- [ ] T11 Shared report components
+- [ ] T12 D-05 freelancer, 18 months
+- [ ] T13 D-09 refund-heavy month
+- [ ] T14 D-12 gap then 40 backdated entries
+- [ ] T15 Home: Spent this month, comparison, reliability slot, prompt
+- [ ] T16 Reports hub (S-15)
+- [ ] T17 Overview month view (R-01) and the daily calendar
+- [ ] T18 Where it goes (R-02) and the Must-pay / Flexible pages
+- [ ] T19 Category drill-down (S-32)
+- [ ] T20 The drill list
+- [ ] T21 About and "What this cannot do"
+- [ ] T22 Category month figures in Settings
+- [ ] T23 Reports acceptance and Group C
+- [ ] T24 "Done when": every figure drills exactly; report read gate
+- [ ] T25 Reports tab, stacks and the screen-state sweep
+- [ ] T26 Polish and accessibility review
 
 ## Phase 3 tasks (plan: docs/build/plans/phase-3.md, approved by owner 2026-12-26)
 

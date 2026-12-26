@@ -120,6 +120,18 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ---
 
+## EX-10 — "Typical" in a P0 test, but in a P1 phase · **BLOCKING**
+
+**Requirements involved:** doc 22 Group C T-55 ("three qualifying months: typical unlocks", P0, L72); doc 28 Phase 6 (the baseline engine) and "First shippable release" (P0 = Phases 1-5, 7, 8, L114); doc 06 M-17 to M-19 (marked P1); design doc 32 D-19, P0-15b, P0-15c (the typical formula is decided).
+
+**Problem.** T-55 is a P0 test, so it must pass in the P0 release. Its subject, the typical month (M-17, with M-18 for the day-aligned form), is built by the baseline engine in Phase 6, which is outside the P0 release. Both cannot hold. The prototype switches the Home comparison from "vs last month" to "vs a typical month" at three qualifying months (prototype lines 4580-4584); no source keeps the last-month line beyond that point.
+
+**Resolution adopted (interim, planner, Phase 4 plan, 2026-12-27; owner to decide).** Phase 4 builds the comparison states that need no baseline: "needs N more months" below two qualifying months and "vs last month" at exactly two. At three or more qualifying months Phase 4 shows **no** comparison line, because the only sourced line at that point is the typical one. The owner decides whether M-17 and M-18 are built in Phase 5 (then T-55 stays P0) or stay in Phase 6 (then T-55 moves to P1). No product rule is changed until then.
+
+**Traceability:** doc 22 T-55 · doc 28 Phases 4-6 · doc 06 M-17 to M-19 · doc 07 §3 · design doc 32 D-19, P0-15b, P0-15c · `docs/build/plans/phase-4.md` PL4-4.
+
+---
+
 ## Summary
 
 | ID | Severity | Status |
@@ -133,5 +145,6 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-07 | SCOPE | Accepted by owner 2026-11-10 — loans deferred to post-polish |
 | EX-08 | BLOCKING | Resolved — negative opening balance runs account→StartingBalance; zero writes no `start` row |
 | EX-09 | CLARIFICATION | Resolved (owner to confirm) — T-17 is a balance transfer stored B→A; M-03 unchanged |
+| EX-10 | BLOCKING | Open — awaiting owner; interim: no comparison line at 3+ qualifying months until M-17/M-18 are scheduled |
 
 EX-07 does alter a product decision (D-03, lending in v1) and changes the classification of the loan features and tests (P0 to deferred). (amended 2026-11-15 per EX-07) No other exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.
