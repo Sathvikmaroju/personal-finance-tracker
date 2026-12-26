@@ -4,6 +4,9 @@
  * The manifest is the oracle: it uses plain integer sums over the generated rows and never
  * calls `balanceOf` or a service. This is the sanctioned exception to "no arithmetic outside
  * domain/" (phase-1 plan, Global Constraints).
+ *
+ * The report figures (M-04 to M-11) are summed here again, without `domain/metrics`, so the report tests have an
+ * external oracle. Typical is not published: M-17 is not built (EX-10).
  */
 import type { AccountSubtype, TransactionKind } from '../domain/entities';
 import { paise, type Money } from '../domain/money';
@@ -25,6 +28,19 @@ export const OUTSIDE = '@outside';
 
 /** The system category for card fees and interest (BD-55). */
 export const INTEREST_CATEGORY = 'Interest & charges';
+
+/**
+ * The spending categories whose must-pay flag is on by default (BD-20, the spec's category list). Written out here and
+ * not read from `domain/defaultCategories`, so the manifest stays independent of the app.
+ */
+const MUST_PAY_CATEGORIES: ReadonlySet<string> = new Set([
+  'Food & Groceries',
+  'Home & Rent',
+  'Bills & Utilities',
+  'Health',
+  'EMI & Loans',
+  INTEREST_CATEGORY,
+]);
 
 /** Accounts and categories are named, not identified: IDs come from the seeded generator at load time. */
 export interface GeneratedTransaction {
@@ -68,6 +84,19 @@ export interface Manifest {
   chargesByMonth: Record<string, Money>;
   /** 'YYYY-MM' to the `back` rows. */
   refundsByMonth: Record<string, Money>;
+  // The records below have one entry for every month that is in spentByMonth or receivedByMonth.
+  /** 'YYYY-MM' to received minus spent. */
+  keptByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the two parts of Kept %; the reader divides. */
+  keptPctPartsByMonth: Record<string, { received: Money; kept: Money }>;
+  /** 'YYYY-MM' to category name to the net `out` minus `back`; a `back` counts under its purchase's category. */
+  spentByCategoryByMonth: Record<string, Record<string, Money>>;
+  /** 'YYYY-MM' to the category nets whose category is must-pay by default. Corrections are in neither figure. */
+  mustPayByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the other category nets. */
+  flexibleByMonth: Record<string, Money>;
+  /** 'YYYY-MM' to the three largest category nets over the sum of all of them; `null` when that sum is 0 or less. */
+  topThreeByMonth: Record<string, { topThree: Money; denominator: Money } | null>;
 }
 
 export interface DatasetSpec {
@@ -99,6 +128,12 @@ export function buildManifest(
   const purchases = new Map<string, number>();
   const charges = new Map<string, number>();
   const refunds = new Map<string, number>();
+  const byCategory = new Map<string, Map<string, number>>();
+  const categoryByRef = new Map<string, string>();
+  const addToCategory = (month: string, category: string, amount: number) => {
+    const nets = byCategory.get(month) ?? new Map<string, number>();
+    byCategory.set(month, nets.set(category, (nets.get(category) ?? 0) + amount));
+  };
   const add = (m: Map<string, number>, key: string, amount: number) => m.set(key, (m.get(key) ?? 0) + amount);
   const cards = new Set(accounts.filter((a) => a.subtype === 'card').map((a) => a.name));
   let transactionCount = 0;
@@ -126,10 +161,13 @@ export function buildManifest(
     if (t.kind === 'out') {
       add(spent, month, t.amount);
       add(t.category === INTEREST_CATEGORY ? charges : purchases, month, t.amount);
+      categoryByRef.set(t.ref, t.category!);
+      addToCategory(month, t.category!, t.amount);
     }
     if (t.kind === 'back') {
       add(spent, month, -t.amount);
       add(refunds, month, t.amount);
+      addToCategory(month, categoryByRef.get(t.backOfRef!)!, -t.amount);
     }
     if (t.kind === 'in') add(received, month, t.amount);
   }
@@ -140,6 +178,37 @@ export function buildManifest(
     for (const key of [...m.keys()].sort()) out[key] = paise(m.get(key)!);
     return out;
   };
+  const keptByMonth: Manifest['keptByMonth'] = {};
+  const keptPctPartsByMonth: Manifest['keptPctPartsByMonth'] = {};
+  const spentByCategoryByMonth: Manifest['spentByCategoryByMonth'] = {};
+  const mustPayByMonth: Manifest['mustPayByMonth'] = {};
+  const flexibleByMonth: Manifest['flexibleByMonth'] = {};
+  const topThreeByMonth: Manifest['topThreeByMonth'] = {};
+  for (const month of [...new Set([...spent.keys(), ...received.keys()])].sort()) {
+    const got = received.get(month) ?? 0;
+    const kept = got - (spent.get(month) ?? 0);
+    keptByMonth[month] = paise(kept);
+    keptPctPartsByMonth[month] = { received: paise(got), kept: paise(kept) };
+
+    const nets = byCategory.get(month) ?? new Map<string, number>();
+    spentByCategoryByMonth[month] = toRecord(nets);
+    let mustPay = 0;
+    let flexible = 0;
+    for (const [category, net] of nets) {
+      if (MUST_PAY_CATEGORIES.has(category)) mustPay += net;
+      else flexible += net;
+    }
+    mustPayByMonth[month] = paise(mustPay);
+    flexibleByMonth[month] = paise(flexible);
+
+    const denominator = mustPay + flexible;
+    const topThree = [...nets.values()]
+      .sort((a, b) => b - a)
+      .slice(0, 3)
+      .reduce((sum, net) => sum + net, 0);
+    topThreeByMonth[month] = denominator > 0 ? { topThree: paise(topThree), denominator: paise(denominator) } : null;
+  }
+
   return {
     datasetId: id,
     transactionCount,
@@ -151,5 +220,11 @@ export function buildManifest(
     purchasesByMonth: toRecord(purchases),
     chargesByMonth: toRecord(charges),
     refundsByMonth: toRecord(refunds),
+    keptByMonth,
+    keptPctPartsByMonth,
+    spentByCategoryByMonth,
+    mustPayByMonth,
+    flexibleByMonth,
+    topThreeByMonth,
   };
 }
