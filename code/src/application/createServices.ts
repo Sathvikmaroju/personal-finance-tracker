@@ -1,5 +1,6 @@
 /** Composition root for the application layer (phase-1 Tasks 10 and 12). */
 import { initializeDatabase } from '../data/bootstrap';
+import { preferencesRepository } from '../data/repositories/preferencesRepository';
 import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
 import { runStartupChecks } from '../data/startupChecks';
 import { createWriter, type Writer } from '../data/writer';
@@ -11,6 +12,8 @@ import { createBalanceCheckService, type BalanceCheckService } from './balanceCh
 import { createCategoryService, type CategoryService } from './categoryService';
 import { createPayeeService, type PayeeService } from './payeeService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
+import { createReportService, type ReportService } from './reportService';
+import { createRevisionTracker, observingWriter } from './revisionTracker';
 import { createTransactionQueryService, type TransactionQueryService } from './transactionQueryService';
 import { createTransactionService, type TransactionService } from './transactionService';
 import { createUndoService, type UndoService } from './undoService';
@@ -29,6 +32,8 @@ export interface AppServices {
   undo: UndoService;
   /** Balance checks and both of their undo paths (Phase 3 T07, BD-58). */
   balanceChecks: BalanceCheckService;
+  /** Every report figure with its drill or explanation (Phase 4 T08). */
+  reports: ReportService;
 }
 
 /**
@@ -53,8 +58,12 @@ export async function createServices(deps: {
     // The cause is a code only: an error message could echo user data (doc 20 §3).
     return err(storageError('startup_check_failed', e instanceof Error ? e.name : 'unknown'));
   }
-  const writer = deps.writer ?? createWriter(db, { clock });
+  // The session's revised periods (PL4-11). The observer wraps any injected writer (the T-86 wrapper keeps working) and
+  // is built before the undo service, so every service write and both undo paths reach it.
+  const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => (await preferencesRepository(db).get()).monthStartDay });
+  const writer = observingWriter(deps.writer ?? createWriter(db, { clock }), (plan) => tracker.observe(plan));
   const undo = createUndoService({ writer });
+  const balanceChecks = createBalanceCheckService({ db, writer, clock, newId, undo });
   return ok({
     clock,
     transactions: createTransactionService({ db, clock, newId, writer, undo }),
@@ -64,6 +73,7 @@ export async function createServices(deps: {
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
     undo,
-    balanceChecks: createBalanceCheckService({ db, writer, clock, newId, undo }),
+    balanceChecks,
+    reports: createReportService({ db, clock, tracker, balanceChecks }),
   });
 }

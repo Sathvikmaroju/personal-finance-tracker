@@ -2,11 +2,11 @@
  * Period metrics M-04 to M-09 and the calendar's daily Spent (doc 06, doc 04 §4-5, D-18a, D-19a). Pure: the rows are
  * those of one range, and every figure comes from them.
  */
-import type { Account, Category, CategoryId } from '../entities';
-import { addDays, inCategoryMetrics, isIncomeRow, summarize } from '../listing';
+import type { Account, AccountId, Category, CategoryId } from '../entities';
+import { addDays, inCategoryMetrics, isIncomeRow, isSpendRow, summarize } from '../listing';
 import { ZERO_MONEY, addMoney, compareMoney, subtractMoney, type Money } from '../money';
 import type { PeriodRange } from '../periods';
-import type { Ratio, ReportRow } from '../reports';
+import type { DrillQuery, Ratio, ReportRow } from '../reports';
 import type { IsoDate } from '../time';
 import { ratio } from './shares';
 
@@ -123,4 +123,32 @@ export function dailySpent(rows: readonly ReportRow[], range: PeriodRange): { da
     days.push({ date, spent: summarize(byDate.get(date) ?? [], []).spent });
   }
   return days;
+}
+
+/**
+ * The domain mirror of the drill filter (`buildPageQuery` with `scope`, `categoryIds` and a range): a row's own
+ * category, or its purchase's for a back. An empty category list matches no row.
+ */
+export function matchesDrill(row: ReportRow, query: DrillQuery, accountsById: ReadonlyMap<AccountId, Account>): boolean {
+  if (row.kind === 'start' || row.date < query.range.start || row.date > query.range.end) return false;
+  if (!(query.scope === 'spent' ? isSpendRow(row) : isIncomeRow(row, accountsById))) return false;
+  if (query.categoryIds === undefined) return true;
+  const id = categoryOf(row);
+  return id !== null && query.categoryIds.includes(id);
+}
+
+export interface DrillFigures {
+  /** Spent (scope spent) or Received (scope received) of the matching rows. */
+  readonly total: Money;
+  /** The matching rows: the drill list's row count. */
+  readonly count: number;
+  /** Money back among them (the "net of Y came back" line, P1-14). */
+  readonly cameBack: Money;
+}
+
+/** The figures of the rows a drill lists, from the same `summarize` as every Spent (MT4-1). */
+export function drillFigures(rows: readonly ReportRow[], query: DrillQuery, accounts: readonly Account[]): DrillFigures {
+  const accountsById = new Map(accounts.map((a) => [a.id, a] as const));
+  const summary = summarize(rows.filter((row) => matchesDrill(row, query, accountsById)), accounts);
+  return { total: query.scope === 'spent' ? summary.spent : summary.received, count: summary.count, cameBack: summary.cameBack };
 }

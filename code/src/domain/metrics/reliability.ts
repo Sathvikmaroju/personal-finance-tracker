@@ -2,11 +2,12 @@
  * Reliability facts and state (doc 07 §11, doc 06 M-16, EX-04). G-40 (the "Just starting" and "Some gaps" triggers) is
  * undecided, so no threshold lives here: the triggers come in as a rule, and production has none.
  */
-import { isSpendRow } from '../listing';
-import { ZERO_MONEY, addMoney, subtractMoney, type Money } from '../money';
-import type { PeriodRange } from '../periods';
+import { summarize } from '../listing';
+import type { Money } from '../money';
+import { elapsedDays, type PeriodRange } from '../periods';
 import type { ReportRow } from '../reports';
 import type { IsoDate } from '../time';
+import { correctionTotal } from './comparison';
 
 export interface ReliabilityFacts {
   /** Days from the first non-start entry to today, both counted; 0 with no entry. */
@@ -50,24 +51,15 @@ export function reliabilityFacts(
   range: PeriodRange,
   today: IsoDate,
 ): ReliabilityFacts {
-  const days = new Set<IsoDate>();
-  let correctionTotal = ZERO_MONEY;
-  let periodSpent = ZERO_MONEY;
-  for (const row of rows) {
-    if (row.kind === 'start' || row.date < range.start || row.date > range.end) continue;
-    days.add(row.date);
-    if (row.kind === 'correction') correctionTotal = addMoney(correctionTotal, row.amount);
-    if (isSpendRow(row)) {
-      periodSpent = row.kind === 'back' ? subtractMoney(periodSpent, row.amount) : addMoney(periodSpent, row.amount);
-    }
-  }
+  const inRange = rows.filter((row) => row.kind !== 'start' && row.date >= range.start && row.date <= range.end);
   return {
     historyDays: firstEntry === null ? 0 : daysInclusive(firstEntry, today),
-    recordedDays: days.size,
-    elapsedDays: daysInclusive(range.start, today < range.end ? today : range.end),
+    recordedDays: new Set(inRange.map((row) => row.date)).size,
+    // Reused, not repeated: Task 3's day count and the report's own Spent (M-04), so the facts never disagree with them.
+    elapsedDays: elapsedDays(range, today),
     daysSinceLastEntry: lastEntry === null ? null : dayNumber(today) - dayNumber(lastEntry),
-    correctionTotal,
-    periodSpent,
+    correctionTotal: correctionTotal(inRange),
+    periodSpent: summarize(inRange, []).spent,
   };
 }
 

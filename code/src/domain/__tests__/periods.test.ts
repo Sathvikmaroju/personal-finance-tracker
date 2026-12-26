@@ -1,4 +1,4 @@
-import { completeMonthsBefore, daysInRange, elapsedDays, monthKeyOf, periodRange } from '../periods';
+import { completeMonthsBefore, daysInRange, elapsedDays, monthKeyOf, periodKeysOf, periodRange, periodsThrough } from '../periods';
 
 const TODAY = '2026-08-16';
 
@@ -80,4 +80,33 @@ test('complete months honour start day 25', () => {
     { month: '2026-06', range: { start: '2026-06-25', end: '2026-07-24' } },
     { month: '2026-05', range: { start: '2026-05-25', end: '2026-06-24' } },
   ]);
+});
+
+describe('periodsThrough (MT4-7, prototype monthKeys 1340-1352, P1-16)', () => {
+  test('up to `count` periods ending with the current one, oldest first', () => {
+    expect(periodsThrough(TODAY, 1, 6, '2025-01-01').map((p) => p.month)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08']);
+    expect(periodsThrough(TODAY, 1, 2, '2025-01-01')).toEqual([
+      { month: '2026-07', range: { start: '2026-07-01', end: '2026-07-31' } },
+      { month: '2026-08', range: { start: '2026-08-01', end: '2026-08-31' } },
+    ]);
+  });
+  test('the period that holds the first entry counts even when it is a part period; earlier ones do not', () => {
+    expect(periodsThrough(TODAY, 1, 6, '2026-05-20').map((p) => p.month)).toEqual(['2026-05', '2026-06', '2026-07', '2026-08']);
+  });
+  test('no entry, or a first entry after today: the current period only', () => {
+    expect(periodsThrough(TODAY, 1, 6, null).map((p) => p.month)).toEqual(['2026-08']);
+    expect(periodsThrough(TODAY, 1, 6, '2026-09-03').map((p) => p.month)).toEqual(['2026-08']);
+  });
+  test('start day 25 names each period by the month it starts in', () => {
+    expect(periodsThrough(TODAY, 25, 3, '2025-01-01').map((p) => p.month)).toEqual(['2026-05', '2026-06', '2026-07']);
+  });
+});
+
+describe('periodKeysOf (R-02 chips, review G1)', () => {
+  test('the unique period keys of the dates, in their order', () => {
+    expect(periodKeysOf(['2026-08-20', '2026-08-03', '2026-06-10', '2026-06-01'], 1)).toEqual(['2026-08', '2026-06']);
+  });
+  test('start day 25 names a date by the period that holds it', () => {
+    expect(periodKeysOf(['2026-08-20', '2026-07-26', '2026-07-24'], 25)).toEqual(['2026-07', '2026-06']);
+  });
 });

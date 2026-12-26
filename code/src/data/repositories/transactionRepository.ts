@@ -345,8 +345,16 @@ export interface TransactionRepository {
    * rows; no aggregate and no arithmetic (the domain adds).
    */
   reportRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<ReportRow[]>;
-  /** The dates of the earliest and latest entry (`start` rows are not entries); both null when there is none. */
-  firstAndLastEntry(): Promise<{ first: IsoDate | null; last: IsoDate | null }>;
+  /**
+   * The dates of the earliest and latest entry (`start` rows are not entries); both null when there is none.
+   * `hideAccountIds` hides rows as `reportRows` does (PL4-9), so a month of hidden rows never starts the history.
+   */
+  firstAndLastEntry(hideAccountIds?: readonly AccountId[]): Promise<{ first: IsoDate | null; last: IsoDate | null }>;
+  /**
+   * The distinct dates that hold an entry, newest first (`start` rows are not entries); `hideAccountIds` hides rows as
+   * `reportRows` does (PL4-9). Dates only, no amount: the domain maps them to periods (the R-02 chips).
+   */
+  entryDates(hideAccountIds: readonly AccountId[]): Promise<IsoDate[]>;
   /** The category and date of every `kind` row from `since` on that has a category (quick categories, BD-47). */
   recentCategoryUses(kind: CategoryKind, since: IsoDate): Promise<{ categoryId: CategoryId; date: IsoDate }[]>;
   /**
@@ -457,13 +465,29 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         after = rows[rows.length - 1];
       }
     },
-    async firstAndLastEntry() {
+    async firstAndLastEntry(hideAccountIds = []) {
+      const where = [`t.kind <> 'start'`];
+      const params: SqlValue[] = [];
+      hideAccounts(hideAccountIds, where, params);
+      const clause = where.join(' AND ');
       // Two subqueries: each MIN or MAX then stops at the first matching row from its end of `idx_tx_date`.
       const row = await ex.get<{ first_date: string | null; last_date: string | null }>(
-        `SELECT (SELECT MIN(date) FROM transactions WHERE kind <> 'start') AS first_date, ` +
-          `(SELECT MAX(date) FROM transactions WHERE kind <> 'start') AS last_date`,
+        `SELECT (SELECT MIN(t.date) FROM transactions t WHERE ${clause}) AS first_date, ` +
+          `(SELECT MAX(t.date) FROM transactions t WHERE ${clause}) AS last_date`,
+        [...params, ...params],
       );
       return { first: row?.first_date ?? null, last: row?.last_date ?? null };
+    },
+    async entryDates(hideAccountIds) {
+      const where = [`t.kind <> 'start'`];
+      const params: SqlValue[] = [];
+      hideAccounts(hideAccountIds, where, params);
+      // `idx_tx_date` gives the dates in order, so DISTINCT needs no sort.
+      const rows = await ex.all<{ date: string }>(
+        `SELECT DISTINCT t.date AS date FROM transactions t WHERE ${where.join(' AND ')} ORDER BY t.date DESC`,
+        params,
+      );
+      return rows.map((r) => r.date);
     },
     async recentCategoryUses(kind, since) {
       // `idx_tx_kind_date` answers the kind and the date bound.

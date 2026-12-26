@@ -110,3 +110,31 @@ export function completeMonthsBefore(
   }
   return months;
 }
+
+/**
+ * Up to `count` periods ending with the one that holds `today`, oldest first (prototype `monthKeys(count, true)`,
+ * 1340-1352, P1-16; MT4-7). A period that ends before `firstEntry` is left out, so the period that holds the first entry
+ * counts even when it is a part period. The current period is always there, also with no entry.
+ */
+export function periodsThrough(
+  today: IsoDate,
+  monthStartDay: number,
+  count: number,
+  firstEntry: IsoDate | null,
+): { month: string; range: PeriodRange }[] {
+  const current = periodRange('this', today, monthStartDay);
+  const periods = [{ month: monthKeyOf(current), range: current }];
+  const [y, m] = monthKeyOf(current).split('-').map(Number);
+  for (let back = 1; firstEntry !== null && periods.length < count; back += 1) {
+    const prior = shiftMonth(y, m, -back);
+    const range = monthPeriod(prior.y, prior.m, monthStartDay);
+    if (range.end < firstEntry) break;
+    periods.unshift({ month: monthKeyOf(range), range });
+  }
+  return periods;
+}
+
+/** The unique period keys of the dates, in the order they first appear (the R-02 chips, from the dates with entries). */
+export function periodKeysOf(dates: readonly IsoDate[], monthStartDay: number): string[] {
+  return [...new Set(dates.map((date) => monthKeyOf(periodRange('this', date, monthStartDay))))];
+}

@@ -5,7 +5,11 @@ import type { ReportRow } from '../../reports';
 import {
   BASELINE_MONTHS,
   LAST_MONTH_FROM,
+  QUALIFYING_WINDOW_MONTHS,
   baselineSpend,
+  comparisonWindow,
+  countQualifying,
+  monthQuality,
   dayAlignedEnd,
   isQualifyingMonth,
   spendComparison,
@@ -126,5 +130,52 @@ describe('spend comparison (PL4-4, FX-34, EX-10)', () => {
     expect(compare(3, 5)).toEqual({ kind: 'needMonths', monthsToGo: 1 });
     expect(compare(4, 5).kind).toBe('lastMonth');
     expect(compare(5, 5)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('monthQuality: where MonthQuality is built (Task 8; Task 3 review)', () => {
+  const at = (r: ReportRow, over: Partial<ReportRow>): ReportRow => ({ ...r, ...over });
+  const rows = (): ReportRow[] => [
+    at(row('out', '2026-07-03', 100_000), { fromAccountId: 'bank', categoryId: 'food' }),
+    at(row('back', '2026-07-04', 10_000), { toAccountId: 'bank', parentCategoryId: 'food' }),
+    at(row('correction', '2026-07-05', 3_000), { fromAccountId: 'bank', categoryId: 'not_recorded' }),
+    at(row('correction', '2026-07-06', 2_000), { toAccountId: 'card', categoryId: 'not_recorded' }), // owed less
+    at(row('correction', '2026-07-07', 1_000), { toAccountId: 'cash', categoryId: 'not_recorded' }), // found money
+    at(row('in', '2026-07-08', 500_000), { toAccountId: 'bank', categoryId: 'salary' }),
+    at(row('start', '2026-07-01', 900_000), { toAccountId: 'bank' }),
+  ];
+
+  test('entries leave out start rows; spent is M-04 with the money-out correction; every correction is in the drift', () => {
+    expect(monthQuality(rows())).toEqual({ entries: 6, spent: paise(93_000), correctionTotal: paise(6_000) });
+  });
+  test('the owed-less correction is left out of spent but counted in the drift', () => {
+    const all = rows();
+    const owedLess = all[3]!;
+    const without = monthQuality(all.filter((r) => r.id !== owedLess.id));
+    expect(without.spent).toBe(monthQuality(all).spent);
+    expect(without.correctionTotal).toBe(paise(4_000));
+  });
+  test('countQualifying counts the months that pass isQualifyingMonth', () => {
+    expect(countQualifying([month(10, 100_000), month(9, 100_000), month(12, 100_000, 15_000), month(12, 0)])).toBe(2);
+    expect(countQualifying([])).toBe(0);
+  });
+});
+
+describe('comparisonWindow (review quality 1)', () => {
+  test('reads from the oldest complete month, and never later than the start of last month', () => {
+    expect(comparisonWindow(TODAY, 1, '2026-05-01')).toEqual({
+      months: [
+        { month: '2026-07', range: { start: '2026-07-01', end: '2026-07-31' } },
+        { month: '2026-06', range: { start: '2026-06-01', end: '2026-06-30' } },
+        { month: '2026-05', range: { start: '2026-05-01', end: '2026-05-31' } },
+      ],
+      start: '2026-05-01',
+    });
+    expect(comparisonWindow(TODAY, 1, null)).toEqual({ months: [], start: '2026-07-01' });
+    expect(comparisonWindow(TODAY, 1, '2026-07-20')).toEqual({ months: [], start: '2026-07-01' });
+    expect(comparisonWindow(TODAY, 25, null).start).toBe('2026-06-25');
+  });
+  test('looks back QUALIFYING_WINDOW_MONTHS complete months at most', () => {
+    expect(comparisonWindow(TODAY, 1, '2020-01-01').months).toHaveLength(QUALIFYING_WINDOW_MONTHS);
   });
 });

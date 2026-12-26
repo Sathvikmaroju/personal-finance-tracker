@@ -2,7 +2,7 @@ import type { Account, Category, Transaction } from '../../entities';
 import { summarize } from '../../listing';
 import { paise } from '../../money';
 import type { ReportRow } from '../../reports';
-import { dailySpent, isMustPay, periodFigures } from '../periodMetrics';
+import { dailySpent, drillFigures, isMustPay, matchesDrill, periodFigures } from '../periodMetrics';
 import { categoryShares, topThree } from '../shares';
 
 const acc = (id: string, cls: Account['class'], subtype: Account['subtype']): Account => ({
@@ -190,5 +190,31 @@ describe('dailySpent (the calendar)', () => {
       { date: '2026-03-01', spent: r(30) },
       { date: '2026-03-02', spent: r(-50) },
     ]);
+  });
+});
+
+describe('drillFigures: the domain mirror of a drill (Task 8, MT4-1)', () => {
+  const AUG = { start: '2026-08-01', end: '2026-08-31' };
+  const rows = () => [...month(), out(50, 'food', { date: '2026-07-31' })];
+
+  it('scope spent: Spent, its entries and what came back, inside the range only', () => {
+    expect(drillFigures(rows(), { range: AUG, scope: 'spent' }, accounts)).toEqual({ total: r(4800), count: 4, cameBack: r(500) });
+  });
+  it('scope received: money in and the asset to-side correction, never the owed-less one', () => {
+    expect(drillFigures(rows(), { range: AUG, scope: 'received' }, accounts)).toEqual({ total: r(10200), count: 2, cameBack: r(0) });
+  });
+  it('a category list takes a back under its purchase category and no correction', () => {
+    expect(drillFigures(rows(), { range: AUG, scope: 'spent', categoryIds: ['fun'] }, accounts)).toEqual({ total: r(500), count: 2, cameBack: r(500) });
+    expect(drillFigures(rows(), { range: AUG, scope: 'spent', categoryIds: ['food'] }, accounts).total).toBe(r(4000));
+    // Like the SQL filter, a correction matches only when 'not_recorded' itself is listed; no report drill lists it.
+    expect(drillFigures(rows(), { range: AUG, scope: 'spent', categoryIds: ['food', 'not_recorded'] }, accounts).total).toBe(r(4300));
+  });
+  it('an empty category list matches no row, never every row', () => {
+    expect(drillFigures(rows(), { range: AUG, scope: 'spent', categoryIds: [] }, accounts)).toEqual({ total: r(0), count: 0, cameBack: r(0) });
+  });
+  it('matchesDrill is the row test behind it: one day, by scope', () => {
+    const byAccount = new Map(accounts.map((a) => [a.id, a] as const));
+    const day = { range: { start: '2026-07-31', end: '2026-07-31' }, scope: 'spent' as const };
+    expect(rows().filter((x) => matchesDrill(x, day, byAccount))).toHaveLength(1);
   });
 });

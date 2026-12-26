@@ -1,0 +1,623 @@
+/** @jest-environment node */
+/// <reference types="node" />
+/**
+ * ReportService (Phase 4 Task 8; doc 25 §6, doc 26 §9, doc 28 Phase 4 "Done when"). Every expected figure is a literal
+ * in paise; the drills are checked against the figures through the SQL drill and through `periodFigures`.
+ * "Today" is 2026-08-16 (the dataset anchor); the month start day is 1.
+ */
+import { accountRepository } from '../../data/repositories/accountRepository';
+import { categoryRepository } from '../../data/repositories/categoryRepository';
+import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
+import type { SqlDatabase, SqlExecutor, SqlValue } from '../../data/sqlite/sqlDatabase';
+import { createWriter, type Writer } from '../../data/writer';
+import type { AccountId, CategoryId, Transaction, TransactionId } from '../../domain/entities';
+import { periodFigures } from '../../domain/metrics/periodMetrics';
+import type { ReliabilityRule } from '../../domain/metrics/reliability';
+import { paise, type Money } from '../../domain/money';
+import type { DrillQuery, MetricResult, ReportRow } from '../../domain/reports';
+import type { Result } from '../../domain/result';
+import { testClock } from '../../testfixtures/clock';
+import { seededIdGenerator } from '../../testfixtures/ids';
+import { createServices, type AppServices } from '../createServices';
+import { ReportReadUnstableError, createReportService, type ReportService } from '../reportService';
+import { createRevisionTracker } from '../revisionTracker';
+import type { TransactionPage } from '../transactionQueryService';
+
+jest.setTimeout(60000);
+
+const TODAY = '2026-08-16T12:00:00+05:30';
+const AUG = { month: '2026-08' } as const;
+const JUL = { month: '2026-07' } as const;
+
+const unwrap = <T,>(r: Result<T>): T => {
+  if (!r.ok) throw new Error(`expected ok, got error rule "${r.error.rule}"`);
+  return r.value;
+};
+/** Whole rupees as paise. */
+const rs = (rupees: number): Money => paise(rupees * 100);
+
+let db: SqlDatabase;
+let clock: ReturnType<typeof testClock>;
+let s: AppServices;
+let cash: AccountId;
+let bank: AccountId;
+let card: AccountId;
+let food: CategoryId; // must-pay by default (prototype 1056)
+let fun: CategoryId;
+let eating: CategoryId;
+let transport: CategoryId;
+let salary: CategoryId;
+
+async function open(writer?: Writer): Promise<AppServices> {
+  return unwrap(await createServices({ db, clock, newId: seededIdGenerator(`reports-${Math.random()}`), ...(writer ? { writer } : {}) }));
+}
+
+beforeEach(async () => {
+  db = openNodeSqliteDatabase(':memory:');
+  clock = testClock('2026-01-01T09:00:00+05:30');
+  s = await open();
+  cash = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: rs(100000) }));
+  bank = unwrap(await s.accounts.create({ name: 'Bank', subtype: 'bank', openingBalance: rs(100000) }));
+  card = unwrap(await s.accounts.create({ name: 'Card', subtype: 'card', openingBalance: rs(1000), dueDay: 5 }));
+  const cats = await s.categories.list({ kind: 'out' });
+  const named = (name: string) => cats.find((c) => c.name === name)!.id;
+  food = named('Food & Groceries');
+  fun = named('Entertainment');
+  eating = named('Eating Out');
+  transport = named('Transport');
+  salary = (await s.categories.list({ kind: 'in' })).find((c) => c.name === 'Salary')!.id;
+  clock.set(TODAY);
+});
+afterEach(async () => {
+  await db.close();
+});
+
+const spend = async (date: string, rupees: number, categoryId: CategoryId = food, accountId: AccountId = cash): Promise<TransactionId> =>
+  unwrap(await s.transactions.record({ chip: 'Spent', amount: rs(rupees), date, accountId, categoryId }));
+const receive = async (date: string, rupees: number, accountId: AccountId = bank) =>
+  unwrap(await s.transactions.record({ chip: 'Received', amount: rs(rupees), date, accountId, categoryId: salary }));
+const back = async (purchase: TransactionId, date: string, rupees: number) =>
+  unwrap(await s.transactions.recordMoneyBack(purchase, rs(rupees), date, cash));
+/** A balance check dated today that moves the account's balance by `delta` rupees (signed like the balance). */
+async function check(accountId: AccountId, delta: number) {
+  const balance = unwrap(await s.accounts.balance(accountId));
+  return unwrap(await s.balanceChecks.submit(accountId, paise(balance + delta * 100), balance));
+}
+
+/**
+ * The hand-made August: Food 4,000 (must-pay), Fun 1,000 less 500 back on a July purchase, Eating 200, Transport 100,
+ * salary 10,000, a move, a money-out fix of 300, a found-money fix of 200 and an owed-less fix of 100.
+ */
+async function handMadeAugust() {
+  const julyFun = await spend('2026-07-20', 800, fun);
+  await spend('2026-08-03', 4000, food);
+  await spend('2026-08-05', 1000, fun);
+  await spend('2026-08-10', 200, eating);
+  await spend('2026-08-11', 100, transport);
+  await back(julyFun, '2026-08-12', 500);
+  await receive('2026-08-01', 10000);
+  unwrap(await s.transactions.record({ chip: 'Moved', amount: rs(700), date: '2026-08-02', accountId: bank, destinationAccountId: cash }));
+  const lost = await check(cash, -300);
+  await check(bank, 200);
+  await check(card, 100); // owes 900 instead of 1,000: in no figure (D-18a)
+  return { lost };
+}
+
+/** Every MetricResult inside a report, wherever it sits. */
+function metricsOf(value: unknown, found: MetricResult<unknown>[] = []): MetricResult<unknown>[] {
+  if (value === null || typeof value !== 'object') return found;
+  if ('dataState' in value && 'drillQuery' in value && 'explain' in value) found.push(value as MetricResult<unknown>);
+  else for (const v of Object.values(value)) metricsOf(v, found);
+  return found;
+}
+
+const toReportRow = (t: Transaction, page: TransactionPage): ReportRow => ({
+  id: t.id,
+  kind: t.kind,
+  amount: t.amount,
+  date: t.date,
+  fromAccountId: t.fromAccountId,
+  toAccountId: t.toAccountId,
+  categoryId: t.categoryId,
+  payeeId: t.payeeId,
+  essential: t.essential,
+  backOfId: t.backOfId,
+  parentCategoryId: page.parentOf[t.id]?.categoryId ?? null,
+  parentPayeeId: null,
+});
+
+async function drillRows(reports: ReportService, q: DrillQuery): Promise<ReportRow[]> {
+  const rows: ReportRow[] = [];
+  let cursor: TransactionPage['nextCursor'] = null;
+  do {
+    const page: TransactionPage = await reports.drillDown(q, cursor ?? undefined);
+    rows.push(...page.rows.map((t) => toReportRow(t, page)));
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  return rows;
+}
+
+/** The figure equals its drill total, and the drill's rows, every page, sum to it through `periodFigures`. */
+async function expectDrillsAgree(report: unknown, reports: ReportService = s.reports): Promise<number> {
+  const accounts = await accountRepository(db).listAll();
+  const categories = await categoryRepository(db).listAll();
+  let checked = 0;
+  for (const m of metricsOf(report)) {
+    if (m.drillQuery === null) {
+      expect(m.explain).not.toBeNull(); // an exempt figure always explains itself (doc 08 §9)
+      continue;
+    }
+    const q = m.drillQuery;
+    const total = await reports.drillTotal(q);
+    expect(total.value).toBe(m.value);
+    const rows = await drillRows(reports, q);
+    const f = periodFigures(rows, accounts, categories);
+    expect(q.scope === 'spent' ? f.spent : f.received).toBe(m.value);
+    expect(total.count).toBe(rows.length);
+    checked += 1;
+  }
+  return checked;
+}
+
+const sum = (xs: readonly (Money | null)[]): number => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
+
+describe('overview of a hand-made month', () => {
+  test('equals the period-metric identities; category rows plus "Not recorded" sum to Spent', async () => {
+    await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    expect(o.period).toEqual({ start: '2026-08-01', end: '2026-08-31' });
+    expect(o).toMatchObject({ isCurrent: true, day: 16, revised: false });
+    expect(o.spent.value).toBe(rs(5100));
+    expect(o.received.value).toBe(rs(10200));
+    expect(o.kept.value).toBe(rs(5100));
+    expect(o.keptPct.value).toEqual({ numerator: rs(5100), denominator: rs(10200), percent: 50 });
+    expect(o.notRecordedOut.value).toBe(rs(300));
+    expect(o.notRecordedIn.value).toBe(rs(200));
+    expect(o.mustPay.value).toBe(rs(4000));
+    expect(o.flexible.value).toBe(rs(800));
+    expect(o.categories.map((c) => [c.categoryId, c.amount.value, c.share, c.mustPay])).toEqual([
+      [food, rs(4000), 83, true],
+      [fun, rs(500), 11, false],
+      [eating, rs(200), 4, false],
+      [transport, rs(100), 2, false],
+    ]);
+    expect(o.sharesState).toEqual({ kind: 'ok' });
+    expect(sum(o.categories.map((c) => c.amount.value)) + o.notRecordedOut.value!).toBe(o.spent.value);
+    expect(o.mustPay.value! + o.flexible.value! + o.notRecordedOut.value!).toBe(o.spent.value);
+    expect(sum(o.categories.map((c) => c.share as Money))).toBe(100);
+    // Bars and calendar steps come from domain ratios (MT4-2): the largest positive amount is 1, "Not recorded" included.
+    expect(o.categories.map((c) => c.widthRatio)).toEqual([1, 500 / 4000, 200 / 4000, 100 / 4000]);
+    expect(o.notRecordedWidthRatio).toBe(300 / 4000);
+    expect(o.daily).toHaveLength(31);
+    expect(o.daily.find((d) => d.date === '2026-08-03')).toMatchObject({ widthRatio: 1 });
+    expect(o.daily.find((d) => d.date === '2026-08-12')!.spent.value).toBe(rs(-500));
+    expect(o.daily.find((d) => d.date === '2026-08-12')!.widthRatio).toBe(0);
+    expect(o.comparison).toEqual({ kind: 'needMonths', monthsToGo: 2 });
+  });
+
+  test('every figure with a drill equals its drill total and the sum of every drill page', async () => {
+    await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    // spent, received, mustPay, flexible, 4 category rows and 31 days.
+    expect(await expectDrillsAgree(o)).toBe(4 + 4 + 31);
+    expect(o.mustPay.drillQuery).toEqual({ range: o.period, scope: 'spent', categoryIds: [food] });
+    expect(o.flexible.drillQuery).toEqual({ range: o.period, scope: 'spent', categoryIds: [fun, eating, transport] });
+    expect(o.received.drillQuery).toEqual({ range: o.period, scope: 'received' });
+    expect(await expectDrillsAgree(await s.reports.whereItGoes(AUG))).toBeGreaterThan(0);
+    expect(await expectDrillsAgree(await s.reports.split(AUG, false))).toBe(4);
+    expect(await expectDrillsAgree(await s.reports.home())).toBe(1);
+    expect(await expectDrillsAgree(await s.reports.hub())).toBe(1);
+  });
+
+  test('a back in August of a July purchase counts in August Food, and in must-pay while Food is must-pay', async () => {
+    const julyFood = await spend('2026-07-20', 800, food);
+    await spend('2026-08-03', 1000, food);
+    await back(julyFood, '2026-08-12', 300);
+    const aug = await s.reports.overview(AUG);
+    expect(aug.categories.map((c) => [c.categoryId, c.amount.value])).toEqual([[food, rs(700)]]);
+    expect(aug.mustPay.value).toBe(rs(700));
+    expect(aug.flexible.value).toBe(rs(0));
+    expect(aug.flexible.drillQuery).toEqual({ range: aug.period, scope: 'spent', categoryIds: [] });
+    expect((await s.reports.overview(JUL)).categories.map((c) => c.amount.value)).toEqual([rs(800)]);
+    await expectDrillsAgree(aug);
+  });
+});
+
+describe('P1-14: list = Home = R-01, archived accounts (PL4-9)', () => {
+  async function archivedSpender() {
+    clock.set('2026-01-01T09:00:00+05:30');
+    const old = unwrap(await s.accounts.create({ name: 'Old', subtype: 'bank', openingBalance: rs(1000) }));
+    clock.set(TODAY);
+    await spend('2026-08-05', 300, food, old);
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: rs(700), date: '2026-08-06', accountId: old, destinationAccountId: bank }));
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    await spend('2026-08-07', 100, food);
+    return old;
+  }
+
+  test('the list summary, Overview and the drill agree, and hide the archived-only row', async () => {
+    await archivedSpender();
+    const listed = (await s.transactionQuery.summary({ period: AUG })).spent;
+    const overview = await s.reports.overview(AUG);
+    const home = await s.reports.home();
+    expect(listed).toBe(rs(100));
+    expect(overview.spent.value).toBe(listed);
+    expect(home.spent.value).toBe(listed);
+    expect((await s.reports.drillTotal(overview.spent.drillQuery!)).value).toBe(listed);
+  });
+
+  test('with the switch flipped through the test seam, the report and its drill include the row and still agree', async () => {
+    await archivedSpender();
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const flipped = createReportService({ db, clock, tracker, balanceChecks: s.balanceChecks }, { includeArchivedOnlyRows: true });
+    const overview = await flipped.overview(AUG);
+    expect(overview.spent.value).toBe(rs(400));
+    expect((await flipped.drillTotal(overview.spent.drillQuery!)).value).toBe(rs(400));
+    expect((await s.transactionQuery.summary({ period: AUG, includeArchived: true })).spent).toBe(rs(400));
+    await expectDrillsAgree(overview, flipped);
+  });
+
+  test('a month holding only hidden rows is not a qualifying month, and does not make the next month complete', async () => {
+    clock.set('2026-01-01T09:00:00+05:30');
+    const old = unwrap(await s.accounts.create({ name: 'Old', subtype: 'bank', openingBalance: rs(1000) }));
+    clock.set(TODAY);
+    for (let d = 1; d <= 10; d += 1) await spend(`2026-06-${String(d).padStart(2, '0')}`, 100, food, old);
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    // The first visible entry is 5 July, so July is a part month (FX-20) although it holds 10 entries.
+    for (let d = 5; d <= 14; d += 1) await spend(`2026-07-${String(d).padStart(2, '0')}`, 100);
+    expect((await s.reports.home()).comparison).toEqual({ kind: 'needMonths', monthsToGo: 2 });
+    expect(await s.reports.completeMonths()).toBe(0);
+  });
+});
+
+describe('exempt figures and their panels (doc 08 §9, T-69)', () => {
+  test('"Spent but not recorded" has no drill; its panel names each check date, and no date once the check is gone', async () => {
+    const { lost } = await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    expect(o.notRecordedOut).toMatchObject({ drillQuery: null, explain: 'notRecordedOut' });
+    expect(o.notRecordedIn).toMatchObject({ drillQuery: null, explain: 'notRecordedIn' });
+    expect(o.kept).toMatchObject({ drillQuery: null, explain: 'kept' });
+    expect(o.keptPct).toMatchObject({ drillQuery: null, explain: 'keptPct' });
+    const panel = await s.reports.explain('notRecordedOut', AUG);
+    expect(panel).toEqual({
+      id: 'notRecordedOut',
+      period: o.period,
+      dataState: { kind: 'ok' },
+      // Input lines only: the sheet renders the total from the figure (Task 11 contract).
+      lines: [{ key: lost.createdTransactionId, amount: rs(300), drillQuery: null, date: '2026-08-16' }],
+    });
+    expect((await s.reports.explain('notRecordedIn', AUG)).lines.map((l) => l.amount)).toEqual([rs(200)]);
+    await db.run('UPDATE balance_checks SET resulting_transaction_id = NULL WHERE resulting_transaction_id = ?', [lost.createdTransactionId!]);
+    expect((await s.reports.explain('notRecordedOut', AUG)).lines[0]).toEqual({ key: lost.createdTransactionId, amount: rs(300), drillQuery: null });
+  });
+
+  test('the Kept panel lines carry their own drills, and the Top three panel lists its three categories (inputs only, no total line)', async () => {
+    await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    const kept = await s.reports.explain('kept', AUG);
+    expect(kept.lines).toEqual([
+      { key: 'received', amount: rs(10200), drillQuery: o.received.drillQuery },
+      { key: 'spent', amount: rs(5100), drillQuery: o.spent.drillQuery },
+    ]);
+    expect((await s.reports.explain('keptPct', AUG)).lines).toEqual(kept.lines);
+    const top = await s.reports.explain('topThree', AUG);
+    expect(top.lines.map((l) => [l.key, l.amount])).toEqual([
+      [food, rs(4000)],
+      [fun, rs(500)],
+      [eating, rs(200)],
+    ]);
+    for (const line of top.lines) expect((await s.reports.drillTotal(line.drillQuery!)).value).toBe(line.amount);
+  });
+
+  test('zero income: Kept % is insufficient "noIncome" with no value (T-45 shape)', async () => {
+    await spend('2026-08-03', 400);
+    const o = await s.reports.overview(AUG);
+    expect(o.keptPct).toMatchObject({ value: null, dataState: { kind: 'insufficient', reason: 'noIncome' }, drillQuery: null });
+    expect(o.kept.value).toBe(rs(-400));
+    expect((await s.reports.explain('keptPct', AUG)).dataState).toEqual({ kind: 'insufficient', reason: 'noIncome' });
+  });
+
+  test('categories that net to 0 or below: no shares and no top three ("noCategorised"); no rows at all: "noSpending"', async () => {
+    const julyFood = await spend('2026-07-20', 1000, food);
+    expect((await s.reports.overview(AUG)).sharesState).toEqual({ kind: 'insufficient', reason: 'noSpending' });
+    expect((await s.reports.whereItGoes(AUG)).topThree.dataState).toEqual({ kind: 'insufficient', reason: 'noSpending' });
+    await back(julyFood, '2026-08-12', 1000);
+    await spend('2026-08-13', 500, fun);
+    const o = await s.reports.overview(AUG);
+    expect(o.spent.value).toBe(rs(-500));
+    expect(o.sharesState).toEqual({ kind: 'insufficient', reason: 'noCategorised' });
+    expect(o.categories.map((c) => c.share)).toEqual([null, null]);
+    const w = await s.reports.whereItGoes(AUG);
+    expect(w.topThree).toMatchObject({ value: null, dataState: { kind: 'insufficient', reason: 'noCategorised' }, explain: 'topThree' });
+    await expectDrillsAgree(o);
+  });
+});
+
+describe('home().comparison (PL4-4, INV-17, FX-34, EX-10)', () => {
+  const tenEntries = async (month: string, firstDay = 1) => {
+    for (let d = firstDay; d < firstDay + 10; d += 1) await spend(`${month}-${String(d).padStart(2, '0')}`, 100);
+  };
+
+  test('needs 2 more months on a fresh database', async () => {
+    expect((await s.reports.home()).comparison).toEqual({ kind: 'needMonths', monthsToGo: 2 });
+  });
+
+  test('with two qualifying months: this month to day 16 against last month to day 16, never the full month (T-95 shape)', async () => {
+    await tenEntries('2026-06');
+    await tenEntries('2026-07');
+    await spend('2026-07-20', 5000); // after day 16: not in the comparison
+    await spend('2026-08-02', 1500);
+    expect((await s.reports.home()).comparison).toEqual({ kind: 'lastMonth', difference: rs(500), day: 16 });
+    expect(await s.reports.completeMonths()).toBe(2);
+    expect((await s.reports.overview(AUG)).comparison).toEqual({ kind: 'lastMonth', difference: rs(500), day: 16 });
+    expect((await s.reports.overview(JUL)).comparison).toBeNull();
+  });
+
+  test('with three qualifying months there is no line', async () => {
+    await tenEntries('2026-05');
+    await tenEntries('2026-06');
+    await tenEntries('2026-07');
+    expect((await s.reports.home()).comparison).toEqual({ kind: 'none' });
+  });
+
+  test('a month whose fixes pass 15 % of Spent does not qualify, the owed-less fix included (doc 04 §5)', async () => {
+    await tenEntries('2026-06');
+    await tenEntries('2026-07'); // Spent 1,000 each
+    clock.set('2026-07-25T12:00:00+05:30');
+    await check(card, 200); // owed-less fix of 200 = 20 % of July's Spent; in no figure, but in the drift
+    clock.set(TODAY);
+    expect((await s.reports.overview(JUL)).spent.value).toBe(rs(1000));
+    expect((await s.reports.home()).comparison).toEqual({ kind: 'needMonths', monthsToGo: 1 });
+  });
+});
+
+describe('reliability behind the G-40 seam', () => {
+  const gaps: ReliabilityRule = { isStarting: () => false, hasGaps: () => true };
+
+  test('is null with the default rule, and no prompt shows', async () => {
+    await spend('2026-08-03', 400);
+    expect(await s.reports.home()).toMatchObject({ reliability: null, promptCheck: false });
+    expect((await s.reports.hub()).reliability).toBeNull();
+  });
+
+  test('with an injected rule returning gaps: prompt, none after noting every asset account today, again the next day', async () => {
+    await spend('2026-08-03', 400);
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db, clock, tracker, balanceChecks: s.balanceChecks }, { reliabilityRule: gaps });
+    expect(await reports.home()).toMatchObject({ reliability: 'gaps', promptCheck: true });
+    expect((await reports.hub()).reliability).toBe('gaps');
+    reports.noteHomePrompt([cash]);
+    expect((await reports.home()).promptCheck).toBe(true); // Bank may still prompt
+    reports.noteHomePrompt([bank]);
+    expect((await reports.home()).promptCheck).toBe(false);
+    clock.set('2026-08-17T12:00:00+05:30');
+    expect((await reports.home()).promptCheck).toBe(true);
+  });
+});
+
+describe('revised (PL4-11, BD-18)', () => {
+  test('a back recorded today on a July purchase marks July; a new services instance starts with none', async () => {
+    clock.set('2026-07-10T12:00:00+05:30');
+    const purchase = await spend('2026-07-10', 800, fun);
+    clock.set(TODAY);
+    expect((await s.reports.overview(JUL)).revised).toBe(false);
+    await back(purchase, '2026-08-16', 100);
+    expect((await s.reports.overview(JUL)).revised).toBe(true);
+    expect((await s.reports.whereItGoes(JUL)).revised).toBe(true);
+    expect((await s.reports.category(JUL, fun))!.revised).toBe(true);
+    expect((await s.reports.overview(AUG)).revised).toBe(false);
+    const restarted = await open();
+    expect((await restarted.reports.overview(JUL)).revised).toBe(false);
+  });
+
+  test('the observer sits outside an injected writer, so its writes still mark (T-86 wrapper)', async () => {
+    let runs = 0;
+    const inner = createWriter(db, { clock });
+    const counting: Writer = { run: (p) => ((runs += 1), inner.run(p)), write: (plan, fn) => inner.write(plan, fn) };
+    const wrapped = await open(counting);
+    unwrap(await wrapped.transactions.record({ chip: 'Spent', amount: rs(50), date: '2026-07-03', accountId: cash, categoryId: food }));
+    expect(runs).toBe(1);
+    expect((await wrapped.reports.overview(JUL)).revised).toBe(true);
+  });
+});
+
+describe('Where it goes, the split pages and the category screen', () => {
+  test('top-3 parts equal the domain topThree; the split rows are whole categories that sum to the figure', async () => {
+    await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    const w = await s.reports.whereItGoes(AUG);
+    expect(w.topThree).toMatchObject({ value: { numerator: rs(4700), denominator: rs(4800), percent: 98 }, explain: 'topThree', drillQuery: null });
+    expect(w.topThreeIds).toEqual([food, fun, eating]);
+    expect(w.spent.value).toBe(o.spent.value);
+    expect(w.notRecordedOut.value).toBe(rs(300));
+    const must = await s.reports.split(AUG, true);
+    const flex = await s.reports.split(AUG, false);
+    expect(must.total.value).toBe(o.mustPay.value);
+    expect(flex.total.value).toBe(o.flexible.value);
+    expect(sum(must.categories.map((c) => c.amount.value))).toBe(must.total.value);
+    expect(sum(flex.categories.map((c) => c.amount.value))).toBe(flex.total.value);
+    const overviewRow = new Map(o.categories.map((c) => [c.categoryId, c] as const));
+    for (const row of [...must.categories, ...flex.categories]) {
+      expect(row.amount.value).toBe(overviewRow.get(row.categoryId)!.amount.value);
+      expect(row.share).toBe(overviewRow.get(row.categoryId)!.share);
+      expect(row.amount.drillQuery).toEqual({ range: o.period, scope: 'spent', categoryIds: [row.categoryId] });
+    }
+    expect(flex.categories.map((c) => c.widthRatio)).toEqual([1, 200 / 500, 100 / 500]);
+  });
+
+  test('category(m, food).spent equals the Overview Food row; the header has the row count and what came back (MT4-1)', async () => {
+    await handMadeAugust();
+    const o = await s.reports.overview(AUG);
+    const c = (await s.reports.category(AUG, food))!;
+    expect(c.spent.value).toBe(o.categories.find((r) => r.categoryId === food)!.amount.value);
+    const f = (await s.reports.category(AUG, fun))!;
+    expect(f).toMatchObject({ count: 2, cameBack: rs(500) });
+    expect(f.spent.value).toBe(rs(500));
+    expect(f.rows.rows.map((t) => t.kind).sort()).toEqual(['back', 'out']);
+    expect(await expectDrillsAgree(f)).toBe(1 + f.months.length);
+    const drill = await s.reports.drillTotal(f.spent.drillQuery!);
+    expect({ count: drill.count, cameBack: drill.cameBack }).toEqual({ count: 2, cameBack: rs(500) });
+  });
+
+  test('the month columns end at the current month and skip months before the first entry (MT4-7, prototype 3541, 1347)', async () => {
+    await handMadeAugust(); // first entry 20 July
+    const aug = (await s.reports.category(AUG, fun))!;
+    expect(aug.months.map((m) => m.month)).toEqual(['2026-07', '2026-08']);
+    expect(aug.months.map((m) => m.spent.value)).toEqual([rs(800), rs(500)]);
+    expect(aug.months.map((m) => m.widthRatio)).toEqual([1, 500 / 800]);
+    const jul = (await s.reports.category(JUL, fun))!;
+    expect(jul.months.map((m) => m.month)).toEqual(['2026-07', '2026-08']);
+    expect(jul.spent.value).toBe(rs(800));
+    await spend('2026-01-15', 10, fun);
+    expect((await s.reports.category(JUL, fun))!.months.map((m) => m.month)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08']);
+    expect(await s.reports.category(AUG, 'no-such-category')).toBeNull();
+  });
+
+  test('categoryTotals, monthsWithData and completeMonths', async () => {
+    await handMadeAugust();
+    expect([...(await s.reports.categoryTotals(AUG)).entries()]).toEqual([
+      [food, rs(4000)],
+      [fun, rs(500)],
+      [eating, rs(200)],
+      [transport, rs(100)],
+    ]);
+    expect(await s.reports.monthsWithData()).toEqual(['2026-08', '2026-07']);
+    expect(await s.reports.completeMonths()).toBe(0);
+  });
+
+  test('hub: this month spent, and whether last month had any spending', async () => {
+    expect((await s.reports.hub()).lastMonthHasSpending).toBe(false);
+    await spend('2026-07-20', 800, fun);
+    await spend('2026-08-03', 100);
+    const hub = await s.reports.hub();
+    expect(hub.lastMonthHasSpending).toBe(true);
+    expect(hub.overviewSpent.value).toBe(rs(100));
+  });
+});
+
+describe('drills', () => {
+  test('categoryIds [] drills to nothing, never to all spending', async () => {
+    await handMadeAugust();
+    const q: DrillQuery = { range: { start: '2026-08-01', end: '2026-08-31' }, scope: 'spent', categoryIds: [] };
+    expect(await s.reports.drillTotal(q)).toMatchObject({ value: rs(0), count: 0, cameBack: rs(0) });
+    expect((await s.reports.drillDown(q)).rows).toEqual([]);
+  });
+
+  test('a one-day drill lists that day only', async () => {
+    await handMadeAugust();
+    const q: DrillQuery = { range: { start: '2026-08-12', end: '2026-08-12' }, scope: 'spent' };
+    expect(await s.reports.drillTotal(q)).toMatchObject({ value: rs(-500), count: 1, cameBack: rs(500) });
+  });
+});
+
+describe('a report read is one snapshot (Task 6 review)', () => {
+  /** Runs `onRead` once, the first time the report read's statement runs. */
+  function interrupting(onRead: () => Promise<void>, always = false): { ex: SqlExecutor; reads: () => number } {
+    let reads = 0;
+    const isReportRead = (sql: string) => sql.includes('AS row_no');
+    const ex: SqlExecutor = {
+      exec: (sql) => db.exec(sql),
+      run: (sql, params) => db.run(sql, params),
+      get: (sql, params) => db.get(sql, params),
+      async all<R>(sql: string, params?: readonly SqlValue[]) {
+        if (isReportRead(sql)) {
+          reads += 1;
+          const rows = await db.all<R>(sql, params);
+          if (reads === 1 || always) await onRead();
+          return rows;
+        }
+        return db.all<R>(sql, params);
+      },
+    };
+    return { ex, reads: () => reads };
+  }
+
+  test('a write during the read makes it read again, so the figure and its drill agree', async () => {
+    await spend('2026-08-03', 400);
+    const { ex, reads } = interrupting(async () => {
+      await spend('2026-08-04', 250);
+    });
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db: ex, clock, tracker, balanceChecks: s.balanceChecks });
+    const o = await reports.overview(AUG);
+    expect(reads()).toBe(2);
+    expect(o.spent.value).toBe(rs(650));
+    expect((await reports.drillTotal(o.spent.drillQuery!)).value).toBe(rs(650));
+  });
+
+  test('a read that never settles fails after bounded retries instead of returning a torn figure', async () => {
+    const { ex, reads } = interrupting(async () => {
+      await db.run('UPDATE app_meta SET canonical_version = canonical_version + 1 WHERE id = 1');
+    }, true);
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db: ex, clock, tracker, balanceChecks: s.balanceChecks });
+    const failed = await reports.overview(AUG).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ReportReadUnstableError);
+    expect(failed).toMatchObject({ code: 'report_read_unstable', name: 'ReportReadUnstableError' });
+    expect(reads()).toBe(3);
+  });
+});
+
+describe('review fixes (Task 8 reviews)', () => {
+  test('G1: chips are the months that hold a visible entry, the current month always first, newest first', async () => {
+    clock.set('2026-01-01T09:00:00+05:30');
+    const old = unwrap(await s.accounts.create({ name: 'Old', subtype: 'bank', openingBalance: rs(100) }));
+    clock.set(TODAY);
+    await spend('2026-03-05', 100, food, old); // archived-only: hidden (PL4-9)
+    expect(unwrap(await s.accounts.archive(old))).toEqual({ kind: 'archived' });
+    expect(await s.reports.monthsWithData()).toEqual(['2026-08']);
+    await spend('2026-05-10', 100);
+    await spend('2026-05-12', 100);
+    expect(await s.reports.monthsWithData()).toEqual(['2026-08', '2026-05']); // June and July hold nothing
+    await spend('2026-08-02', 100);
+    await receive('2026-06-30', 100);
+    expect(await s.reports.monthsWithData()).toEqual(['2026-08', '2026-06', '2026-05']);
+  });
+
+  test('G2: a month with only a money-out fix has Spent but no categorised spending: "noCategorised"; income only: "noSpending"', async () => {
+    clock.set('2026-07-25T12:00:00+05:30');
+    await check(cash, -300);
+    clock.set(TODAY);
+    const o = await s.reports.overview(JUL);
+    expect(o.spent.value).toBe(rs(300));
+    expect(o.categories).toEqual([]);
+    expect(o.sharesState).toEqual({ kind: 'insufficient', reason: 'noCategorised' });
+    expect((await s.reports.whereItGoes(JUL)).topThree.dataState).toEqual({ kind: 'insufficient', reason: 'noCategorised' });
+    expect((await s.reports.explain('topThree', JUL)).dataState).toEqual({ kind: 'insufficient', reason: 'noCategorised' });
+    await receive('2026-08-01', 500);
+    expect((await s.reports.overview(AUG)).sharesState).toEqual({ kind: 'insufficient', reason: 'noSpending' });
+  });
+
+  test('G4: a drill of more than one page (PAGE_SIZE 50) follows the cursor, and every page sums to the figure', async () => {
+    for (let i = 0; i < 61; i += 1) await spend(`2026-08-${String((i % 16) + 1).padStart(2, '0')}`, 10 + i, i % 2 === 0 ? food : fun);
+    const o = await s.reports.overview(AUG);
+    const pages = await drillRows(s.reports, o.spent.drillQuery!);
+    expect(pages).toHaveLength(61);
+    expect(new Set(pages.map((r) => r.id)).size).toBe(61);
+    expect((await s.reports.drillDown(o.spent.drillQuery!)).nextCursor).not.toBeNull();
+    expect(o.spent.value).toBe(rs(61 * 10 + (60 * 61) / 2));
+    await expectDrillsAgree({ spent: o.spent, mustPay: o.mustPay, flexible: o.flexible, categories: o.categories });
+  });
+
+  test('d: category() reads the rows once, also for a month before its six columns', async () => {
+    await spend('2026-01-15', 70, fun);
+    await spend('2026-08-03', 30, fun);
+    let reads = 0;
+    const ex: SqlExecutor = {
+      exec: (sql) => db.exec(sql),
+      run: (sql, params) => db.run(sql, params),
+      get: (sql, params) => db.get(sql, params),
+      all: <R,>(sql: string, params?: readonly SqlValue[]) => {
+        if (sql.includes('AS row_no')) reads += 1;
+        return db.all<R>(sql, params);
+      },
+    };
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db: ex, clock, tracker, balanceChecks: s.balanceChecks });
+    const jan = (await reports.category({ month: '2026-01' }, fun))!;
+    expect(reads).toBe(1);
+    expect(jan.spent.value).toBe(rs(70));
+    expect(jan.months.map((m) => m.month)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08']);
+    expect(jan.months.map((m) => m.spent.value)).toEqual([0, 0, 0, 0, 0, rs(30)]);
+  });
+});

@@ -321,3 +321,33 @@ describe('queryPage drill scopes', () => {
     }
   });
 });
+
+describe('firstAndLastEntry with hidden accounts (PL4-9, Task 8)', () => {
+  test('leaves out rows that touch only hidden accounts, as reportRows does; a move to a listed account stays', async () => {
+    const repo = transactionRepository(db);
+    await insert(
+      out(201, food, 100, { date: '2026-03-05', fromAccountId: OLD }),
+      out(202, food, 100, { date: '2026-05-10' }),
+      out(203, food, 100, { date: '2026-09-01', fromAccountId: OLD }),
+      move(204, OLD, BANK, { date: '2026-04-01' }),
+    );
+    expect(await repo.firstAndLastEntry()).toEqual({ first: '2026-03-05', last: '2026-09-01' });
+    expect(await repo.firstAndLastEntry([OLD])).toEqual({ first: '2026-04-01', last: '2026-05-10' });
+    expect(await repo.firstAndLastEntry([])).toEqual({ first: '2026-03-05', last: '2026-09-01' });
+  });
+});
+
+describe('entryDates (R-02 chips, review G1)', () => {
+  test('distinct dates of visible entries, newest first: no start row, no row that touches only hidden accounts', async () => {
+    await insert(
+      out(201, food, 100, { date: '2026-05-10' }),
+      out(202, food, 100, { date: '2026-05-10' }),
+      out(203, food, 100, { date: '2026-03-05', fromAccountId: OLD }),
+      move(204, OLD, BANK, { date: '2026-02-01' }),
+      income(205, 5, { date: '2026-08-09' }),
+      start(206, CASH, '2026-01-01'),
+    );
+    expect(await transactionRepository(db).entryDates([OLD])).toEqual(['2026-08-09', '2026-05-10', '2026-02-01']);
+    expect(await transactionRepository(db).entryDates([])).toEqual(['2026-08-09', '2026-05-10', '2026-03-05', '2026-02-01']);
+  });
+});

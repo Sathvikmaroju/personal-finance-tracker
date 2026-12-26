@@ -189,4 +189,15 @@ describe('observingWriter', () => {
     await t2.observe({ touchedAccountIds: [], insertedTransactions: [], otherRows: [] });
     expect(monthStartDay).not.toHaveBeenCalled();
   });
+
+  test('a write dated today or later does not read the month start day: no start day puts it in a closed period (Task 8 perf pin)', async () => {
+    const monthStartDay = jest.fn(async () => 1);
+    const t2 = createRevisionTracker({ db, clock, monthStartDay });
+    const row = await get(await spend(TODAY));
+    await t2.observe({ touchedAccountIds: [cash], insertedTransactions: [row] });
+    expect(monthStartDay).not.toHaveBeenCalled();
+    await t2.observe({ touchedAccountIds: [cash], insertedTransactions: [{ ...row, date: JULY }] });
+    expect(monthStartDay).toHaveBeenCalledTimes(1);
+    expect(revised('2026-07', t2)).toBe(true);
+  });
 });

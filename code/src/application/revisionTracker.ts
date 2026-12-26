@@ -42,9 +42,11 @@ export function createRevisionTracker(deps: {
         const purchase = await transactionRepository(deps.db).getById(row.backOfId);
         if (purchase !== null) dates.push(purchase.date);
       }
-      if (dates.length === 0) return;
-      const startDay = await deps.monthStartDay();
       const today = deps.clock.today();
+      // The current period holds today and starts on or before it, so a date from today on is never in a closed
+      // period, whatever the start day: an ordinary save reads nothing more (the add-flow read pin).
+      if (dates.every((date) => date >= today)) return;
+      const startDay = await deps.monthStartDay();
       for (const date of dates) if (closedPeriodStarts([date], today, startDay).length > 0) revised.add(date);
     },
 
