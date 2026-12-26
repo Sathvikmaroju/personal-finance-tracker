@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** T11, T13, T15 dispatched (worktrees)
+- **Task:** T13, T14, T15 dispatched (worktrees)
 - **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Integrate T11, T13, T15 as they return; then T14 (needs T11); then Group F. Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T13, T14, T15 as they return; then Group F (T16, T17, T18). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -42,7 +42,7 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T08 "Interest & charges" in the Spent pickers; INV-09 predicate (1612216)
 - [x] T09 Money-back rows in the list: parent payee and category, category filter, refund totals
 - [x] T10 Correction edit and delete keep the balance check in step
-- [ ] T11 Outside read side
+- [x] T11 Outside read side
 - [x] T12 Archive guided move (EX-01, P1-32, T-81)
 - [ ] T13 Fixtures: balance-check and Outside steps
 - [ ] T14 Group A acceptance and T-86 over suite A
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1852 passed, perf 19 (after T11).
 - 2026-12-26: `npm run check` → exit 0, 1847 passed, perf 19 (after T10).
 - 2026-12-26: `npm run check` → exit 0, 1838 passed, perf 19 (after T09, T12 with review fixes).
 - 2026-12-26: `npm run check` → exit 0, 1822 passed, perf 19 (T05-T08 in tree, after T07 review fixes).
