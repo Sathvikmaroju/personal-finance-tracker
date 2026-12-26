@@ -69,6 +69,9 @@ export interface ReportRow {
   readonly parentPayeeId: PayeeId | null;
 }
 
+/** The part of a row that Spent, the comparison and the reliability facts read: none of them needs a category. */
+export type FigureRow = Pick<ReportRow, 'kind' | 'amount' | 'date' | 'fromAccountId' | 'toAccountId'>;
+
 /** `key` is a data key (a category id, 'received', 'spent'), never display copy; the view model maps it to copy. */
 export interface ExplanationPanel {
   readonly id: ExplainId;

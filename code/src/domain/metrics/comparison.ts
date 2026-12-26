@@ -5,7 +5,7 @@
 import { addDays, summarize } from '../listing';
 import { ZERO_MONEY, addMoney, paise, subtractMoney, type Money } from '../money';
 import { completeMonthsBefore, periodRange, type PeriodRange } from '../periods';
-import type { ReportRow } from '../reports';
+import type { FigureRow } from '../reports';
 import type { IsoDate } from '../time';
 
 /** Complete qualifying months before a typical month exists (P1-30, prototype line 986). */
@@ -40,7 +40,7 @@ export function isQualifyingMonth(q: MonthQuality): boolean {
 }
 
 /** Every correction of the rows, from, to and owed-less (doc 04 §5 note; prototype 1597, 1845). */
-export function correctionTotal(rows: readonly ReportRow[]): Money {
+export function correctionTotal(rows: readonly FigureRow[]): Money {
   let total = ZERO_MONEY;
   for (const row of rows) if (row.kind === 'correction') total = addMoney(total, row.amount);
   return total;
@@ -50,7 +50,7 @@ export function correctionTotal(rows: readonly ReportRow[]): Money {
  * The quality of one month from its rows (prototype `qualMonths`, 1592-1601). `spent` is the same M-04 as the
  * report's Spent, so an owed-less correction is not in it; it is in `correctionTotal`, the drift (doc 04 §5).
  */
-export function monthQuality(rows: readonly ReportRow[]): MonthQuality {
+export function monthQuality(rows: readonly FigureRow[]): MonthQuality {
   const { count, spent } = summarize(rows, []);
   return { entries: count, spent, correctionTotal: correctionTotal(rows) };
 }
@@ -61,7 +61,7 @@ export function countQualifying(months: readonly MonthQuality[]): number {
 }
 
 /** Money out less money back inside the dates. Corrections are left out on both sides (D-19a). */
-export function baselineSpend(rows: readonly ReportRow[], start: IsoDate, end: IsoDate): Money {
+export function baselineSpend(rows: readonly FigureRow[], start: IsoDate, end: IsoDate): Money {
   let total = ZERO_MONEY;
   for (const row of rows) {
     if (row.date < start || row.date > end) continue;

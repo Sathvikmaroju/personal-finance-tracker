@@ -7,17 +7,25 @@
  */
 import { accountRepository } from '../../data/repositories/accountRepository';
 import { categoryRepository } from '../../data/repositories/categoryRepository';
+import { transactionRepository } from '../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase, SqlExecutor, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { createWriter, type Writer } from '../../data/writer';
 import type { AccountId, CategoryId, Transaction, TransactionId } from '../../domain/entities';
+import { summarize } from '../../domain/listing';
+import { baselineSpend, comparisonWindow, countQualifying, dayAlignedEnd, monthQuality, spendComparison } from '../../domain/metrics/comparison';
 import { periodFigures } from '../../domain/metrics/periodMetrics';
-import type { ReliabilityRule } from '../../domain/metrics/reliability';
+import { reliabilityFacts, type ReliabilityRule } from '../../domain/metrics/reliability';
 import { paise, type Money } from '../../domain/money';
-import type { DrillQuery, MetricResult, ReportRow } from '../../domain/reports';
+import { elapsedDays, periodRange, type PeriodRange } from '../../domain/periods';
+import type { DrillQuery, FigureRow, MetricResult, ReportRow } from '../../domain/reports';
 import type { Result } from '../../domain/result';
 import { testClock } from '../../testfixtures/clock';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
+import { buildD02 } from '../../testfixtures/d02';
+import { loadD14 } from '../../testfixtures/d14';
 import { seededIdGenerator } from '../../testfixtures/ids';
+import { loadDataset } from '../../testfixtures/load';
 import { createServices, type AppServices } from '../createServices';
 import { ReportReadUnstableError, createReportService, type ReportService } from '../reportService';
 import { createRevisionTracker } from '../revisionTracker';
@@ -555,6 +563,122 @@ describe('a report read is one snapshot (Task 6 review)', () => {
     expect(failed).toBeInstanceOf(ReportReadUnstableError);
     expect(failed).toMatchObject({ code: 'report_read_unstable', name: 'ReportReadUnstableError' });
     expect(reads()).toBe(3);
+  });
+});
+
+describe('the lean Home read gives the figures of the full report read', () => {
+  /** Every figure Home takes from rows, through the domain functions that both reads feed. */
+  async function figuresOf(
+    source: SqlDatabase,
+    read: 'reportRows' | 'figureRows',
+    today: string,
+    monthStartDay: number,
+  ) {
+    const repo = transactionRepository(source);
+    const accounts = await accountRepository(source).listAll();
+    const hide = accounts.filter((a) => a.isArchived).map((a) => a.id);
+    const { first, last } = await repo.firstAndLastEntry(hide);
+    const current = periodRange('this', today, monthStartDay);
+    const previous = periodRange('last', today, monthStartDay);
+    const { months, start } = comparisonWindow(today, monthStartDay, first);
+    const rows: FigureRow[] = await repo[read](start, current.end, hide);
+    const inRange = (r: { date: string }, p: PeriodRange) => r.date >= p.start && r.date <= p.end;
+    const day = elapsedDays(current, today);
+    const quality = months.map((m) => monthQuality(rows.filter((r) => inRange(r, m.range))));
+    const comparisonInput = {
+      qualifying: countQualifying(quality),
+      thisToDate: baselineSpend(rows, current.start, dayAlignedEnd(current, day)),
+      lastToSameDay: baselineSpend(rows, previous.start, dayAlignedEnd(previous, day)),
+      day,
+    };
+    return {
+      spent: summarize(rows.filter((r) => inRange(r, current)), accounts).spent,
+      comparisonInput,
+      comparison: spendComparison(comparisonInput),
+      quality,
+      facts: reliabilityFacts(rows.filter((r) => inRange(r, current)), first, last, current, today),
+    };
+  }
+
+  const TODAYS = ['2025-09-03', '2025-10-31', '2026-03-01', '2026-08-16'] as const;
+
+  async function expectSameFigures(source: SqlDatabase): Promise<void> {
+    for (const today of TODAYS) {
+      for (const monthStartDay of [1, 15]) {
+        expect(await figuresOf(source, 'figureRows', today, monthStartDay)).toEqual(await figuresOf(source, 'reportRows', today, monthStartDay));
+      }
+    }
+  }
+
+  test('on D-02, with its money back, balance-check fixes and an archived account', async () => {
+    const loaded = await loadDataset(buildD02());
+    try {
+      const services = loaded.services;
+      const held = unwrap(await services.accounts.balance(loaded.accountIds.Cash!));
+      unwrap(await services.balanceChecks.submit(loaded.accountIds.Cash!, paise(held - 50000), held));
+      await expectSameFigures(loaded.db);
+      // Not vacuous: two months of history hold a comparison with real amounts.
+      const early = await figuresOf(loaded.db, 'figureRows', '2025-09-03', 1);
+      expect(early.comparison.kind).toBe('lastMonth');
+      expect(early.spent).not.toBe(0);
+      await loaded.db.run('UPDATE accounts SET is_archived = 1 WHERE id = ?', [loaded.accountIds.Cash!]);
+      await expectSameFigures(loaded.db);
+    } finally {
+      await loaded.db.close();
+    }
+  });
+
+  test('on the hand-made August, with money-in and owed-less fixes', async () => {
+    await handMadeAugust();
+    await expectSameFigures(db);
+  });
+
+  test('on D-14 at 1,000 rows', async () => {
+    const loaded = await loadD14(1000);
+    try {
+      await expectSameFigures(loaded.db);
+    } finally {
+      await loaded.db.close();
+    }
+  });
+
+  test('home() reports the Spent and comparison of the full read, and says the same as Overview', async () => {
+    await handMadeAugust();
+    const full = await figuresOf(db, 'reportRows', '2026-08-16', 1);
+    const home = await s.reports.home();
+    expect(home.spent.value).toBe(full.spent);
+    expect(home.spent.value).toBe((await s.reports.overview('this')).spent.value);
+    expect(home.comparison).toEqual(full.comparison);
+  });
+
+  test('home() takes five statements and one per 2,000 rows: no category read and no join', async () => {
+    await handMadeAugust();
+    const counted = countingExecutor(db);
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db: counted.executor, clock, tracker, balanceChecks: s.balanceChecks });
+    await reports.home();
+    // canonical_version, preferences, accounts, first and last entry, the rows, canonical_version.
+    expect(counted.reads).toHaveLength(6);
+    for (const read of counted.reads) expect(read.sql).not.toMatch(/JOIN|FROM categories/);
+  });
+
+  test('a write during the Home read makes it read again', async () => {
+    await spend('2026-08-03', 400);
+    let reads = 0;
+    const ex: SqlExecutor = {
+      exec: (sql) => db.exec(sql),
+      run: (sql, params) => db.run(sql, params),
+      get: (sql, params) => db.get(sql, params),
+      async all<R>(sql: string, params?: readonly SqlValue[]) {
+        const rows = await db.all<R>(sql, params);
+        if (sql.includes('AS row_no') && (reads += 1) === 1) await spend('2026-08-04', 250);
+        return rows;
+      },
+    };
+    const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
+    const reports = createReportService({ db: ex, clock, tracker, balanceChecks: s.balanceChecks });
+    expect((await reports.home()).spent.value).toBe(rs(650));
+    expect(reads).toBe(2);
   });
 });
 

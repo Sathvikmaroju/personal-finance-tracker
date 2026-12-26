@@ -5,7 +5,7 @@
 import { summarize } from '../listing';
 import type { Money } from '../money';
 import { elapsedDays, type PeriodRange } from '../periods';
-import type { ReportRow } from '../reports';
+import type { FigureRow } from '../reports';
 import type { IsoDate } from '../time';
 import { correctionTotal } from './comparison';
 
@@ -45,7 +45,7 @@ const daysInclusive = (from: IsoDate, to: IsoDate): number => Math.max(0, dayNum
 
 /** `firstEntry` and `lastEntry` are the dates of the first and last non-start entries of all history. */
 export function reliabilityFacts(
-  rows: readonly ReportRow[],
+  rows: readonly FigureRow[],
   firstEntry: IsoDate | null,
   lastEntry: IsoDate | null,
   range: PeriodRange,

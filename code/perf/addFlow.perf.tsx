@@ -41,6 +41,7 @@ const ACCOUNT_TABLE_ROWS = 6;
 const WARMUP = 5;
 const SAVE_SAMPLES = 40;
 const MOUNT_SAMPLES = 8;
+const SPLIT_SAMPLES = 12;
 /** Doc 21 section 2: the p95 budget for a save is 80 ms (BD-33 fallback trigger). */
 const SAVE_P95_BUDGET_MS = 80;
 
@@ -70,10 +71,12 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
 /**
  * One whole Home load (balances, account list, hasAny and `reports.home()`), Phase 4 Task 15.
  * Before the report read it was {6, 1019, 3178} at 1k and {6, 10019, 30178} at 10k; the report's rows are the rest.
+ * With the full report read it was {12, 1534, 9790} and {21, 14872, 93184}; the lean read (`figureRows`) dropped the
+ * category list, the purchase lookup and seven columns, and reads 2,000 rows a statement.
  */
 const PINNED_HOME: Record<Size, Cost> = {
-  1000: { reads: 12, rows: 1534, cells: 9790 },
-  10000: { reads: 21, rows: 14872, cells: 93184 },
+  1000: { reads: 11, rows: 1518, cells: 6200 },
+  10000: { reads: 13, rows: 14856, cells: 59228 },
 };
 
 function unwrap<T>(r: Result<T>): T {
@@ -311,6 +314,25 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
       await timed.unmount();
     }
     record(size, 'Home full load', samples);
+
+    // The split of that load: each service read timed alone, one after the other. What is left over is React work.
+    const plain = unwrap(
+      await createServices({ db: data.db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator(`d14-home-split-${size}`) }),
+    );
+    const parts: [string, () => Promise<unknown>][] = [
+      ['  Home: reports.home()', () => plain.reports.home()],
+      ['  Home: balance summary', () => plain.accounts.summary()],
+      ['  Home: list+hasAny+version', async () => [await plain.accounts.listUser(false), await plain.transactionQuery.hasAny(), await plain.transactionQuery.dataVersion()]],
+    ];
+    for (const [what, read] of parts) {
+      const took: number[] = [];
+      for (let i = -1; i < SPLIT_SAMPLES; i += 1) {
+        const t0 = performance.now();
+        await read();
+        if (i >= 0) took.push(performance.now() - t0);
+      }
+      record(size, what, took);
+    }
   });
 
   test('wall-clock of transactions.record() is recorded; BD-33 is reported if the p95 is over budget', async () => {

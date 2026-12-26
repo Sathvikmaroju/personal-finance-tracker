@@ -8,6 +8,9 @@
  * not reads). Each report reads `canonical_version` before and after its reads and reads again when it moved, at most
  * `READ_ATTEMPTS` times; a read that never settles throws rather than return a torn figure.
  *
+ * Home shows no category figure, so it reads lean rows (`figureRows`) and no category list; its Spent is `summarize`,
+ * the function behind every report's Spent.
+ *
  * PL4-9: rows that touch only archived accounts are hidden, as in the Transactions list, unless
  * `ARCHIVED_ONLY_ROWS_IN_REPORTS` (or the test seam) says otherwise; the drills use the same rule.
  */
@@ -47,6 +50,7 @@ import {
   type DrillQuery,
   type ExplainId,
   type ExplanationPanel,
+  type FigureRow,
   type MetricResult,
   type MonthKey,
   type Ratio,
@@ -207,17 +211,21 @@ const SCAN_CHUNK = 500;
 /** No upper bound on periods: the first entry ends the walk. */
 const ALL_PERIODS = Number.MAX_SAFE_INTEGER;
 
-interface Context {
+/** What every read needs before its rows. */
+interface Ledger {
   today: IsoDate;
   monthStartDay: number;
   accounts: Account[];
-  categories: Category[];
   hide: AccountId[];
   first: IsoDate | null;
   last: IsoDate | null;
 }
 
-const rowsIn = (rows: readonly ReportRow[], range: PeriodRange): ReportRow[] =>
+interface Context extends Ledger {
+  categories: Category[];
+}
+
+const rowsIn = <R extends FigureRow>(rows: readonly R[], range: PeriodRange): R[] =>
   rows.filter((r) => r.date >= range.start && r.date <= range.end);
 
 const spentDrill = (range: PeriodRange, categoryIds?: readonly CategoryId[]): DrillQuery =>
@@ -305,22 +313,25 @@ export function createReportService(
   const hiddenOf = (accounts: readonly Account[]): AccountId[] =>
     includeArchived ? [] : accounts.filter((a) => a.isArchived).map((a) => a.id);
 
-  async function context(): Promise<Context> {
+  async function ledger(): Promise<Ledger> {
     const prefs = await preferencesRepository(db).get();
     const accounts = await accountRepository(db).listAll();
-    const categories = await categoryRepository(db).listAll();
     const hide = hiddenOf(accounts);
     const { first, last } = await repo.firstAndLastEntry(hide);
-    return { today: clock.today(), monthStartDay: prefs.monthStartDay, accounts, categories, hide, first, last };
+    return { today: clock.today(), monthStartDay: prefs.monthStartDay, accounts, hide, first, last };
   }
 
-  const rangeOf = (ctx: Context, month: MonthKey | 'this' | 'last'): PeriodRange => periodRange(month, ctx.today, ctx.monthStartDay);
+  async function context(): Promise<Context> {
+    return { ...(await ledger()), categories: await categoryRepository(db).listAll() };
+  }
+
+  const rangeOf = (ctx: Ledger, month: MonthKey | 'this' | 'last'): PeriodRange => periodRange(month, ctx.today, ctx.monthStartDay);
   const figures = (ctx: Context, rows: readonly ReportRow[], range: PeriodRange) => periodFigures(rowsIn(rows, range), ctx.accounts, ctx.categories);
   const revisedOf = (ctx: Context, range: PeriodRange) => range.start < rangeOf(ctx, 'this').start && tracker.isRevised(range);
 
-  const windowOf = (ctx: Context) => comparisonWindow(ctx.today, ctx.monthStartDay, ctx.first);
+  const windowOf = (ctx: Ledger) => comparisonWindow(ctx.today, ctx.monthStartDay, ctx.first);
 
-  function comparisonOf(ctx: Context, rows: readonly ReportRow[], current: PeriodRange, months: ReturnType<typeof windowOf>['months']): SpendComparison {
+  function comparisonOf(ctx: Ledger, rows: readonly FigureRow[], current: PeriodRange, months: ReturnType<typeof windowOf>['months']): SpendComparison {
     const day = elapsedDays(current, ctx.today);
     const last = rangeOf(ctx, 'last');
     return spendComparison({
@@ -331,7 +342,7 @@ export function createReportService(
     });
   }
 
-  const reliabilityOf = (ctx: Context, rows: readonly ReportRow[], current: PeriodRange): ReliabilityState | null =>
+  const reliabilityOf = (ctx: Ledger, rows: readonly FigureRow[], current: PeriodRange): ReliabilityState | null =>
     reliabilityState(reliabilityFacts(rowsIn(rows, current), ctx.first, ctx.last, current, ctx.today), rule);
 
   async function promptFor(state: ReliabilityState | null): Promise<boolean> {
@@ -366,12 +377,12 @@ export function createReportService(
   return {
     async home() {
       const read = await snapshot(async () => {
-        const ctx = await context();
+        const ctx = await ledger();
         const current = rangeOf(ctx, 'this');
         const { months, start } = windowOf(ctx);
-        const rows = await repo.reportRows(start, current.end, ctx.hide);
+        const rows = await repo.figureRows(start, current.end, ctx.hide);
         return {
-          spent: okMetric(figures(ctx, rows, current).spent, current, spentDrill(current)),
+          spent: okMetric(summarize(rowsIn(rows, current), ctx.accounts).spent, current, spentDrill(current)),
           comparison: comparisonOf(ctx, rows, current, months),
           reliability: reliabilityOf(ctx, rows, current),
           period: current,

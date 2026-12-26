@@ -4,6 +4,7 @@ import type { Account, Category, Transaction } from '../../../domain/entities';
 import { summarize } from '../../../domain/listing';
 import { dailySpent, periodFigures } from '../../../domain/metrics/periodMetrics';
 import { MoneyIntegrityError, paise } from '../../../domain/money';
+import type { FigureRow } from '../../../domain/reports';
 import type { Clock, IdGenerator } from '../../../domain/time';
 import { countingExecutor } from '../../../testfixtures/countingExecutor';
 import { initializeDatabase } from '../../bootstrap';
@@ -217,6 +218,60 @@ describe('reportRows', () => {
     await db.run('UPDATE transactions SET amount_paise = 1.5');
     await db.exec('PRAGMA ignore_check_constraints = OFF');
     await expect(read()).rejects.toThrow(MoneyIntegrityError);
+  });
+});
+
+describe('figureRows (the lean Home read)', () => {
+  const figureFields = (rows: readonly FigureRow[]): string[] =>
+    rows.map((r) => [r.date, r.kind, r.amount, r.fromAccountId, r.toAccountId].join('|')).sort();
+  const lean = (hidden: readonly string[] = []) => transactionRepository(db).figureRows('2026-08-01', '2026-08-31', hidden);
+
+  test('holds the same rows and figure fields as reportRows, hidden accounts and start rows included', async () => {
+    const parent = out(201, food, 900, { date: '2026-07-15' });
+    await insert(
+      parent,
+      out(202, eating, 100),
+      out(203, food, 100, { fromAccountId: OLD }),
+      back(204, parent, 40),
+      income(205, 5000),
+      move(206, OLD, BANK),
+      correction(207, 'from', CASH, 20),
+      correction(208, 'to', CARD, 30),
+      start(209, CASH, '2026-08-05'),
+      out(210, food, 100, { date: '2026-09-01' }),
+    );
+    for (const hidden of [[], [OLD]]) expect(figureFields(await lean(hidden))).toEqual(figureFields(await read('2026-08-01', '2026-08-31', hidden)));
+    expect(await lean([OLD])).toHaveLength(6);
+  });
+
+  test('reads 4,500 rows in 3 statements of six columns and no join, each row once, across a chunk boundary', async () => {
+    const rows = Array.from({ length: 4500 }, (_, i) =>
+      out(1000 + i, food, i + 1, { date: i < 2500 ? '2026-08-10' : `2026-08-${String(11 + (i % 7)).padStart(2, '0')}` }),
+    );
+    await db.transaction(async (ex) => {
+      for (const t of rows) await transactionRepository(ex).insert(t);
+    });
+    const counted = countingExecutor(db);
+    const found = await transactionRepository(counted.executor).figureRows('2026-08-01', '2026-08-31', [OLD]);
+    expect(counted.reads.map((r) => r.rows)).toEqual([2000, 2000, 500]);
+    expect(figureFields(found)).toEqual(figureFields(await read('2026-08-01', '2026-08-31', [OLD])));
+    for (const statement of counted.reads) {
+      expect(new Set(statement.columnsPerRow)).toEqual(new Set([6]));
+      expect(statement.sql).not.toMatch(/JOIN|categor/i);
+      const plan = (await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params))
+        .map((p) => p.detail)
+        .join(' | ');
+      expect(plan).toMatch(/SEARCH t USING INDEX idx_tx_date \(date>\? AND date<\?\)/);
+      expect(plan).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+
+  test('a stored non-integer amount fails loudly and is never rounded', async () => {
+    await insert(out(201, food, 100));
+    await db.exec('PRAGMA ignore_check_constraints = ON');
+    await db.run('UPDATE transactions SET amount_paise = 1.5');
+    await db.exec('PRAGMA ignore_check_constraints = OFF');
+    await expect(lean()).rejects.toThrow(MoneyIntegrityError);
   });
 });
 

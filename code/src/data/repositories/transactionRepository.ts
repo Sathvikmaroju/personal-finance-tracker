@@ -10,7 +10,7 @@ import {
   type TransactionKind,
 } from '../../domain/entities';
 import { paise, type Money } from '../../domain/money';
-import type { ReportRow } from '../../domain/reports';
+import type { FigureRow, ReportRow } from '../../domain/reports';
 import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
@@ -169,6 +169,8 @@ const BACKS_CHUNK = 500;
 
 /** Rows per statement in `reportRows`. */
 const REPORT_CHUNK = 500;
+/** Rows per statement in `figureRows`: a lean row is small, so each statement can hold more. */
+const FIGURE_CHUNK = 2000;
 
 /** The columns of a `ReportRow`, the parent's two, and the rowid that carries the keyset. */
 type ReportQueryRow = Pick<
@@ -190,6 +192,36 @@ const mapReportRow = (r: ReportQueryRow): ReportRow => ({
   parentCategoryId: r.parent_category_id,
   parentPayeeId: r.parent_payee_id,
 });
+
+/** The columns of a `FigureRow` and the rowid. */
+type FigureQueryRow = Pick<TransactionRow, 'kind' | 'amount_paise' | 'date' | 'from_account_id' | 'to_account_id'> & { row_no: number };
+
+const mapFigureRow = (r: FigureQueryRow): FigureRow => ({
+  kind: kindFromText(r.kind),
+  amount: paise(r.amount_paise),
+  date: r.date,
+  fromAccountId: r.from_account_id,
+  toAccountId: r.to_account_id,
+});
+
+/** What one chunked period read selects. Both selects name `t.date` and `t.rowid AS row_no`: the keyset. */
+interface ReadShape {
+  columns: string;
+  join: string;
+  chunk: number;
+}
+const REPORT_SHAPE: ReadShape = {
+  columns:
+    `t.id, t.kind, t.amount_paise, t.date, t.from_account_id, t.to_account_id, t.category_id, t.payee_id, ` +
+    `t.essential, t.back_of_id, p.category_id AS parent_category_id, p.payee_id AS parent_payee_id`,
+  join: ` LEFT JOIN transactions p ON p.id = t.back_of_id`,
+  chunk: REPORT_CHUNK,
+};
+const FIGURE_SHAPE: ReadShape = {
+  columns: `t.kind, t.amount_paise, t.date, t.from_account_id, t.to_account_id`,
+  join: '',
+  chunk: FIGURE_CHUNK,
+};
 
 export const cursorOf = (t: Transaction): TransactionCursor => ({
   date: t.date,
@@ -217,14 +249,15 @@ function hideAccounts(ids: readonly AccountId[], where: string[], params: SqlVal
 }
 
 /**
- * One chunk of the report read. `idx_tx_date` (date DESC, then rowid) gives both the range and the order, so nothing
+ * One chunk of a period read. `idx_tx_date` (date DESC, then rowid) gives both the range and the order, so nothing
  * is sorted; `after` is the last row of the chunk before and moves the upper bound down to its day.
  */
-function buildReportQuery(
+function buildPeriodQuery(
+  shape: ReadShape,
   start: IsoDate,
   end: IsoDate,
   hideAccountIds: readonly AccountId[],
-  after?: ReportQueryRow,
+  after?: { date: IsoDate; row_no: number },
 ): { sql: string; params: SqlValue[] } {
   const where = [`t.kind <> 'start'`, 't.date >= ?', 't.date <= ?'];
   const params: SqlValue[] = [start, after?.date ?? end];
@@ -233,15 +266,33 @@ function buildReportQuery(
     where.push('(t.date < ? OR t.rowid > ?)');
     params.push(after.date, after.row_no);
   }
-  params.push(REPORT_CHUNK);
+  params.push(shape.chunk);
   return {
     sql:
-      `SELECT t.id, t.kind, t.amount_paise, t.date, t.from_account_id, t.to_account_id, t.category_id, t.payee_id, ` +
-      `t.essential, t.back_of_id, p.category_id AS parent_category_id, p.payee_id AS parent_payee_id, t.rowid AS row_no ` +
-      `FROM transactions t LEFT JOIN transactions p ON p.id = t.back_of_id ` +
+      `SELECT ${shape.columns}, t.rowid AS row_no FROM transactions t${shape.join} ` +
       `WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.rowid LIMIT ?`,
     params,
   };
+}
+
+/** Reads a period chunk by chunk, each chunk after the last row of the one before, and maps every row. */
+async function readPeriod<R extends { date: IsoDate; row_no: number }, T>(
+  ex: SqlExecutor,
+  shape: ReadShape,
+  map: (row: R) => T,
+  start: IsoDate,
+  end: IsoDate,
+  hideAccountIds: readonly AccountId[],
+): Promise<T[]> {
+  const found: T[] = [];
+  let after: R | undefined;
+  for (;;) {
+    const { sql, params } = buildPeriodQuery(shape, start, end, hideAccountIds, after);
+    const rows = await ex.all<R>(sql, params);
+    for (const r of rows) found.push(map(r));
+    if (rows.length < shape.chunk) return found;
+    after = rows[rows.length - 1];
+  }
 }
 
 /**
@@ -345,6 +396,11 @@ export interface TransactionRepository {
    * rows; no aggregate and no arithmetic (the domain adds).
    */
   reportRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<ReportRow[]>;
+  /**
+   * The rows of `reportRows` with only the fields that Spent, the comparison and the reliability facts read: no id, no
+   * category, no purchase lookup. One statement per 2,000 rows. The Home read.
+   */
+  figureRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<FigureRow[]>;
   /**
    * The dates of the earliest and latest entry (`start` rows are not entries); both null when there is none.
    * `hideAccountIds` hides rows as `reportRows` does (PL4-9), so a month of hidden rows never starts the history.
@@ -454,17 +510,8 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         parentPayeeName: r.parent_payee_name,
       }));
     },
-    async reportRows(start, end, hideAccountIds) {
-      const found: ReportRow[] = [];
-      let after: ReportQueryRow | undefined;
-      for (;;) {
-        const { sql, params } = buildReportQuery(start, end, hideAccountIds, after);
-        const rows = await ex.all<ReportQueryRow>(sql, params);
-        for (const r of rows) found.push(mapReportRow(r));
-        if (rows.length < REPORT_CHUNK) return found;
-        after = rows[rows.length - 1];
-      }
-    },
+    reportRows: (start, end, hideAccountIds) => readPeriod(ex, REPORT_SHAPE, mapReportRow, start, end, hideAccountIds),
+    figureRows: (start, end, hideAccountIds) => readPeriod(ex, FIGURE_SHAPE, mapFigureRow, start, end, hideAccountIds),
     async firstAndLastEntry(hideAccountIds = []) {
       const where = [`t.kind <> 'start'`];
       const params: SqlValue[] = [];
