@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** T15 integrating (review fixes); Group F next
+- **Task:** Group F: T16, T17, T18 dispatched (worktrees)
 - **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Integrate T15 with its review test gaps and the WRITE_SCOPES line; dispatch Group F (T16, T17, T18; T18 follows EX-09 for card-to-card moves). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T16, T17, T18 as they return (review each; record dump hashes for T21); then Group G (T19, T20, T21). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -46,7 +46,7 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T12 Archive guided move (EX-01, P1-32, T-81)
 - [x] T13 Fixtures: balance-check and Outside steps
 - [x] T14 Group A acceptance and T-86 over suite A
-- [ ] T15 Refund sheet (C-34) and "Mark money came back"
+- [x] T15 Refund sheet (C-34) and "Mark money came back"
 - [ ] T16 D-06 credit-card user, 12 months
 - [ ] T17 D-08 cash-heavy user, 12 months; T-84
 - [ ] T18 D-10 multi-account complexity; T-85
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1912 passed, perf 19 (after T15).
 - 2026-12-26: `npm run check` → exit 0, 1881 passed, perf 19 (after T13, T14).
 - 2026-12-26: `npm run check` → exit 0, 1852 passed, perf 19 (after T11).
 - 2026-12-26: `npm run check` → exit 0, 1847 passed, perf 19 (after T10).
@@ -121,6 +122,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.
+- Phase 3 T15 refund sheet: on the phone, check the keyboard does not cover the sheet (no KeyboardAvoidingView yet); review the "Choose an account" wording.
 - EX-09 (Phase 3 T14): doc 22 T-17 "Moved ₹5,000 A→B, total owed unchanged" read as a balance transfer (stored B→A). The literal reading gives owed 10,000 and 5,000 in credit under M-03. Both readings are pinned in tests. Confirm or correct.
 - (overnight rule) (owner, 2026-12-25): a task that needs an owner decision is skipped and its question logged here; continue with independent tasks.
 
