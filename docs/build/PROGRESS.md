@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 4 (Reporting foundation)
-- **Task:** Group B: T02, T03, T04 in worktrees
-- **Status:** [~] T01 committed
+- **Task:** Group C: T06, T07 in worktrees; then Group D (T08 inline)
+- **Status:** [~] T01-T05 committed
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -36,10 +36,10 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 Groups (max 4 agents at once, reviewers included): A 1 · B 2/3/4 · C 5/6/7 · D 8/9/10 · E 11/12/13 · F 14/15/16 · G 17/18/19 · H 20/21/22 · I 23/24 · J 25 · K 26. Gate G4 (main thread approves the Task 5 copy batch) before UI tasks 11 and 15-22.
 
 - [x] T01 Report contracts, route types and two scan rules
-- [ ] T02 Period metrics M-04 to M-11 and share rounding
-- [ ] T03 Periods and the comparison line
-- [ ] T04 Reliability facts behind the G-40 seam
-- [ ] T05 Phase 4 UI brief addendum (decide phase)
+- [x] T02 Period metrics M-04 to M-11 and share rounding
+- [x] T03 Periods and the comparison line
+- [x] T04 Reliability facts behind the G-40 seam
+- [x] T05 Phase 4 UI brief addendum (decide phase)
 - [ ] T06 Lean report read and the drill filter
 - [ ] T07 Revised periods: the rule and the session tracker
 - [ ] T08 ReportService
@@ -117,7 +117,8 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
-- 2026-12-27: `npm run check` → exit 0, 2105 passed, perf 19 (after P4-T01).
+- 2026-12-27: `npm run check` → exit 0, 2187 passed, perf 19 (after P4-T02, T03, T04, T05).
+- 2026-12-27: `npm run check` → exit 0, 2120 passed, perf 19 (after P4-T01).
 - 2026-12-26: `npm run check` → exit 0, 2054 passed, perf 19 (after T25, T26); expo-doctor 20/20.
 - 2026-12-26: `npm run check` → exit 0, 2030 passed, perf 19 (after T22, T23, T24).
 - 2026-12-26: `npm run check` → exit 0, 2000 passed, perf 19 (after T20, T21).
