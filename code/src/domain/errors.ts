@@ -52,6 +52,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   merge_into_system: 'Built-in categories cannot take a merge',  // P2-T23 (plan copy)
   back_before_parent: 'Money back cannot be dated before the purchase',  // P3-T03 (BD-03; plan copy, queued for the T04 copy batch)
   parent_after_back: 'The date cannot be later than money that already came back',  // P3-T03 (plan copy, queued for the T04 copy batch)
+  check_superseded: 'A newer balance check replaced this one, so this fix cannot be undone',  // P3-T07 (plan copy; Phase 3 copy batch approved in advance by the owner, 2026-12-26)
   startup_check_failed: 'Your data needs a check before the app can open',
   newer_schema: 'This data was created by a newer version of the app',
 };

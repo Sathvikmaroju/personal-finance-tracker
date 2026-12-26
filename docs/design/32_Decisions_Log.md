@@ -200,6 +200,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | BD-56 | Outside destination labels (Phase 3, T-30) | **The 3 prototype presets plus a typed label** (up to 40 characters, the schema limit). | [Certain] Owner, 2026-12-26 (Phase 3 plan questions). |
 | BD-57 | Phase 3 test scope | **T-83 (needs G-40), T-87, T-88 (Phases 5-6) and T-92, T-95 (Phase 4 reports) move to the phase that builds their feature.** G-40 is asked when Phase 4 starts. Loan tests T-23…T-27 and T-82 stay deferred (EX-07). | [Certain] Owner, 2026-12-26 (Phase 3 plan questions). |
 | BD-58 | Balance-check fix Undo (D-02 vs docs 04, 26) | **Both:** the usual Undo toast (until the next action, D-02), plus an "Undo this fix" action on the account screen that stays until the next balance check of that account. | [Certain] Owner, 2026-12-26 (Phase 3 plan questions). |
+| BD-59 | A balance check that matches (doc 26 §7 vs doc 18 §6, prototype 3803, BD-58) | **Stored as a `balance_checks` row with difference 0, outcome `ignored`, no transaction.** Doc 26 §7 says "Matched writes no record", but "Last checked … it matched" (doc 18 §6, prototype 3803) and BD-58 ("until the next balance check") need a stored check. No schema change (schema v1 allows it). | [Certain] Main thread, 2026-12-26 (Phase 3 plan MT-1, approved with the plan by the owner). |
 
 ## Status after the walk-through
 
