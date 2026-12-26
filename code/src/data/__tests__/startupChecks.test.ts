@@ -1,6 +1,7 @@
 /** @jest-environment node */
 /// <reference types="node" />
 import { createServices } from '../../application/createServices';
+import { buildCorrection } from '../../domain/balanceCheck';
 import type { Transaction } from '../../domain/entities';
 import { ERROR_MESSAGES } from '../../domain/errors';
 import { paise } from '../../domain/money';
@@ -184,6 +185,7 @@ describe('startup checks detect corruption', () => {
     const report = await runStartupChecks(s.db, { clock });
     expect(report.failures).toContainEqual({ check: 'INV-11', recordIds: [s.backId] });
     expect(checks(report)).toContain('foreign_key_check');
+    expect(report.ok).toBe(false); // a flag-only failure never hides a blocking one
   });
 
   test('a spend with no must-pay flag is detected (INV-12)', async () => {
@@ -191,6 +193,63 @@ describe('startup checks detect corruption', () => {
     await s.db.run('UPDATE transactions SET essential = NULL WHERE id = ?', [s.spentId]);
     const report = await runStartupChecks(s.db, { clock });
     expect(report.failures).toContainEqual({ check: 'INV-12', recordIds: [s.spentId] });
+  });
+
+  /** A spend-side correction of 5.00 on Cash and the check that names it, stored directly (the service is Task 7). */
+  async function correctedCheck(): Promise<{ checkId: string; correctionId: string }> {
+    const correctionId = idFor(9201);
+    const checkId = idFor(9202);
+    await transactionRepository(s.db).insert(
+      buildCorrection({ id: correctionId, accountId: s.cashId, side: 'from', amount: paise(500), date: '2026-08-16', time: '12:00', at: AT }),
+    );
+    await s.db.run(
+      `INSERT INTO balance_checks (id, account_id, checked_at, user_reported_paise, app_balance_paise, difference_paise,
+                                   outcome, resulting_transaction_id)
+       VALUES (?, ?, ?, 49500, 50000, -500, 'corrected', ?)`,
+      [checkId, s.cashId, AT, correctionId],
+    );
+    return { checkId, correctionId };
+  }
+
+  test('a check that agrees with its correction passes, and so does an ignored check', async () => {
+    await correctedCheck();
+    await s.db.run(
+      `INSERT INTO balance_checks (id, account_id, checked_at, user_reported_paise, app_balance_paise, difference_paise, outcome)
+       VALUES (?, ?, ?, 49500, 49500, 0, 'ignored')`,
+      [idFor(9203), s.cashId, AT],
+    );
+    expect(await runStartupChecks(s.db, { clock })).toEqual({ ok: true, failures: [] });
+  });
+
+  test('a corrected check whose correction is deleted (link set to null) is balance_check_link, logged by check ID; it does not block opening (EX-05 flags)', async () => {
+    const c = await correctedCheck();
+    await transactionRepository(s.db).deleteById(c.correctionId); // ON DELETE SET NULL; the outcome stays 'corrected'
+    expect(await runStartupChecks(s.db, { clock })).toEqual({
+      ok: true,
+      failures: [{ check: 'balance_check_link', recordIds: [c.checkId] }],
+    });
+    expect(await diagnostics()).toEqual([
+      { event: 'startup_check_failure', rule: 'balance_check_link', table_name: 'balance_checks', record_id: c.checkId },
+    ]);
+  });
+
+  test('a corrected check whose correction was deleted with foreign keys off is balance_check_link', async () => {
+    const c = await correctedCheck();
+    await s.db.exec('PRAGMA foreign_keys = OFF');
+    await s.db.run('DELETE FROM transactions WHERE id = ?', [c.correctionId]);
+    const report = await runStartupChecks(s.db, { clock });
+    expect(report.failures).toContainEqual({ check: 'balance_check_link', recordIds: [c.checkId] });
+    expect(checks(report)).toContain('foreign_key_check');
+  });
+
+  test('a stored check outcome that cannot be decoded is reported as integrity_check, not thrown', async () => {
+    const c = await correctedCheck();
+    await s.db.exec('PRAGMA ignore_check_constraints = ON');
+    await s.db.run("UPDATE balance_checks SET outcome = 'maybe' WHERE id = ?", [c.checkId]);
+    expect(await runStartupChecks(s.db, { clock })).toEqual({
+      ok: false,
+      failures: [{ check: 'integrity_check', recordIds: [] }],
+    });
   });
 
   test('every failure is logged with IDs and codes only', async () => {

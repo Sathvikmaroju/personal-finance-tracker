@@ -6,22 +6,25 @@
  *   2. `PRAGMA foreign_key_check` (a row that names a missing parent),
  *   3. a type scan for INV-15 (a REAL, text or non-positive amount is reported, never thrown),
  *   4. only if the scan is clean: `checkLedger` over every account and transaction
- *      (INV-01, 06, 10, 11, 12, derived balances).
+ *      (INV-01, 06, 10, 11, 12, derived balances), then `checkBalanceCheckLinks` over every balance check:
+ *      each agrees with its correction (EX-05).
  * The `group_id` singleton check waits for loans (D-03c). The recovery screen is Phase 8 (doc 14 §9).
  *
  * A failure holds a check name and record IDs only, never an amount, payee or note (doc 20 §3).
  * Each failure is also written to `diagnostics_log` as `startup_check_failure`, one row per record ID.
  */
+import { checkBalanceCheckLinks } from '../domain/balanceCheck';
 import { checkLedger, type InvariantId } from '../domain/invariants';
 import { MoneyIntegrityError } from '../domain/money';
 import type { Clock } from '../domain/time';
 import { accountRepository } from './repositories/accountRepository';
+import { balanceCheckRepository } from './repositories/balanceCheckRepository';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
 import { RowDecodeError } from './repositories/rowDecodeError';
 import { transactionRepository } from './repositories/transactionRepository';
 import type { SqlDatabase } from './sqlite/sqlDatabase';
 
-export type StartupCheckId = 'integrity_check' | 'foreign_key_check' | InvariantId;
+export type StartupCheckId = 'integrity_check' | 'foreign_key_check' | 'balance_check_link' | InvariantId;
 
 export interface StartupFailure {
   check: StartupCheckId;
@@ -29,9 +32,17 @@ export interface StartupFailure {
 }
 
 export interface StartupReport {
+  /** False only for a blocking failure. A non-blocking one (FLAG_ONLY) is still listed in `failures` and logged. */
   ok: boolean;
   failures: StartupFailure[];
 }
+
+/**
+ * Checks that flag but do not stop the app opening. `balance_check_link` (EX-05: "a validation task flags
+ * divergence"): the correction is what the balances use, so the data is still exact; only the check's record of it
+ * disagrees. Blocking would lock the owner out of real data, with no recovery screen until Phase 8 (Group B review).
+ */
+const FLAG_ONLY: ReadonlySet<StartupCheckId> = new Set<StartupCheckId>(['balance_check_link']);
 
 /** The most record IDs one failure writes to the log, so a badly damaged file cannot flood it. */
 const MAX_LOGGED_IDS = 50;
@@ -89,6 +100,7 @@ function isDecodeError(e: unknown): boolean {
 function tableFor(check: StartupCheckId): string | null {
   if (check === 'integrity_check') return null;
   if (check === 'foreign_key_check') return 'transactions'; // only when an ID has no known table
+  if (check === 'balance_check_link') return 'balance_checks';
   return check === 'INV-01' ? 'accounts' : 'transactions';
 }
 
@@ -147,6 +159,11 @@ export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }):
       const accounts = await accountRepository(db).listAll();
       const transactions = await transactionRepository(db).listAll();
       for (const f of checkLedger(accounts, transactions)) failures.push({ check: f.invariant, recordIds: f.recordIds });
+      const unlinked = checkBalanceCheckLinks(
+        await balanceCheckRepository(db).listAll(),
+        new Map(transactions.map((t) => [t.id, t])),
+      );
+      if (unlinked.length > 0) failures.push({ check: 'balance_check_link', recordIds: unlinked });
     } catch (e) {
       // Only a known decode error is corruption. Anything else is a bug or an I/O fault: let it surface.
       if (!isDecodeError(e)) throw e;
@@ -155,5 +172,5 @@ export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }):
   }
 
   if (failures.length > 0) await logFailures(db, deps.clock, failures, tableById);
-  return { ok: failures.length === 0, failures };
+  return { ok: failures.every((f) => FLAG_ONLY.has(f.check)), failures };
 }

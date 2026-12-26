@@ -3,6 +3,7 @@
  * Exists in Phase 1 because `record()` needs an account to write into.
  */
 import { accountRepository, accountSnapshot } from '../data/repositories/accountRepository';
+import { balanceCheckRepository, balanceCheckSnapshot } from '../data/repositories/balanceCheckRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
@@ -367,14 +368,21 @@ export function createAccountService(deps: {
         const rows = await transactionRepository(tx).listTouching([id]);
         const others = rows.filter((t) => t.kind !== 'start');
         if (others.length > 0) return err(referenceInUse('account', others.length));
+        // A matched or undone check needs no transaction, so it can outlive every entry. Each is deleted and
+        // declared here: left to ON DELETE CASCADE it would be an undeclared change, which the Writer refuses.
+        const checks = await balanceCheckRepository(tx).listForAccount(id);
         return ok({
           plan: {
             touchedAccountIds: [id, SYSTEM_IDS.startingBalance],
             insertedTransactions: [],
             deletedTransactions: rows,
-            otherRows: [{ table: 'accounts' as const, id, before: accountSnapshot(before), after: null }],
+            otherRows: [
+              ...checks.map((c) => ({ table: 'balance_checks' as const, id: c.id, before: balanceCheckSnapshot(c), after: null })),
+              { table: 'accounts' as const, id, before: accountSnapshot(before), after: null },
+            ],
           },
           run: async (ex: SqlExecutor) => {
+            for (const c of checks) await balanceCheckRepository(ex).deleteById(c.id); // checks go first: nothing is left to cascade
             for (const t of rows) await transactionRepository(ex).deleteById(t.id); // the start row goes before its account
             await accountRepository(ex).deleteById(id);
           },

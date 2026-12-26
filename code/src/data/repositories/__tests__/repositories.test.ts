@@ -1,12 +1,14 @@
 /** @jest-environment node */
 /// <reference types="node" />
-import type { Account, Category, Transaction } from '../../../domain/entities';
+import type { Account, BalanceCheck, Category, Transaction } from '../../../domain/entities';
 import { MoneyIntegrityError, paise } from '../../../domain/money';
 import type { Clock, IdGenerator } from '../../../domain/time';
+import { countingExecutor } from '../../../testfixtures/countingExecutor';
 import { initializeDatabase } from '../../bootstrap';
 import { openNodeSqliteDatabase } from '../../sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../sqlite/sqlDatabase';
 import { accountRepository, accountSnapshot, mapAccountRow } from '../accountRepository';
+import { balanceCheckRepository, balanceCheckSnapshot } from '../balanceCheckRepository';
 import { categoryRepository } from '../categoryRepository';
 import { diagnosticsRepository } from '../diagnosticsRepository';
 import { metaRepository } from '../metaRepository';
@@ -492,6 +494,136 @@ describe('transactionRepository', () => {
       await expect(repo.listAll()).rejects.toThrow(/transactions\.kind/);
       await expect(repo.getById(spend3000.id)).rejects.not.toThrow(/bogus-secret/);
     });
+  });
+});
+
+describe('balanceCheckRepository', () => {
+  const check = (n: number, over: Partial<BalanceCheck> = {}): BalanceCheck => ({
+    id: idFor(n),
+    accountId: BANK,
+    checkedAt: AT,
+    userReported: paise(50000),
+    appBalance: paise(50000),
+    difference: paise(0),
+    outcome: 'ignored',
+    resultingTransactionId: null,
+    undoneAt: null,
+    ...over,
+  });
+  /** An overdrawn account: every amount negative, and a link to a stored row. */
+  const corrected = (): BalanceCheck =>
+    check(301, {
+      userReported: paise(-800),
+      appBalance: paise(-500),
+      difference: paise(-300),
+      outcome: 'corrected',
+      resultingTransactionId: spend3000.id,
+    });
+
+  beforeEach(async () => {
+    await transactionRepository(db).insert(spend3000);
+  });
+
+  test('round-trips every field, signed amounts and nulls included', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(corrected());
+    await repo.insert(check(302, { accountId: CASH }));
+    expect(await repo.getById(idFor(301))).toEqual(corrected());
+    expect(await repo.getById(idFor(302))).toEqual(check(302, { accountId: CASH }));
+    expect(await repo.getById(idFor(999))).toBeNull();
+    expect(await repo.listAll()).toEqual([corrected(), check(302, { accountId: CASH })]);
+    expect(await repo.findByResultingTransaction(spend3000.id)).toEqual(corrected());
+    expect(await repo.findByResultingTransaction(idFor(999))).toBeNull();
+  });
+
+  test('update rewrites every column but the id, of that row only', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(corrected());
+    await repo.insert(check(302));
+    const after = check(301, {
+      accountId: CASH,
+      checkedAt: '2026-08-17T09:00:00+05:30',
+      userReported: paise(1),
+      appBalance: paise(2),
+      difference: paise(-1),
+      resultingTransactionId: null,
+      undoneAt: '2026-08-17T09:01:00+05:30',
+    });
+    await repo.update(after);
+    expect(await repo.getById(after.id)).toEqual(after);
+    expect(await repo.getById(idFor(302))).toEqual(check(302));
+  });
+
+  test('deleteById removes only that row', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(check(301));
+    await repo.insert(check(302));
+    await repo.deleteById(idFor(301));
+    expect(await repo.listAll()).toEqual([check(302)]);
+  });
+
+  test('two checks in the same second: the later inserted one is the latest, whatever the IDs', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(check(399));
+    await repo.insert(check(301));
+    expect(await repo.latestForAccount(BANK)).toEqual(check(301));
+    expect(await repo.latestPerAccount()).toEqual([check(301)]);
+    expect(await repo.listForAccount(BANK)).toEqual([check(301), check(399)]);
+  });
+
+  test('latestPerAccount returns one check per account, by checked_at before insertion order, in one read', async () => {
+    const counted = countingExecutor(db);
+    const repo = balanceCheckRepository(counted.executor);
+    const newerBank = check(301, { checkedAt: '2026-08-16T12:00:01+05:30' });
+    const cashCheck = check(303, { accountId: CASH, checkedAt: '2026-08-01T09:00:00+05:30' });
+    for (const c of [newerBank, check(302), cashCheck]) await repo.insert(c);
+    counted.reset();
+    expect(await repo.latestPerAccount()).toEqual([newerBank, cashCheck]);
+    expect(counted.reads).toHaveLength(1);
+    expect(await repo.latestForAccount(BANK)).toEqual(newerBank);
+    expect(await repo.latestForAccount(CARD)).toBeNull();
+    expect(await repo.listForAccount(CARD)).toEqual([]);
+  });
+
+  test('the latest reads are answered from idx_bc_account_time', async () => {
+    const counted = countingExecutor(db);
+    const repo = balanceCheckRepository(counted.executor);
+    await repo.latestForAccount(BANK);
+    await repo.latestPerAccount();
+    expect(counted.reads).toHaveLength(2);
+    for (const read of counted.reads) {
+      const plan = await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${read.sql}`, read.params);
+      expect(plan.map((p) => p.detail).join(' | ')).toContain('idx_bc_account_time');
+    }
+  });
+
+  test('balanceCheckSnapshot equals the stored row read by SELECT * (all 9 columns)', async () => {
+    for (const c of [corrected(), check(302, { undoneAt: AT })]) {
+      await balanceCheckRepository(db).insert(c);
+      const row = await db.get<Record<string, unknown>>('SELECT * FROM balance_checks WHERE id = ?', [c.id]);
+      expect(Object.keys(row!)).toHaveLength(9);
+      expect(balanceCheckSnapshot(c)).toEqual({ ...row });
+    }
+  });
+
+  test('a stored amount that is not an integer throws MoneyIntegrityError', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(check(301));
+    await db.exec('PRAGMA ignore_check_constraints = ON');
+    for (const column of ['user_reported_paise', 'app_balance_paise', 'difference_paise']) {
+      await db.run(`UPDATE balance_checks SET ${column} = 1.5 WHERE id = ?`, [idFor(301)]);
+      await expect(repo.getById(idFor(301))).rejects.toThrow(MoneyIntegrityError);
+      await db.run(`UPDATE balance_checks SET ${column} = 0 WHERE id = ?`, [idFor(301)]);
+    }
+  });
+
+  test('a stored outcome outside the two values throws RowDecodeError that names the column, not the value', async () => {
+    const repo = balanceCheckRepository(db);
+    await repo.insert(check(301));
+    await db.exec('PRAGMA ignore_check_constraints = ON');
+    await db.run("UPDATE balance_checks SET outcome = 'bogus-secret' WHERE id = ?", [idFor(301)]);
+    await expect(repo.listAll()).rejects.toThrow(RowDecodeError);
+    await expect(repo.listAll()).rejects.toThrow(/^Stored value in balance_checks\.outcome is not a known outcome$/);
   });
 });
 

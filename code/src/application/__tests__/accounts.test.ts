@@ -322,7 +322,7 @@ const spendResult = async (accountId: AccountId, amount: number) => {
   const cat = (await s.categories.list()).find((c) => c.kind === 'out' && !c.isSystem)!;
   return s.transactions.record({ chip: 'Spent', amount: paise(amount), date: '2026-08-16', accountId, categoryId: cat.id });
 };
-const rowCount = async (table: 'transactions' | 'accounts') => (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`))!.n;
+const rowCount = async (table: 'transactions' | 'accounts' | 'balance_checks' | 'diagnostics_log') => (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`))!.n;
 
 describe('AccountService.archive and unarchive (EX-01, T-98)', () => {
   test('a zero balance archives: the account leaves the active list and updatedAt moves', async () => {
@@ -333,7 +333,7 @@ describe('AccountService.archive and unarchive (EX-01, T-98)', () => {
     expect((await s.accounts.listActive()).map((a) => a.id)).not.toContain(cash);
   });
 
-  test('EX-01: a non-zero balance returns requiresBalanceMove with the exact remainder and writes nothing', async () => {
+  test('T-81, EX-01: a non-zero balance returns requiresBalanceMove with the exact remainder and writes nothing', async () => {
     const bank = await newAccount('Bank', 'bank', 100000);
     await spend(bank, 1234);
     const before = await version();
@@ -459,6 +459,39 @@ describe('AccountService.delete (T-97, doc 26 §2)', () => {
     const card = await newCard('Card', 30000);
     unwrap(await s.accounts.delete(card));
     expect(await accountRepository(db).getById(card)).toBeNull();
+  });
+
+  /** A matched check writes no transaction, so only the check row itself names the account. Stored as SQL. */
+  const matchedCheck = async (checkId: string, accountId: AccountId, balanceInPaise: number): Promise<void> => {
+    await db.run(
+      `INSERT INTO balance_checks (id, account_id, checked_at, user_reported_paise, app_balance_paise, difference_paise, outcome)
+       VALUES (?, ?, ?, ?, ?, 0, 'ignored')`,
+      [checkId, accountId, stamp, balanceInPaise, balanceInPaise],
+    );
+  };
+
+  test('an account with a start row and stored checks: the checks, the start row and the account go in one write', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    const cash = await newAccount('Cash', 'cash', 500);
+    await matchedCheck('check-1', bank, 100000);
+    await matchedCheck('check-2', bank, 100000);
+    await matchedCheck('check-3', cash, 500);
+    const before = await version();
+    const txBefore = await rowCount('transactions');
+    expect(await s.accounts.delete(bank)).toEqual({ ok: true, value: undefined });
+    expect(await accountRepository(db).getById(bank)).toBeNull();
+    expect(await db.all('SELECT id FROM balance_checks')).toEqual([{ id: 'check-3' }]);
+    expect(await rowCount('transactions')).toBe(txBefore - 1);
+    expect(await rowCount('diagnostics_log')).toBe(0);
+    expect(await version()).toBe(before + 1);
+  });
+
+  test('a refused delete (reference_in_use) keeps the checks', async () => {
+    const bank = await newAccount('Bank', 'bank', 100000);
+    await matchedCheck('check-1', bank, 100000);
+    await spend(bank, 100);
+    expect(await s.accounts.delete(bank)).toMatchObject({ ok: false, error: { rule: 'reference_in_use' } });
+    expect(await rowCount('balance_checks')).toBe(1);
   });
 
   test('a system account is system_account; an unknown ID is not_found', async () => {
