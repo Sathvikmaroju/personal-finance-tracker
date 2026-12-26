@@ -20,7 +20,7 @@ Integrate T25 (then route `Outside`), then T26 and the phase close. Phase 4 plan
 | 0 | Spec amendments + workflow | signed off 2026-11-29 |
 | 1 | Foundation | signed off 2026-12-25 |
 | 2 | Accounts and capture | signed off 2026-12-26 |
-| 3 | Financial correctness (no loans: EX-07) | in progress (plan approved 2026-12-26) |
+| 3 | Financial correctness (no loans: EX-07) | signed off 2026-12-27 (owner pre-approval; phone check, EAS build and fable senior review pending) |
 | 4 | Reporting foundation | not started |
 | 5 | Planning | not started |
 | 7 | Data portability | not started |
@@ -127,6 +127,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.
+- Phase 3 signed off 2026-12-27 under your pre-approval (b): all 26 tasks passed check and review; whole-phase review PHASE OK (no HIGH); check exit 0, 2055 passed, perf 19; expo-doctor 20/20; quiet perf 10k save p95 55 ms. Still yours: fable senior review (close step 3), EAS build (step 4), phone check (step 5).
 - Phase 3 phone check (T26 review): 320×568 and 360×640 at 200 % text (detail rows, account rows, add-sheet fields, section asides); keyboard over sheet actions; minus key on the asset check keyboard; TalkBack toast and status-box announcements; Settings chooser → check sheet Modal swap; disabled refund dates under TalkBack.
 - Phase 3 T20: editing a "Somewhere else → Bank" move into Received sets Into to the default account (e.g. Cash), not Bank; the change note names only "what for, To account". Should Received keep the old To account? (Not changed; owner call.)
 - Phase 3 T15 refund sheet: on the phone, check the keyboard does not cover the sheet (no KeyboardAvoidingView yet); review the "Choose an account" wording.
@@ -154,9 +155,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - Tab re-tap (PC-2): second re-tap should reset only when the screen is at the top (prototype 1954-1956); first re-tap scroll-to-top on child screens (list tasks).
 - Doc 09 §7: persist navigation state across Android process death ("restored on app resume").
 - Writer: compare each declared otherRows `before` with the stored row before fn (extra defence; today canonical_version guards undo since every data write goes through writer.run). Any restore/import that lowers canonical_version must call undo.clear() (P2-T18 reviews).
-- Phase 3 (balance checks): deleting a correction must revert its balance check to `ignored` (doc 04 §5); today only the FK SET NULL runs (P2-T15 review).
+- (done P3-T10 24bb9af) Phase 3 (balance checks): deleting a correction must revert its balance check to `ignored` (doc 04 §5); today only the FK SET NULL runs (P2-T15 review).
 - Default categories have no stable seed id (bootstrap generates UUIDs), so the quick-grid top-up recognises them by name + icon + kind; a renamed default stops counting as a default. Consider stable seed ids (P2-T16).
-- Copy review: merge_kind_mismatch, merge_into_system, start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14).
+- Copy review: merge_kind_mismatch, merge_into_system, start_locked, class_change are plan-authored (no prototype/spec source). start_locked points to the balance check, which ships in Phase 3; until then it names a screen the user cannot reach (P2-T13/T14). (start_locked link landed P3-T23 afde419.)
 - Amend doc 13 §9 and Requirements v1.1 line 62 to the BD-11 owed wording "owed ₹X" (P2-T12).
 - T04 review lows: balanceOf could delegate to balancesFromInputs; move the D-02 balance test from domain/ to data/ and drop the duplicate D-02 load (~3 s); remove listTouching or keep it as a test oracle; placeholder count 2×ids (fine below 499 accounts).
 - Remove writer.write() once fixtures use run(); make the services.test "probe ID + 2" test independent of how many IDs create draws (P2-T01 review).
@@ -168,6 +169,6 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
   - HIGH: writer.ts:86-89 and accountService.balance scan every row of touched accounts twice per save; breaks the doc 21 save budget at 10k-100k rows. Assert INV-01 from declared deltas + bounded data-layer sums; never skip the assertion (doc 30).
   - MEDIUM: WritePlan covers inserts only; add updated {before, after}[] and deleted[] checked by ID (replaces the rowid-mark limit noted below).
 - Phase 4: add doc 23 requirement 3 metrics (Received, Kept, typical, top-3 share) to the dataset manifests.
-- Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
+- (done P3-T06 495def3) Phase 3 recordMoneyBack: read refundedSoFar inside the queued write (needs a writer hook), not before it.
 - Phase 2 AccountService: validate the account icon against the icon set (no rule today).
 - Add acceptance tests (doc 22) for: new card without due day rejected; one-time due-day prompt; masking per D-05c/D-05e; files never masked (D-05d). Do at T12 or in the phase that builds each feature.

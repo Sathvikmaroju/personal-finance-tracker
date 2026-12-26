@@ -871,6 +871,11 @@ PROGRESS Deferred (P2-T15): deleting a correction must revert its check to `igno
 Every loan and lending behaviour, D-07, T-23…T-27, T-82 (D-03c, EX-07) · T-83, T-87, T-88, T-92, T-95 (BD-57) · reliability, "Just starting", the Home "Check a balance" prompt and its "gaps" trigger (Phase 4, G-40) · the "Revised" period chip, the monthly-review note and the negative-category explanation (Phase 4; conflict 13) · Overview "Spent but not recorded" lines (prototype 3347-3349, Phase 4) · category shares, limits, baselines and anomaly exclusion of corrections (Phases 4-6) · the card-in-credit signal (P1, Phase 6) · any cross-label Outside total (MT-5) · split (P2) · Preferences (G-60) · payees list (P1) · removing `writer.write()` (Writer tests still use it) · a schema change of any kind (MT-2).
 
 ## Deferred (one line each; move to the phase that owns them)
+- (Whole-phase review) Phase 7/8: balanceCheckRepository.ts:78 picks the latest check by `checked_at DESC, rowid DESC`; a clock moved back or a restore that re-orders rowids can make an older check look latest. Order by an insertion sequence.
+- (Whole-phase review) Phase 8: a flag-only balance_check_link failure writes up to 50 diagnostics_log rows per launch and nothing prunes the table; a balance_checks decode failure is a blocking integrity_check (only an integer above 2^53 reaches it).
+- (Whole-phase review) Phase 4: scan.js does not check money arithmetic outside domain/ (review-only today); the Phase 4 plan adds a scan rule.
+- (Whole-phase review) Log in design doc 32: d06.ts reads doc 23's "every month: … one annual fee, two interest charges, one cash advance" as once a year (plan Task 16).
+- (Whole-phase review) T-16 tag landed at close (was deferred from Task 14 to Task 26 and missed).
 - (Task 26 review) Phase 8: shared row amount (RowGroup.tsx:109, TransactionRow.tsx:78) should stack under the sub above font scale 1.3; at 320 dp / 200 % the title gets ~0 dp.
 - (Task 26 review) Phase 8: no KeyboardAvoidingView in BottomSheet.tsx although phase-3 brief §1 adopts it; check the RN 0.88 docs and the phone (HIGH if the keyboard covers sheet actions).
 - (Task 26 review) Phase 8: ToastHost mounts a new live region per toast; announce with AccessibilityInfo.announceForAccessibility in show().
