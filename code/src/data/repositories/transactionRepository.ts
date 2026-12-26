@@ -1,5 +1,14 @@
 import type { BalanceInput } from '../../domain/balance';
-import type { AccountId, CategoryId, CategoryKind, PayeeId, Transaction, TransactionId, TransactionKind } from '../../domain/entities';
+import {
+  SYSTEM_IDS,
+  type AccountId,
+  type CategoryId,
+  type CategoryKind,
+  type PayeeId,
+  type Transaction,
+  type TransactionId,
+  type TransactionKind,
+} from '../../domain/entities';
 import { paise, type Money } from '../../domain/money';
 import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
@@ -232,6 +241,8 @@ export interface TransactionRepository {
   getById(id: TransactionId): Promise<Transaction | null>;
   /** Rows whose from or to account is in `ids`, each once, ordered by id. */
   listTouching(ids: readonly AccountId[]): Promise<Transaction[]>;
+  /** Rows with the Outside account on either side, each once, in no set order (EX-06): the domain sorts and groups them. */
+  listOutside(): Promise<Transaction[]>;
   /**
    * The lean balance read (phase-2 Task 4, BD-33): only the amount and the two account columns of every row whose
    * from or to account is in `ids`, each row once, in no set order. Every amount passes `paise()`.
@@ -288,6 +299,14 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         `SELECT ${COLUMNS} FROM transactions WHERE from_account_id IN (${marks}) OR to_account_id IN (${marks}) ORDER BY id`,
         [...ids, ...ids],
       );
+      return rows.map(mapTransactionRow);
+    },
+    async listOutside() {
+      // The OR is answered by a MULTI-INDEX OR over idx_tx_account_date and idx_tx_to_account_date.
+      const rows = await ex.all<TransactionRow>(`SELECT ${COLUMNS} FROM transactions WHERE from_account_id = ? OR to_account_id = ?`, [
+        SYSTEM_IDS.outside,
+        SYSTEM_IDS.outside,
+      ]);
       return rows.map(mapTransactionRow);
     },
     async balanceInputs(ids) {

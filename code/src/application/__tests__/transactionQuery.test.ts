@@ -4,7 +4,7 @@ import { payeeRepository } from '../../data/repositories/payeeRepository';
 import { buildPageQuery, cursorOf, transactionRepository } from '../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
-import type { AccountId, Transaction } from '../../domain/entities';
+import { SYSTEM_IDS, type AccountId, type Transaction } from '../../domain/entities';
 import { isSpendRow } from '../../domain/listing';
 import { paise } from '../../domain/money';
 import { normalizePayeeName } from '../../domain/payees';
@@ -763,5 +763,85 @@ describe('TransactionQueryService on a small database', () => {
       expect(before.rows.map((r) => r.id)).toEqual([meal.id]);
       expect(before.refunds[meal.id].cameBack).toBe(200000);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+
+describe('outsideLabels (phase-3 Task 11, EX-06, MT-5)', () => {
+  let db: SqlDatabase;
+  let s: AppServices;
+
+  beforeEach(async () => {
+    db = openNodeSqliteDatabase(':memory:');
+    s = unwrap(await createServices({ db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('t11') }));
+  });
+  afterEach(async () => {
+    await db.close();
+  });
+
+  const bankWith = async (rupees: number, name = 'Bank') =>
+    unwrap(await s.accounts.create({ name, subtype: 'bank', openingBalance: paise(rupees * 100), isPrivate: false }));
+  const move = async (from: AccountId, to: AccountId, rupees: number, outsideLabel: string, date = '2026-08-16') =>
+    unwrap(
+      await s.transactions.record({
+        chip: 'Moved',
+        amount: paise(rupees * 100),
+        date,
+        accountId: from,
+        destinationAccountId: to,
+        outsideLabel,
+      }),
+    );
+
+  test('no Outside move gives no summary', async () => {
+    const bank = await bankWith(100000);
+    const cash = await bankWith(0, 'Second');
+    unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(100), date: '2026-08-16', accountId: bank, destinationAccountId: cash }));
+    expect(await s.transactionQuery.outsideLabels()).toEqual([]);
+  });
+
+  test('T-28 then T-29: one "Mutual fund" summary, withdrawn, with no amount', async () => {
+    const bank = await bankWith(100000);
+    const out = await move(bank, SYSTEM_IDS.outside, 20000, 'Mutual fund', '2026-08-01');
+    const put = await s.transactionQuery.outsideLabels();
+    expect(put.map((x) => [x.label, x.putIn, x.withdrawn])).toEqual([['Mutual fund', 2000000, false]]);
+
+    const back = await move(SYSTEM_IDS.outside, bank, 50000, 'Mutual fund', '2026-08-10');
+    const after = await s.transactionQuery.outsideLabels();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ label: 'Mutual fund', putIn: null, withdrawn: true });
+    expect(after[0].rows.map((r) => r.id)).toEqual([back, out]);
+  });
+
+  test('5,000 put in and 2,000 taken out leaves 3,000; each label stands alone', async () => {
+    const bank = await bankWith(100000);
+    await move(bank, SYSTEM_IDS.outside, 5000, 'Gold', '2026-08-01');
+    await move(SYSTEM_IDS.outside, bank, 2000, 'gold', '2026-08-02');
+    await move(bank, SYSTEM_IDS.outside, 700, 'Chit', '2026-08-03');
+    const summaries = await s.transactionQuery.outsideLabels();
+    expect(summaries.map((x) => [x.key, x.putIn])).toEqual([
+      ['gold', 300000],
+      ['chit', 70000],
+    ]);
+  });
+
+  test('a move from an account archived since still appears', async () => {
+    const old = await bankWith(5000, 'Old');
+    const id = await move(old, SYSTEM_IDS.outside, 5000, 'Mutual fund');
+    expect(unwrap(await s.accounts.archive(old)).kind).toBe('archived');
+    const summaries = await s.transactionQuery.outsideLabels();
+    expect(summaries.map((x) => x.rows.map((r) => r.id))).toEqual([[id]]);
+  });
+
+  test('listOutside is one read answered from the two account indexes', async () => {
+    const counted = countingExecutor(db);
+    await transactionRepository(counted.executor).listOutside();
+    expect(counted.reads).toHaveLength(1);
+    const { sql, params } = counted.reads[0];
+    const plan = (await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)).map((r) => r.detail).join(' | ');
+    expect(plan).toMatch(/SEARCH transactions USING INDEX idx_tx_account_date/);
+    expect(plan).toMatch(/SEARCH transactions USING INDEX idx_tx_to_account_date/);
+    expect(plan).not.toMatch(/SCAN transactions/);
   });
 });

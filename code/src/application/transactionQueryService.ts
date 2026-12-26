@@ -48,6 +48,7 @@ import {
 import { refundSummary, type RefundSummary } from '../domain/linked';
 import { isMaskedAmount } from '../domain/masking';
 import type { Money } from '../domain/money';
+import { outsideLabelSummaries, type OutsideLabelSummary } from '../domain/outside';
 import { periodRange, type PeriodKey } from '../domain/periods';
 import type { Clock } from '../domain/time';
 import { reachLinked } from './linkedRows';
@@ -121,6 +122,8 @@ export interface TransactionQueryService {
   getDetail(id: TransactionId): Promise<TransactionDetail | null>;
   /** G-61: the newest `limit` rows that name the account, `start` rows excluded. */
   recentForAccount(accountId: AccountId, limit: number): Promise<Transaction[]>;
+  /** EX-06: every Outside move grouped by label, in any period. There is no total across labels (MT-5). */
+  outsideLabels(): Promise<OutsideLabelSummary[]>;
   /** The add sheet's quick grid for a kind (BD-47): 7 categories at most. */
   quickCategories(kind: CategoryKind): Promise<Category[]>;
   /** BD-41: the account of the most recent entry of that chip, else the first asset account in display order; null with none. */
@@ -265,6 +268,10 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
 
     async recentForAccount(accountId, limit) {
       return (await repo.queryPage({ accountId }, limit)).map((e) => e.transaction);
+    },
+
+    async outsideLabels() {
+      return outsideLabelSummaries(await repo.listOutside());
     },
 
     async quickCategories(kind) {
