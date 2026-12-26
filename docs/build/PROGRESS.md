@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** Group C/D: T09 and T12 integrating; T10, T11 dispatched
+- **Task:** Group D: T10 in review; T11 dispatched
 - **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Integrate T09 (add the payee-filter fix from its review) and T12 (add the no-counter `exclude` fix from its review); then T10, T11; then Group E. Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T10 after its two reviews; integrate T11; then Group E (T13, T14, T15). Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -40,10 +40,10 @@ Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9
 - [x] T06 recordMoneyBack; the loader writes backs through it (495def3)
 - [x] T07 BalanceCheckService (aa6df41)
 - [x] T08 "Interest & charges" in the Spent pickers; INV-09 predicate (1612216)
-- [ ] T09 Money-back rows in the list: parent payee and category, category filter, refund totals
+- [x] T09 Money-back rows in the list: parent payee and category, category filter, refund totals
 - [ ] T10 Correction edit and delete keep the balance check in step
 - [ ] T11 Outside read side
-- [ ] T12 Archive guided move (EX-01, P1-32, T-81)
+- [x] T12 Archive guided move (EX-01, P1-32, T-81)
 - [ ] T13 Fixtures: balance-check and Outside steps
 - [ ] T14 Group A acceptance and T-86 over suite A
 - [ ] T15 Refund sheet (C-34) and "Mark money came back"
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1838 passed, perf 19 (after T09, T12 with review fixes).
 - 2026-12-26: `npm run check` → exit 0, 1822 passed, perf 19 (T05-T08 in tree, after T07 review fixes).
 - 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
 - 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
