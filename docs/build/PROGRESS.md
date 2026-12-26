@@ -6,7 +6,7 @@
 
 - **Phase:** 4 (Reporting foundation)
 - **Task:** T08 ReportService (inline, high risk; both reviews)
-- **Status:** [~] T01-T07, T09, T10 committed
+- **Status:** [~] T01-T07, T09, T10, T12, T13 committed; T08 and T11 in progress
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -46,8 +46,8 @@ Groups (max 4 agents at once, reviewers included): A 1 · B 2/3/4 · C 5/6/7 · 
 - [x] T09 Manifest metrics (doc 23 requirement 3)
 - [x] T10 Percent formatter
 - [ ] T11 Shared report components
-- [ ] T12 D-05 freelancer, 18 months
-- [ ] T13 D-09 refund-heavy month
+- [x] T12 D-05 freelancer, 18 months
+- [x] T13 D-09 refund-heavy month
 - [ ] T14 D-12 gap then 40 backdated entries
 - [ ] T15 Home: Spent this month, comparison, reliability slot, prompt
 - [ ] T16 Reports hub (S-15)
@@ -117,6 +117,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 2276 passed, perf 19 (after P4-T12, T13).
 - 2026-12-27: `npm run check` → exit 0, 2257 passed, perf 19 (after P4-T06).
 - 2026-12-27: `npm run check` → exit 0, 2241 passed, perf 19 (after P4-T07, T09, T10).
 - 2026-12-27: `npm run check` → exit 0, 2194 passed, perf 19 (after P4-T02, T03, T04, T05).
