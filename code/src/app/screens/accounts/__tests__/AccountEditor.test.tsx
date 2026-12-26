@@ -319,6 +319,31 @@ describe('AccountEditor, edit (S-13)', () => {
     expect(screen.queryByLabelText('Balance right now')).toBeNull();
     // The account section still shows the current balance and the transaction count.
     expect(screen.getByLabelText('Transactions, 1')).toBeOnTheScreen();
+    // The notice comes with the way out (S-13, MT3b-4).
+    await press('Check this balance');
+    expect(await screen.findByRole('header', { name: 'Check HDFC Bank' })).toBeOnTheScreen();
+  });
+
+  it('shows "Check this balance" when a save is refused with start_locked, and opens the sheet', async () => {
+    const id = await seedBank();
+    await renderEditor(id);
+    await screen.findByLabelText('Balance right now');
+    expect(screen.queryByRole('button', { name: 'Check this balance' })).toBeNull();
+    // Another entry arrives while the editor is open.
+    unwrap(
+      await services.transactions.record({
+        chip: 'Spent',
+        amount: paise(100),
+        date: services.clock.today(),
+        accountId: id,
+        categoryId: (await services.categories.list())[0]!.id,
+      }),
+    );
+    await type('Balance right now', '1500');
+    await press('Save changes');
+    expect(await screen.findByText(constraintViolation('start_locked').message)).toBeOnTheScreen();
+    await press('Check this balance');
+    expect(await screen.findByRole('header', { name: 'Check HDFC Bank' })).toBeOnTheScreen();
   });
 
   it('edits a card due day', async () => {
@@ -356,6 +381,7 @@ describe('AccountEditor, edit (S-13)', () => {
     expect(screen.queryByLabelText('Account name')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete this account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check this balance' })).toBeNull();
 
     await press(/^Keep this balance private/, 'switch');
     expect(await screen.findByText('Old bank is now private')).toBeOnTheScreen();

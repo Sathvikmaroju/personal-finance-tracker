@@ -1,10 +1,13 @@
 /// <reference types="node" />
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import type { Result } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
+import { paise } from '../../../../domain/money';
+import { ToastHost } from '../../../components/ToastHost';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { SettingsScreen } from '../SettingsScreen';
@@ -25,6 +28,7 @@ const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.f
 
 beforeEach(async () => {
   navigation.navigate.mockReset();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   services = unwrap(
     await createServices({
       db: openNodeSqliteDatabase(':memory:'),
@@ -39,13 +43,15 @@ const renderScreen = (s: AppServices = services) =>
   render(
     <ThemeProvider>
       <ServicesProvider services={s}>
-        <SettingsScreen navigation={navigation as never} route={{ key: 's', name: 'Settings' } as never} />
+        <ToastHost>
+          <SettingsScreen navigation={navigation as never} route={{ key: 's', name: 'Settings' } as never} />
+        </ToastHost>
       </ServicesProvider>
     </ThemeProvider>,
   );
 
 describe('SettingsScreen', () => {
-  it('shows exactly the three working rows with count subtitles, no rupee amount, and the closing note', async () => {
+  it('shows exactly the four working rows with count subtitles, no rupee amount, and the closing note', async () => {
     const view = await renderScreen();
     const accountCount = (await services.accounts.listActive()).length;
     const categoryCount = (await services.categories.list()).length;
@@ -53,7 +59,8 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('button', { name: `Account set-up, ${accountCount} accounts` })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Categories, ${categoryCount} categories` })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Getting started, Replay the first-run setup' })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Balance check, Compare an account with what is really there' })).toBeTruthy();
+    expect(screen.getAllByRole('button')).toHaveLength(4);
     expect(screen.getByText('Your money')).toBeTruthy();
     expect(screen.getByText('App')).toBeTruthy();
     expect(
@@ -84,6 +91,60 @@ describe('SettingsScreen', () => {
     await screen.findByText(/accounts$/);
     await fireEvent.press(screen.getByRole('button', { name: /^Getting started/ }));
     expect(navigation.navigate).toHaveBeenLastCalledWith('Onboarding');
+  });
+
+  const openChooser = async () => {
+    await renderScreen();
+    await fireEvent.press(await screen.findByRole('button', { name: /^Balance check/ }));
+    expect(await screen.findByRole('header', { name: 'Check which account?' })).toBeTruthy();
+  };
+
+  it('opens a chooser of the active user accounts, with their type and no balance (BD-36, P2-02)', async () => {
+    unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+    unwrap(await services.accounts.create({ name: 'Secret', subtype: 'cash', openingBalance: paise(100), isPrivate: true }));
+    const old = unwrap(await services.accounts.create({ name: 'Old bank', subtype: 'bank', openingBalance: paise(0) }));
+    unwrap(await services.accounts.archive(old));
+    await openChooser();
+
+    expect(await screen.findByRole('button', { name: 'HDFC Bank, Bank account' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Secret, Cash' })).toBeTruthy();
+    expect(screen.queryByText('Old bank')).toBeNull();
+    expect(screen.queryByText(/Somewhere else/)).toBeNull();
+    expect(screen.queryByText(/₹/)).toBeNull();
+  });
+
+  it('opens the balance-check sheet for the picked account, and again for another one', async () => {
+    unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+    unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100) }));
+    await openChooser();
+    await fireEvent.press(await screen.findByRole('button', { name: /^HDFC Bank/ }));
+    expect(await screen.findByRole('header', { name: 'Check HDFC Bank' })).toBeTruthy();
+    expect(screen.queryByRole('header', { name: 'Check which account?' })).toBeNull();
+    await fireEvent.changeText(await screen.findByLabelText('Actual amount counted'), '12');
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => expect(screen.queryByRole('header', { name: 'Check HDFC Bank' })).toBeNull());
+
+    await fireEvent.press(screen.getByRole('button', { name: /^Balance check/ }));
+    await fireEvent.press(await screen.findByRole('button', { name: /^Cash/ }));
+    expect(await screen.findByRole('header', { name: 'Check Cash' })).toBeTruthy();
+    expect((await screen.findByLabelText('Actual amount counted')).props.value).toBe('');
+  });
+
+  it('offers to add an account when the chooser has none', async () => {
+    await openChooser();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add an account' }));
+    expect(navigation.navigate).toHaveBeenLastCalledWith('AccountEditor');
+    expect(screen.queryByRole('header', { name: 'Check which account?' })).toBeNull();
+  });
+
+  it('shows Retry in the chooser when the account read rejects', async () => {
+    const listUser = jest.fn().mockRejectedValueOnce(new Error('boom')).mockImplementation(services.accounts.listUser);
+    await renderScreen({ ...services, accounts: { ...services.accounts, listUser } });
+    listUser.mockReset().mockRejectedValueOnce(new Error('boom')).mockImplementation(services.accounts.listUser);
+    await fireEvent.press(await screen.findByRole('button', { name: /^Balance check/ }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Add an account' })).toBeTruthy();
+    expect(screen.queryByText(/boom/)).toBeNull();
   });
 
   it('shows a plain message with Retry when a read rejects, then recovers', async () => {

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Text } from 'react-native';
+import type { AccountId } from '../../../domain/entities';
 import { EmptyState } from '../../components/EmptyState';
 import { Row, RowGroup } from '../../components/RowGroup';
 import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
+import { BalanceCheckSheet } from '../accounts/BalanceCheckSheet';
+import { BalanceCheckChooserSheet } from './BalanceCheckChooserSheet';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Settings'>;
 
@@ -15,13 +18,16 @@ const NOTE = 'Everything lives on this device. There is no account, no sync, and
 
 /**
  * S-19 Settings (BD-36): only the rows that work in this phase. "Your money" holds Account set-up and Categories, each
- * with a count and no balance (D-14). "App" holds Getting started, which replays onboarding (S-31, Task 42).
+ * with a count and no balance (D-14), then Balance check, which asks for the account first (P2-02). "App" holds Getting started, which replays onboarding (S-31, Task 42).
  */
 export function SettingsScreen({ navigation }: Props) {
   const { accounts, categories } = useServices();
   const { colors, type } = useTheme();
   const [counts, setCounts] = useState<{ accounts: number; categories: number } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  /** `opening` keys the check sheet, so each opening starts empty; 0 means it was never opened. */
+  const [check, setCheck] = useState<{ accountId: AccountId; visible: boolean; opening: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +73,13 @@ export function SettingsScreen({ navigation }: Props) {
             chevron
             onPress={() => navigation.navigate('Categories')}
           />
+          <Row
+            title="Balance check"
+            sub="Compare an account with what is really there"
+            iconName="not_recorded"
+            chevron
+            onPress={() => setChoosing(true)}
+          />
         </RowGroup>
       </Section>
       <Section title="App">
@@ -81,6 +94,28 @@ export function SettingsScreen({ navigation }: Props) {
         </RowGroup>
       </Section>
       <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{NOTE}</Text>
+      <BalanceCheckChooserSheet
+        visible={choosing}
+        onClose={() => setChoosing(false)}
+        onPick={(accountId) => {
+          setChoosing(false);
+          setCheck((c) => ({ accountId, visible: true, opening: (c?.opening ?? 0) + 1 }));
+        }}
+        onAddAccount={() => {
+          setChoosing(false);
+          navigation.navigate('AccountEditor');
+        }}
+      />
+      {check !== null ? (
+        <BalanceCheckSheet
+          key={check.opening}
+          visible={check.visible}
+          accountId={check.accountId}
+          onClose={() => setCheck((c) => (c === null ? c : { ...c, visible: false }))}
+          // Nothing on this screen depends on a balance.
+          onDone={() => {}}
+        />
+      ) : null}
     </ScreenBody>
   );
 }

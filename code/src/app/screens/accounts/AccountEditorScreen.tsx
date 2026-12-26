@@ -35,6 +35,7 @@ import {
   type Class,
   type FormErrors,
 } from './accountFormParts';
+import { BalanceCheckSheet } from './BalanceCheckSheet';
 
 /** `AccountEditor` is registered in both the Home and Settings stacks (OQ-8); the params are the same. */
 type Props =
@@ -339,6 +340,8 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
   const [counts, setCounts] = useState(account.countsAsAvailable);
   const [errors, setErrors] = useState<FormErrors>({});
   const [deleting, setDeleting] = useState(false);
+  // `opening` keys the check sheet, so each opening starts empty; 0 means it was never opened.
+  const [check, setCheck] = useState({ visible: false, opening: 0 });
   const taken = useTakenNames(account.name);
   const busy = useRef(false);
 
@@ -484,6 +487,10 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
             ) : (
               <Notice>{constraintViolation('start_locked').message}</Notice>
             )}
+            {/* The way out of a locked start (S-13): under the notice, or under the field when a save is refused. */}
+            {!startEditable || errors.balance === constraintViolation('start_locked').message ? (
+              <Button label="Check this balance" variant="secondary" onPress={() => setCheck((c) => ({ visible: true, opening: c.opening + 1 }))} />
+            ) : null}
             {savings ? (
               <RowGroup>
                 <SwitchRow title="Counts in Money available" value={counts} onValueChange={setCounts} />
@@ -554,6 +561,15 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
           This account has nothing but its starting entry, so nothing is lost. Accounts with history can only be archived.
         </Text>
       </BottomSheet>
+      {check.opening > 0 ? (
+        <BalanceCheckSheet
+          key={check.opening}
+          visible={check.visible}
+          accountId={account.id}
+          onClose={() => setCheck((c) => ({ ...c, visible: false }))}
+          onDone={() => void reload()}
+        />
+      ) : null}
     </ScreenBody>
   );
 }
