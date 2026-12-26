@@ -7,7 +7,8 @@ export type SnapshotTable =
   | 'payees'
   | 'commitments'
   | 'spending_limits'
-  | 'preferences';
+  | 'preferences'
+  | 'balance_checks';
 export type RowSnapshot = Readonly<Record<string, string | number | null>>;
 export interface RowChange {
   table: SnapshotTable;
@@ -46,7 +47,11 @@ export function invertChangeSet(cs: ChangeSet): ChangeSet {
   };
 }
 
-/** Parents first. Dependents (`commitments` and `spending_limits` reference accounts, categories and payees) last. */
+/**
+ * Parents first. Dependents (`commitments` and `spending_limits` reference accounts, categories and payees) last.
+ * `balance_checks` also references `transactions`, so `applyOrder` places it around the transaction steps instead
+ * (TX_DEPENDENT); its rank only orders it against other transaction-dependent tables (none yet).
+ */
 const INSERT_RANK: Readonly<Record<SnapshotTable, number>> = {
   preferences: 0,
   accounts: 1,
@@ -54,7 +59,11 @@ const INSERT_RANK: Readonly<Record<SnapshotTable, number>> = {
   payees: 3,
   commitments: 4,
   spending_limits: 5,
+  balance_checks: 6,
 };
+
+/** Tables whose rows reference `transactions` (Phase 3 T01): inserted after transaction inserts, deleted before transaction deletes. */
+const TX_DEPENDENT: ReadonlySet<SnapshotTable> = new Set<SnapshotTable>(['balance_checks']);
 
 /** Stable: rows of equal rank keep their input order. */
 function byRank(rows: readonly RowChange[], sign: 1 | -1): RowChange[] {
@@ -82,18 +91,27 @@ function parentsFirst(rows: readonly Transaction[]): Transaction[] {
     .map((x) => x.t);
 }
 
+/**
+ * Foreign-key-safe order: parent rows, transactions, transaction-dependent rows (check rows name a correction), then
+ * updates, then deletes in reverse. A check row is inserted after the correction it names and deleted, or updated to
+ * stop naming it, before that correction is deleted, so `ON DELETE SET NULL` never fires as an undeclared change.
+ */
 export function applyOrder(cs: ChangeSet): ApplyStep[] {
   const rowInserts = cs.otherRows.filter((r) => r.before === null && r.after !== null);
   const rowUpdates = cs.otherRows.filter((r) => r.before !== null && r.after !== null);
   const rowDeletes = cs.otherRows.filter((r) => r.before !== null && r.after === null);
+  const dependent = (r: RowChange) => TX_DEPENDENT.has(r.table);
+  const independent = (r: RowChange) => !TX_DEPENDENT.has(r.table);
   return [
-    ...byRank(rowInserts, 1).map((change): ApplyStep => ({ op: 'insertRow', change })),
+    ...byRank(rowInserts.filter(independent), 1).map((change): ApplyStep => ({ op: 'insertRow', change })),
     ...parentsFirst(cs.inserted).map((transaction): ApplyStep => ({ op: 'insertTransaction', transaction })),
+    ...byRank(rowInserts.filter(dependent), 1).map((change): ApplyStep => ({ op: 'insertRow', change })),
     ...cs.updated.map((u): ApplyStep => ({ op: 'updateTransaction', before: u.before, after: u.after })),
     ...byRank(rowUpdates, 1).map((change): ApplyStep => ({ op: 'updateRow', change })),
+    ...byRank(rowDeletes.filter(dependent), -1).map((change): ApplyStep => ({ op: 'deleteRow', change })),
     ...parentsFirst(cs.deleted)
       .reverse()
       .map((transaction): ApplyStep => ({ op: 'deleteTransaction', transaction })),
-    ...byRank(rowDeletes, -1).map((change): ApplyStep => ({ op: 'deleteRow', change })),
+    ...byRank(rowDeletes.filter(independent), -1).map((change): ApplyStep => ({ op: 'deleteRow', change })),
   ];
 }

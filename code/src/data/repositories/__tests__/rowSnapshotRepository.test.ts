@@ -67,3 +67,40 @@ describe('rowSnapshotRepository (phase-2 Task 7 review item 1)', () => {
     );
   });
 });
+
+describe('balance_checks snapshots (Phase 3 T01)', () => {
+  const CHECK = idFor(500);
+  const checkRow = {
+    id: CHECK,
+    account_id: BANK,
+    checked_at: AT,
+    user_reported_paise: 190000,
+    app_balance_paise: 215000,
+    difference_paise: -25000,
+    outcome: 'ignored',
+    resulting_transaction_id: null,
+    undone_at: null,
+  };
+
+  test('restore inserts a check row and get reads every column back', async () => {
+    const repo = rowSnapshotRepository(db);
+    await repo.restore({ table: 'balance_checks', id: CHECK, before: null, after: checkRow });
+    expect(await repo.get('balance_checks', CHECK)).toEqual(checkRow);
+  });
+
+  test('restore updates and then deletes a check row', async () => {
+    const repo = rowSnapshotRepository(db);
+    await repo.restore({ table: 'balance_checks', id: CHECK, before: null, after: checkRow });
+    const undone = { ...checkRow, undone_at: AT };
+    await repo.restore({ table: 'balance_checks', id: CHECK, before: checkRow, after: undone });
+    expect(await repo.get('balance_checks', CHECK)).toEqual(undone);
+    await repo.restore({ table: 'balance_checks', id: CHECK, before: undone, after: null });
+    expect(await repo.get('balance_checks', CHECK)).toBeNull();
+  });
+
+  test('a check row naming a missing transaction is refused by the foreign key', async () => {
+    const bad = { ...checkRow, outcome: 'corrected', resulting_transaction_id: idFor(999) };
+    await expect(rowSnapshotRepository(db).restore({ table: 'balance_checks', id: CHECK, before: null, after: bad })).rejects.toThrow(/FOREIGN KEY constraint failed/);
+    expect(await rowSnapshotRepository(db).get('balance_checks', CHECK)).toBeNull();
+  });
+});

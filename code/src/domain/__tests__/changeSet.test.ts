@@ -236,3 +236,63 @@ describe('applyOrder', () => {
     }
   });
 });
+
+describe('balance_checks rows depend on transactions (Phase 3 T01)', () => {
+  const check = (id: string, before: RowChange['before'], after: RowChange['after']) => row('balance_checks', id, before, after);
+
+  it('forward fix: the correction is inserted before the check row that names it', () => {
+    const cs: ChangeSet = { ...empty, inserted: [tx('c', { kind: 'correction' })], otherRows: [check('k', null, { resulting_transaction_id: 'c' })] };
+    expect(names(applyOrder(cs))).toEqual(['insertTransaction:c', 'insertRow:balance_checks:k']);
+  });
+
+  it('inverse of a fix: the check row is deleted before its correction', () => {
+    const cs: ChangeSet = { ...empty, inserted: [tx('c', { kind: 'correction' })], otherRows: [check('k', null, { resulting_transaction_id: 'c' })] };
+    expect(names(applyOrder(invertChangeSet(cs)))).toEqual(['deleteRow:balance_checks:k', 'deleteTransaction:c']);
+  });
+
+  it('a check update runs before the correction it stops naming is deleted', () => {
+    const cs: ChangeSet = {
+      ...empty,
+      deleted: [tx('c', { kind: 'correction' })],
+      otherRows: [check('k', { resulting_transaction_id: 'c' }, { resulting_transaction_id: null })],
+    };
+    expect(names(applyOrder(cs))).toEqual(['updateRow:balance_checks:k', 'deleteTransaction:c']);
+  });
+
+  it('undo of a correction delete: the correction is inserted again before the check names it', () => {
+    const cs: ChangeSet = {
+      ...empty,
+      deleted: [tx('c', { kind: 'correction' })],
+      otherRows: [check('k', { resulting_transaction_id: 'c' }, { resulting_transaction_id: null })],
+    };
+    expect(names(applyOrder(invertChangeSet(cs)))).toEqual(['insertTransaction:c', 'updateRow:balance_checks:k']);
+  });
+
+  it('an account deleted with its check rows: checks go first; the inverse inserts the account first', () => {
+    const cs: ChangeSet = { ...empty, otherRows: [row('accounts', 'a', { a: 1 }, null), check('k', { a: 1 }, null)] };
+    expect(names(applyOrder(cs))).toEqual(['deleteRow:balance_checks:k', 'deleteRow:accounts:a']);
+    expect(names(applyOrder(invertChangeSet(cs)))).toEqual(['insertRow:accounts:a', 'insertRow:balance_checks:k']);
+  });
+
+  it('account and payee rows keep their Phase 2 places around the check rows', () => {
+    const cs: ChangeSet = {
+      inserted: [tx('new')],
+      updated: [],
+      deleted: [tx('gone')],
+      otherRows: [
+        check('k1', null, { a: 1 }),
+        row('accounts', 'a', null, { a: 1 }),
+        check('k2', { a: 1 }, null),
+        row('payees', 'p9', { a: 1 }, null),
+      ],
+    };
+    expect(names(applyOrder(cs))).toEqual([
+      'insertRow:accounts:a',
+      'insertTransaction:new',
+      'insertRow:balance_checks:k1',
+      'deleteRow:balance_checks:k2',
+      'deleteTransaction:gone',
+      'deleteRow:payees:p9',
+    ]);
+  });
+});

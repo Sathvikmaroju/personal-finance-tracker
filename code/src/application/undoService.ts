@@ -17,6 +17,11 @@
  * The change set is complete: the Writer's change count refuses any write that changed an undeclared row, such as a
  * SET NULL or CASCADE side effect (P2-T06 note), so the inverse restores every row the write changed.
  * An undo registers nothing, so undo of an undo is not offered (C-21 lists the Undo-bearing actions; undo is not one).
+ *
+ * Action entries (Phase 3 T01, BD-58): some undos are not the inverse change set. Undoing a balance-check fix deletes
+ * the correction but keeps the check row as `ignored` with `undone_at` (T-66), the same write as "Undo this fix".
+ * `registerAction` stores that write; `apply()` empties the slot and runs it with the registered version, and the
+ * action checks that version inside its own `prepare` (stale_write).
  */
 import { rowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import { metaRepository } from '../data/repositories/metaRepository';
@@ -29,11 +34,19 @@ import { err, ok, type Result } from '../domain/result';
 import { sidesOf } from './transactionService';
 
 /** What the undone action was, as a code; the UI picks its copy. */
-export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate' | 'merge';
+export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate' | 'merge' | 'moneyBack' | 'balanceCheck';
+
+/**
+ * An undo that is its own write, called with the `canonical_version` registered with it. It MUST read
+ * `canonical_version` inside its own `prepare` and refuse with `stale_write` when it differs: the slot does not.
+ */
+export type UndoAction = (expectedVersion: number) => Promise<Result<void>>;
 
 export interface UndoService {
   /** Called by a service after its write returned `ok`, with that `WriteOutcome`'s change set and version. */
   register(label: UndoLabel, changeSet: ChangeSet, canonicalVersion: number): void;
+  /** As `register`, for an undo that is its own write (BD-58). The same "a later registration wins" guard applies. */
+  registerAction(label: UndoLabel, canonicalVersion: number, apply: UndoAction): void;
   current(): { label: UndoLabel } | null;
   /**
    * Empty slot: `undo_empty`. A write since the registered one: `stale_write`, nothing changed. The slot is emptied
@@ -44,11 +57,9 @@ export interface UndoService {
   clear(): void;
 }
 
-interface Slot {
-  label: UndoLabel;
-  changeSet: ChangeSet;
-  canonicalVersion: number;
-}
+type Slot =
+  | { kind: 'changeSet'; label: UndoLabel; changeSet: ChangeSet; canonicalVersion: number }
+  | { kind: 'action'; label: UndoLabel; apply: UndoAction; canonicalVersion: number };
 
 async function runStep(ex: SqlExecutor, step: ApplyStep): Promise<void> {
   const txRepo = transactionRepository(ex);
@@ -69,13 +80,21 @@ async function runStep(ex: SqlExecutor, step: ApplyStep): Promise<void> {
 export function createUndoService(deps: { writer: Writer }): UndoService {
   let slot: Slot | null = null;
 
+  // A registration that arrives after a later write's registration is already stale; keep the later one.
+  // Versions only rise while the app runs. A restore or import that lowers `canonical_version` must call clear(),
+  // or this guard would ignore every registration until the version climbs past the old slot's.
+  const offer = (next: Slot) => {
+    if (slot !== null && next.canonicalVersion < slot.canonicalVersion) return;
+    slot = next;
+  };
+
   return {
     register(label, changeSet, canonicalVersion) {
-      // A registration that arrives after a later write's registration is already stale; keep the later one.
-      // Versions only rise while the app runs. A restore or import that lowers `canonical_version` must call clear(),
-      // or this guard would ignore every registration until the version climbs past the old slot's.
-      if (slot !== null && canonicalVersion < slot.canonicalVersion) return;
-      slot = { label, changeSet, canonicalVersion };
+      offer({ kind: 'changeSet', label, changeSet, canonicalVersion });
+    },
+
+    registerAction(label, canonicalVersion, apply) {
+      offer({ kind: 'action', label, apply, canonicalVersion });
     },
 
     current: () => (slot === null ? null : { label: slot.label }),
@@ -85,6 +104,7 @@ export function createUndoService(deps: { writer: Writer }): UndoService {
       const taken = slot;
       slot = null;
       if (taken === null) return err(constraintViolation('undo_empty'));
+      if (taken.kind === 'action') return taken.apply(taken.canonicalVersion);
 
       const inverse = invertChangeSet(taken.changeSet);
       const written = await deps.writer.run(async (tx) => {

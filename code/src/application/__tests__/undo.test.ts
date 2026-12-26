@@ -253,6 +253,52 @@ describe('undo is valid only until the next write', () => {
   });
 });
 
+describe('action entries (Phase 3 T01, BD-58)', () => {
+  test('apply() runs a registered action once with its version and returns its result; the slot then empties', async () => {
+    const v = await version();
+    const action = jest.fn(async (_expected: number) => ({ ok: true as const, value: undefined }));
+    s.undo.registerAction('balanceCheck', v, action);
+    expect(s.undo.current()).toEqual({ label: 'balanceCheck' });
+    expect(await s.undo.apply()).toEqual({ ok: true, value: undefined });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledWith(v);
+    expect(await s.undo.apply()).toMatchObject({ ok: false, error: { rule: 'undo_empty' } });
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  test("an action's refusal passes through unchanged", async () => {
+    s.undo.registerAction('balanceCheck', await version(), async () => ({ ok: false as const, error: { type: 'ConstraintViolation' as const, rule: 'stale_write', message: 'm' } }));
+    expect(await s.undo.apply()).toMatchObject({ ok: false, error: { rule: 'stale_write' } });
+  });
+
+  test('a later register replaces an action, and a later action replaces a change set', async () => {
+    const action = jest.fn(async () => ({ ok: true as const, value: undefined }));
+    s.undo.registerAction('balanceCheck', await version(), action);
+    const t = await spend(1000);
+    expect(s.undo.current()).toEqual({ label: 'record' });
+    s.undo.registerAction('moneyBack', await version(), action);
+    expect(s.undo.current()).toEqual({ label: 'moneyBack' });
+    await s.undo.apply();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(await transactionRepository(db).getById(t.id)).not.toBeNull();
+  });
+
+  test('an action registered with a lower version than the slot is ignored', async () => {
+    await spend(1000);
+    s.undo.registerAction('balanceCheck', (await version()) - 1, async () => ({ ok: true as const, value: undefined }));
+    expect(s.undo.current()).toEqual({ label: 'record' });
+  });
+
+  test('clear() drops an action', async () => {
+    const action = jest.fn(async () => ({ ok: true as const, value: undefined }));
+    s.undo.registerAction('balanceCheck', await version(), action);
+    s.undo.clear();
+    expect(s.undo.current()).toBeNull();
+    expect(await s.undo.apply()).toMatchObject({ ok: false, error: { rule: 'undo_empty' } });
+    expect(action).not.toHaveBeenCalled();
+  });
+});
+
 describe('rowSnapshotRepository.restore', () => {
   test('inserts, updates and deletes a whitelisted row by id from its snapshot', async () => {
     const repo = rowSnapshotRepository(db);

@@ -13,6 +13,7 @@ const SNAPSHOT_TABLES: Record<SnapshotTable, true> = {
   commitments: true,
   spending_limits: true,
   preferences: true,
+  balance_checks: true,
 };
 
 export interface RowSnapshotRepository {
