@@ -133,6 +133,13 @@ describe('D-05 loaded', () => {
     }
   });
 
+  test("every month's overview Spent equals the manifest", async () => {
+    for (const month of MONTHS) {
+      const report = await loaded.services.reports.overview({ month });
+      expect([month, report.spent.value]).toEqual([month, spec.manifest.spentByMonth[month]]);
+    }
+  });
+
   test('balances equal the manifest', async () => {
     for (const [name, expected] of Object.entries(spec.manifest.balancesByAccount)) {
       expect(await loaded.services.accounts.balance(loaded.accountIds[name])).toEqual({ ok: true, value: expected });

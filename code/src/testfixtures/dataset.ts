@@ -21,7 +21,7 @@ export interface GeneratedAccount {
   openedOn: IsoDate;
 }
 
-export type DatasetId = 'D-01' | 'D-02' | 'D-05' | 'D-06' | 'D-08' | 'D-09' | 'D-10';
+export type DatasetId = 'D-01' | 'D-02' | 'D-05' | 'D-06' | 'D-08' | 'D-09' | 'D-10' | 'D-12';
 
 /** The name a `move` uses for the Outside account. */
 export const OUTSIDE = '@outside';

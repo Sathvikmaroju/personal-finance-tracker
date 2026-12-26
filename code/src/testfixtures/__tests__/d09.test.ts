@@ -161,3 +161,9 @@ test('two builds are byte-identical at the pinned hash, and D-02 keeps its own',
     await base.db.close();
   }
 });
+
+test('the July overview report: Spent is -4,000 with no shares (PL4-8)', async () => {
+  const report = await loaded.services.reports.overview({ month: JULY });
+  expect(report.spent.value).toBe(-400000);
+  expect(report.sharesState).toEqual({ kind: 'insufficient', reason: 'noCategorised' });
+});
