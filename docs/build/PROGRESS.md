@@ -5,13 +5,13 @@
 ## Current position
 
 - **Phase:** 3 (Financial correctness)
-- **Task:** Group B: T04 (brief review), T05, T06; T08 early (no shared files)
-- **Status:** [~] Group A committed (4c1062d, e88a54e, 2a716d5); Group B starting
+- **Task:** Group C/D: T09 and T12 integrating; T10, T11 dispatched
+- **Status:** [~] T01-T08 committed (T05 6c7d02e, T08 1612216, T06 495def3, T07 aa6df41)
 - **Updated:** 2026-12-26
 
 ## Next action
 
-Start Group A (plan docs/build/plans/phase-3.md): T01 inline, T02 and T03 dispatched. Gate G1 (owner approves the T04 copy batch) blocks UI tasks 15, 19, 20, 22-25. Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
+Integrate T09 (add the payee-filter fix from its review) and T12 (add the no-counter `exclude` fix from its review); then T10, T11; then Group E. Gate G1 passed (BD-60). Carried to Phase 3 close: the one EAS build (APK size, BD-42) and the Expo Go save_ms / add_sheet_open_ms timing.
 
 ## Phases
 
@@ -30,16 +30,16 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Phase 3 tasks (plan: docs/build/plans/phase-3.md, approved by owner 2026-12-26)
 
-Groups (max 3 agents at once): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14/15 · F 16/17/18 · G 19/20/21 · H 22/23/24 · I 25 · J 26. Gate G1 (owner approves the T04 copy batch) before UI tasks 15, 19, 20, 22-25.
+Groups (max 4 agents at once, reviewers included): A 1/2/3 · B 4/5/6 · C 7/8/9 · D 10/11/12 · E 13/14/15 · F 16/17/18 · G 19/20/21 · H 22/23/24 · I 25 · J 26. Gate G1 (owner approves the T04 copy batch) before UI tasks 15, 19, 20, 22-25.
 
 - [x] T01 Undo and snapshots learn balance_checks; action entries in the undo slot (4c1062d)
 - [x] T02 Balance-check domain: INV-16, correction row, check state, link check, signed input (e88a54e)
 - [x] T03 Refund date rule, correction keeps its account, Outside per-label summary (2a716d5)
-- [ ] T04 Phase 3 UI brief addendum (decide phase)
-- [ ] T05 balance_checks repository, startup link check, account delete with checks
-- [ ] T06 recordMoneyBack; the loader writes backs through it
-- [ ] T07 BalanceCheckService
-- [ ] T08 "Interest & charges" in the Spent pickers; INV-09 predicate
+- [x] T04 Phase 3 UI brief addendum (decide phase) (e6186d9)
+- [x] T05 balance_checks repository, startup link check, account delete with checks (6c7d02e)
+- [x] T06 recordMoneyBack; the loader writes backs through it (495def3)
+- [x] T07 BalanceCheckService (aa6df41)
+- [x] T08 "Interest & charges" in the Spent pickers; INV-09 predicate (1612216)
 - [ ] T09 Money-back rows in the list: parent payee and category, category filter, refund totals
 - [ ] T10 Correction edit and delete keep the balance check in step
 - [ ] T11 Outside read side
@@ -83,6 +83,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-26: `npm run check` → exit 0, 1822 passed, perf 19 (T05-T08 in tree, after T07 review fixes).
 - 2026-12-25: `npm run check` → exit 0, 743 passed (after T12; T11 in tree, D-02 re-pinned d8fe6bbc…).
 - 2026-12-25: `npm run check` → exit 0, 709 passed (after T07; group C done).
 - 2026-12-25: `npm run check` → exit 0, 697 passed (T07 in tree; after T08, T09).
@@ -112,7 +113,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 
 ## Awaiting owner
 
-- OWNER AUTHORISATION (2026-12-26, overnight): (a) Phase 3 copy batch approved in advance: gate G1 passed, owner reviews docs/build/design/phase-3-ui-brief.md later; (b) Phase 3 sign-off pre-approved once every task passes `npm run check` + review, phone check and EAS build later; (c) Phase 4: main thread approves its plan and builds every task that avoids G-30, G-38, G-40; those are logged here. Not beyond Phase 4; no merge to main.
+- OWNER AUTHORISATION (2026-12-26, overnight): (a) Phase 3 copy batch approved in advance: gate G1 passed, owner reviews docs/build/design/phase-3-ui-brief.md later; (b) Phase 3 sign-off pre-approved once every task passes `npm run check` + review, phone check and EAS build later; (c) Phase 4: main thread approves its plan and builds every task that avoids G-30, G-38, G-40; those are logged here. Extended 2026-12-26: (d) Phase 4 counts as signed off once every task passes check + review; (e) Phase 5: main thread approves its plan and builds every task that avoids G-45, G-46, G-47; those are logged here. Stop after Phase 5; no merge to main.
 
 - (none) Phase 2 questions settled 2026-12-26: all accepted as built (design doc 32 BD-54).
 - REVIEW WHEN AWAKE (Phase 3 brief, BD-60): docs/build/design/phase-3-ui-brief.md section 8 "Owner batch" lists all new copy (NC3), layouts (ND3) and 4 defaults built (OQ3-1 label grouping ignores case and spaces, unlike the prototype's exact match; OQ3-2 card in credit typed as 0 or more; OQ3-3 hidden balances cannot be checked; OQ3-4 new parent_after_back wording). Change any line; it is cheap.

@@ -873,6 +873,8 @@ Every loan and lending behaviour, D-07, T-23…T-27, T-82 (D-03c, EX-07) · T-83
 ## Deferred (one line each; move to the phase that owns them)
 
 - (Group A review, owner-scope) Task 20: lock the add sheet's account row when editing a correction or a money-back row (BD-54; `applyEdit` now refuses another account, AddSheet.tsx ~446-465 still offers it).
+- (Group B review) Task 15: `recordMoneyBack` takes no expected version (doc 26 §1), so the refund sheet must block a second Save while the first is pending (a double tap of ≤ half the remainder would store two refunds).
+- (Group B review) Startup `balance_check_link` flags and logs but does not block opening (FLAG_ONLY in startupChecks.ts; EX-05 "flags divergence"; no recovery screen until Phase 8). Task 10 still keeps checks in step.
 - (Group A review) Task 19: `parseBalance` in `accountFormParts.tsx:38-44` duplicates `parseSignedAmountInput`; reuse it. For an owed account the sheet negates the typed owed figure before `balanceCheckOutcome`.
 
 - Phase 4: T-64 Kept part; T-69 Reports explanation panel (doc 08 §9); D-08 "category shares still sum to 100 %"; reliability counts every correction (doc 04 §5 note); Home prompt uses `balanceChecks.mayPrompt` with a session record of the last prompt (T-68 surface); "Revised" chip and negative-category note (P1-43, BD-18).
