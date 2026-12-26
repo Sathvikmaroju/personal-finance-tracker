@@ -24,6 +24,8 @@ type Props = {
   /** The date the entry holds now. */
   selected: IsoDate;
   today: IsoDate;
+  /** The earliest day that may be chosen: the purchase day for money that came back (BD-03). */
+  minDate?: IsoDate;
   onPick: (date: IsoDate) => void;
   onClose: () => void;
   /** The date button that opened the sheet: focus goes back to it on close (doc 25 §8). */
@@ -32,18 +34,18 @@ type Props = {
 
 /**
  * S-06, C-09 (prototype 783-811, 2242-2280): the "When was it?" sheet. A month grid that starts on Monday, Today and
- * Yesterday shortcuts, and no day after today (D-21): those cells are disabled, and a press says why. The month view
- * is rebuilt each time the sheet opens, on the month of the chosen date.
+ * Yesterday shortcuts, and no day after today (D-21) or before `minDate`: those are disabled, and a press says why.
+ * The month view is rebuilt each time the sheet opens, on the month of the chosen date.
  */
-export function DateSheet({ visible, selected, today, onPick, onClose, returnFocusTo }: Props) {
+export function DateSheet({ visible, selected, today, minDate, onPick, onClose, returnFocusTo }: Props) {
   return (
     <BottomSheet visible={visible} title="When was it?" onRequestClose={onClose} returnFocusTo={returnFocusTo}>
-      {visible ? <Calendar selected={selected} today={today} onPick={onPick} /> : null}
+      {visible ? <Calendar selected={selected} today={today} minDate={minDate} onPick={onPick} /> : null}
     </BottomSheet>
   );
 }
 
-function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' | 'onPick'>) {
+function Calendar({ selected, today, minDate, onPick }: Pick<Props, 'selected' | 'today' | 'minDate' | 'onPick'>) {
   const { colors, type, space, radius } = useTheme();
   const [view, setView] = useState({ year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) });
   const [message, setMessage] = useState('');
@@ -53,6 +55,10 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
   const blanks = weekdayOf(first) - 1;
   const days = daysInMonth(year, month);
   const atLatest = `${year}-${pad(month)}` >= today.slice(0, 7);
+  const atEarliest = minDate !== undefined && `${year}-${pad(month)}` <= minDate.slice(0, 7);
+  /** Why a day cannot be chosen, or null when it can. */
+  const refusal = (iso: IsoDate) =>
+    iso > today ? FUTURE_DATE_MESSAGE : minDate !== undefined && iso < minDate ? ERROR_MESSAGES.back_before_parent! : null;
 
   const step = (delta: number) => {
     const index = year * 12 + (month - 1) + delta;
@@ -79,17 +85,18 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
   const cells = [];
   for (let day = 1; day <= days; day++) {
     const iso = `${year}-${pad(month)}-${pad(day)}`;
-    const future = iso > today;
+    const refused = refusal(iso);
+    const off = refused !== null;
     const on = iso === selected;
     const isToday = iso === today;
     cells.push(
       <View key={iso} style={styles.cell}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${day} ${FULL_MONTHS[month - 1]} ${year}${isToday ? ', today' : ''}${on ? ', selected' : ''}${future ? ', not available' : ''}`}
-          accessibilityState={{ disabled: future, selected: on }}
+          accessibilityLabel={`${day} ${FULL_MONTHS[month - 1]} ${year}${isToday ? ', today' : ''}${on ? ', selected' : ''}${off ? ', not available' : ''}`}
+          accessibilityState={{ disabled: off, selected: on }}
           // A press on a disabled day still arrives: it says why the day cannot be chosen.
-          onPress={() => (future ? setMessage(FUTURE_DATE_MESSAGE) : onPick(iso))}
+          onPress={() => (refused !== null ? setMessage(refused) : onPick(iso))}
           style={[
             styles.day,
             { backgroundColor: on ? colors.acc600 : isToday ? colors.acc100 : 'transparent', borderRadius: radiusFull },
@@ -97,9 +104,9 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
         >
           <Text
             style={{
-              color: on ? colors.onAccent : future ? colors.n600 : isToday ? colors.acc600 : colors.n900,
+              color: on ? colors.onAccent : off ? colors.n600 : isToday ? colors.acc600 : colors.n900,
               fontSize: type.body.size,
-              fontWeight: on || isToday ? '600' : future ? '400' : '500',
+              fontWeight: on || isToday ? '600' : off ? '400' : '500',
             }}
           >
             {day}
@@ -117,9 +124,12 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
   return (
     <View style={{ gap: space[12] }}>
       <View style={styles.header}>
-        {arrow('Previous month', 'chevron_back', false, () => {
-          setMessage('');
-          step(-1);
+        {arrow('Previous month', 'chevron_back', atEarliest, () => {
+          if (atEarliest) setMessage(ERROR_MESSAGES.back_before_parent!);
+          else {
+            setMessage('');
+            step(-1);
+          }
         })}
         <Text style={{ color: colors.n900, fontSize: type.subtitle.size, fontWeight: '600' }}>{`${MONTHS[month - 1]} ${year}`}</Text>
         {arrow('Next month', 'chevron_right', atLatest, () => {
@@ -148,11 +158,13 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
       <View style={[styles.quickRow, { gap: space[8] }]}>
         {quick.map((q) => {
           const on = selected === q.date;
+          const refused = refusal(q.date);
           return (
             <Pressable
               key={q.label}
               accessibilityRole="button"
-              onPress={() => onPick(q.date)}
+              accessibilityState={{ disabled: refused !== null }}
+              onPress={() => (refused !== null ? setMessage(refused) : onPick(q.date))}
               style={[
                 styles.quick,
                 {
@@ -162,7 +174,7 @@ function Calendar({ selected, today, onPick }: Pick<Props, 'selected' | 'today' 
                 },
               ]}
             >
-              <Text style={{ color: on ? colors.acc600 : colors.n600, fontSize: type.body.size, fontWeight: '600' }}>{q.label}</Text>
+              <Text style={{ color: on ? colors.acc600 : colors.n600, fontSize: type.body.size, fontWeight: refused === null ? '600' : '400' }}>{q.label}</Text>
             </Pressable>
           );
         })}

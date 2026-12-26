@@ -38,8 +38,9 @@ export interface HomeInput {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function periodLabel(today: IsoDate, monthStartDay: number): string {
-  const range = periodRange('this', today, monthStartDay);
+/** The period that holds `date`: "Aug 2026", or its range when the month starts on another day (D-15). */
+export function periodLabel(date: IsoDate, monthStartDay: number, today: IsoDate = date): string {
+  const range = periodRange('this', date, monthStartDay);
   if (monthStartDay === 1) return `${MONTHS[Number(range.start.slice(5, 7)) - 1]} ${range.start.slice(0, 4)}`;
   return `${formatDate(range.start, today, { relative: false })} – ${formatDate(range.end, today, { relative: false })}`;
 }

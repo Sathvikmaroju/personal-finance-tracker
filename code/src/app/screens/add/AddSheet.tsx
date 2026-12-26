@@ -745,13 +745,15 @@ type FieldRowProps = {
   onPress: () => void;
   /** The row's node: the pickers return focus to it when they close. */
   buttonRef: RefObject<HostInstance | null>;
+  /** The spoken name when it is not "label, value" (the refund sheet's date row, prototype 2929). */
+  accessibilityLabel?: string;
 };
 
 /**
  * Prototype 619-637: a bordered row with the field name and its value (one line, ellipsized), a button with a chevron
  * that opens the account picker (S-03).
  */
-function FieldRow({ label, value, placeholder, wide, onPress, buttonRef }: FieldRowProps) {
+export function FieldRow({ label, value, placeholder, wide, onPress, buttonRef, accessibilityLabel }: FieldRowProps) {
   const { colors, type, space, radius } = useTheme();
   const boxStyle = [
     styles.field,
@@ -783,7 +785,7 @@ function FieldRow({ label, value, placeholder, wide, onPress, buttonRef }: Field
     </>
   );
   return (
-    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} onPress={onPress} style={boxStyle}>
+    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} onPress={onPress} style={boxStyle}>
       {({ pressed }) => (
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />

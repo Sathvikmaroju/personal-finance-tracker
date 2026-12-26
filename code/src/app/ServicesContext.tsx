@@ -86,6 +86,8 @@ const WRITE_SCOPES: Record<string, Record<string, (args: unknown[]) => Scope>> =
     edit: () => TRANSACTION_ENTRY,
     delete: () => TRANSACTION_ENTRY,
     duplicate: () => TRANSACTION_ENTRY,
+    // Money back changes no quick grid, default account or payee; it still bumps the tick (Phase 3 T15).
+    recordMoneyBack: () => ({}),
   },
   accounts: {
     create: () => ({ accounts: true, defaults: CHIPS }),

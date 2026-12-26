@@ -1,6 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import type { TransactionDetail } from '../../../application/transactionQueryService';
 import { storageError } from '../../../domain/errors';
 import { isMaskedAmount } from '../../../domain/masking';
@@ -22,10 +22,13 @@ import {
   type DetailLookups,
   type TransactionDetailModel,
 } from '../../viewmodels/transactionDetailModel';
+import { moneyBackAction } from '../../viewmodels/moneyBackModel';
+import { MoneyBackSheet } from './MoneyBackSheet';
 
 /**
  * S-08, the `TransactionDetail { id }` route of the Home and Transactions stacks (brief S-08, prototype 222-250 and
- * `detailVals` 4402-4444). Phase 2 actions: Edit, Duplicate to today and Delete (BD-53 gives each an Undo toast). Edit
+ * `detailVals` 4402-4444). Actions: "Mark money came back" on a purchase with money left (C-34, `MoneyBackSheet`),
+ * then Edit, Duplicate to today and Delete (BD-53 gives each an Undo toast). Edit
  * opens the add sheet in edit mode (S-09) with the row this screen has read. A row that no longer exists shows "Deleted" (4404). Errors show inline.
  */
 type Props = {
@@ -35,7 +38,7 @@ type Props = {
 
 /** The tab bar (66) plus the Add button's 56 and its 16 margin (brief §2.3, FX-25): the FAB never covers the last action. */
 
-type Loaded = { detail: TransactionDetail; lookups: DetailLookups; model: TransactionDetailModel };
+type Loaded = { detail: TransactionDetail; lookups: DetailLookups; model: TransactionDetailModel; monthStartDay: number };
 type State = { status: 'loading' } | { status: 'error' } | { status: 'missing' } | ({ status: 'ready' } & Loaded);
 
 export function TransactionDetailScreen({ navigation, route }: Props) {
@@ -50,6 +53,9 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const [deleteError, setDeleteError] = useState<string | undefined>();
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>();
+  /** `opening` keys the refund sheet, so each opening starts empty; 0 means it was never opened. */
+  const [refund, setRefund] = useState({ visible: false, opening: 0 });
+  const refundButton = useRef<HostInstance>(null);
   const busy = useRef(false);
   const generation = useRef(0);
   /** The `canonical_version` the screen was read at: a return reloads only when it has moved. */
@@ -78,7 +84,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         hideAll: prefs.hideAll,
         today: clock.today(),
       };
-      setState({ status: 'ready', detail, lookups, model: buildDetailModel(detail, lookups) });
+      setState({ status: 'ready', detail, lookups, model: buildDetailModel(detail, lookups), monthStartDay: prefs.monthStartDay });
     } catch {
       // A storage failure: plain words and Retry (doc 18 §5), never an exception.
       if (mine === generation.current) setState({ status: 'error' });
@@ -122,7 +128,9 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
     );
   }
 
-  const { detail, lookups, model } = state;
+  const { detail, lookups, model, monthStartDay } = state;
+  const moneyBack = moneyBackAction(detail.transaction, detail.backs);
+  const categoryId = detail.transaction.categoryId;
   const confirm = buildDeleteConfirm(detail, lookups);
   const amountColor = model.tone === 'pos' ? colors.pos : model.tone === 'masked' ? colors.n500 : colors.n900;
 
@@ -241,6 +249,14 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         {actionError !== undefined ? <InlineAlert>{actionError}</InlineAlert> : null}
 
         <View style={{ gap: 10 }}>
+          {moneyBack !== null ? (
+            <OutlineAction
+              label={moneyBack}
+              filled
+              buttonRef={refundButton}
+              onPress={() => setRefund((r) => ({ visible: true, opening: r.opening + 1 }))}
+            />
+          ) : null}
           {/* A starting balance changes only through its account (doc 04 §6), so it has no Edit. */}
           {detail.transaction.kind === 'start' ? null : (
             <OutlineAction label="Edit" filled={detail.transaction.kind !== 'out'} onPress={() => void edit()} />
@@ -267,15 +283,33 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         onConfirm={() => void remove()}
         onClose={() => setConfirming(false)}
       />
+
+      {refund.opening > 0 ? (
+        <MoneyBackSheet
+          key={refund.opening}
+          visible={refund.visible}
+          parent={detail.transaction}
+          backs={detail.backs}
+          categoryName={(categoryId === null ? undefined : lookups.categories.get(categoryId)?.name) ?? ''}
+          payeeName={detail.payeeNames[detail.transaction.id]}
+          monthStartDay={monthStartDay}
+          returnFocusTo={refundButton}
+          onClose={() => setRefund((r) => ({ ...r, visible: false }))}
+          onChanged={() => void load()}
+        />
+      ) : null}
     </>
   );
 }
 
+type ActionProps = { label: string; onPress: () => void; danger?: boolean; filled?: boolean; buttonRef?: RefObject<HostInstance | null> };
+
 /** Prototype 245: a 48 dp bordered action; Delete reads in `crit`; Edit is filled unless the row is Spent (4437). */
-function OutlineAction({ label, onPress, danger = false, filled = false }: { label: string; onPress: () => void; danger?: boolean; filled?: boolean }) {
+function OutlineAction({ label, onPress, danger = false, filled = false, buttonRef }: ActionProps) {
   const { colors, type, radius } = useTheme();
   return (
     <Pressable
+      ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}

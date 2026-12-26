@@ -10,13 +10,15 @@ type Props = Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'value' | 'on
   onChangeText: (text: string) => void;
   /** An error line under the field, announced assertively (brief §2.6). */
   error?: string;
+  /** `title` for a sheet's one amount input (Phase 3 brief §2: 20 sp, 600). */
+  size?: 'subtitle' | 'title';
 };
 
 /**
  * The shared text field (prototype 771, 886, 901): 52 dp high, `bg` fill, 1 dp border, `md` radius, 17 sp / 500.
  * Focus draws a 2 dp `acc600` ring (brief §2.6) outside the border, so nothing moves.
  */
-export function TextField({ label, value, onChangeText, error, onFocus, onBlur, ...rest }: Props) {
+export function TextField({ label, value, onChangeText, error, size = 'subtitle', onFocus, onBlur, ...rest }: Props) {
   const { colors, type, radius, space } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
@@ -51,8 +53,8 @@ export function TextField({ label, value, onChangeText, error, onFocus, onBlur, 
               borderRadius: radius.md,
               paddingHorizontal: space[16],
               color: colors.n800,
-              fontSize: type.subtitle.size,
-              fontWeight: '500',
+              fontSize: type[size].size,
+              fontWeight: size === 'title' ? '600' : '500',
             },
           ]}
         />
