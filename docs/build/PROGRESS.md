@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 5 (Planning)
-- **Task:** Group D (Task 9)
-- **Status:** [~] Phase 5 T01-T08, T10 committed; G5 approved (BD-70)
+- **Task:** Group E (Tasks 11, 12, 13, then 14 inline)
+- **Status:** [~] Phase 5 T01-T10 committed; G5 approved (BD-70)
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -47,7 +47,7 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T06 Limits and per-category typical
 - [x] T07 Bill, limit and buffer repositories
 - [x] T08 Promised and Left to spend
-- [ ] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
+- [x] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
 - [x] T10 Phase 5 UI brief addendum (decide phase) and gate G5
 - [ ] T11 CommitmentService
 - [ ] T12 Write-path rules for bills and limits
@@ -159,6 +159,7 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 3054 passed, perf 25 (after P5-T09).
 - 2026-12-27: `npm run check` → exit 0, 3020 passed, perf 25 (after P5-T05).
 - 2026-12-27: `npm run check` → exit 0, 2938 passed, perf 25 (after P5-T10 / G5).
 - 2026-12-27: `npm run check` → exit 0, 2938 passed, perf 25 (after P5-T08).
