@@ -188,7 +188,10 @@ export interface TypicalRow {
   amount: Money;
   /** For money back, the purchase's category (a back row stores none). */
   categoryId: CategoryId | null;
+  /** For money back, the purchase's flag: only spending carries one (doc 04 §1 and §4). */
   excludeFromTypical: boolean;
+  /** The purchase a money-back row belongs to, so it leaves a baseline with its purchase. */
+  backOfId: TransactionId | null;
 }
 
 /** Ids per statement in `byIds`. */
@@ -258,7 +261,7 @@ const mapCandidateRow = (r: CandidateQueryRow): MatchCandidate => ({
   toAccountId: r.to_account_id,
 });
 
-type TypicalQueryRow = Pick<TransactionRow, 'id' | 'kind' | 'amount_paise' | 'date' | 'category_id' | 'exclude_from_typical'> & {
+type TypicalQueryRow = Pick<TransactionRow, 'id' | 'kind' | 'amount_paise' | 'date' | 'category_id' | 'exclude_from_typical' | 'back_of_id'> & {
   row_no: number;
 };
 
@@ -269,6 +272,7 @@ const mapTypicalRow = (r: TypicalQueryRow): TypicalRow => ({
   amount: paise(r.amount_paise),
   categoryId: r.category_id,
   excludeFromTypical: boolFromInt(r.exclude_from_typical, 'transactions.exclude_from_typical'),
+  backOfId: r.back_of_id,
 });
 
 /** What one chunked period read selects. Both selects name `t.date` and `t.rowid AS row_no`: the keyset. */
@@ -282,7 +286,9 @@ interface ReadShape {
 const TYPICAL_SHAPE: ReadShape = {
   columns:
     `t.id, t.kind, t.amount_paise, t.date, ` +
-    `CASE WHEN t.kind = 'back' THEN p.category_id ELSE t.category_id END AS category_id, t.exclude_from_typical`,
+    `CASE WHEN t.kind = 'back' THEN p.category_id ELSE t.category_id END AS category_id, ` +
+    `CASE WHEN t.kind = 'back' THEN p.exclude_from_typical ELSE t.exclude_from_typical END AS exclude_from_typical, ` +
+    `t.back_of_id`,
   join: ` LEFT JOIN transactions p ON p.id = t.back_of_id`,
   chunk: REPORT_CHUNK,
   // The unary + keeps the planner on `idx_tx_date`, which also gives the order.

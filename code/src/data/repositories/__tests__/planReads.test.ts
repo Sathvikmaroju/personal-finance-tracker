@@ -222,14 +222,17 @@ describe('rowsAfter', () => {
 });
 
 describe('typicalRows', () => {
-  test('out and back rows, a back under its purchase’s category, with exclude_from_typical', async () => {
+  test('out and back rows, a back under its purchase’s category and exclude_from_typical', async () => {
     const bought = out(1, { categoryId: home, amount: paise(500000), date: '2026-07-20' });
     const excluded = out(2, { excludeFromTypical: true });
     const back = tx(3, { kind: 'back', toAccountId: BANK, backOfId: bought.id, amount: paise(100000), date: '2026-08-02' });
+    // The flag belongs to the purchase (doc 04 §1 and §4): money back follows it, as it follows the category.
+    const excludedBack = tx(8, { kind: 'back', toAccountId: BANK, backOfId: excluded.id, amount: paise(20000), date: '2026-08-12' });
     await store(
       bought,
       excluded,
       back,
+      excludedBack,
       tx(4, { kind: 'in', toAccountId: BANK, categoryId: home }),
       move(5, BANK, CASH),
       tx(6, { kind: 'correction', fromAccountId: BANK }),
@@ -237,9 +240,10 @@ describe('typicalRows', () => {
     );
     const found = await transactionRepository(db).typicalRows('2026-07-01', '2026-08-31', []);
     expect([...found].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
-      { id: bought.id, kind: 'out', date: '2026-07-20', amount: paise(500000), categoryId: home, excludeFromTypical: false },
-      { id: excluded.id, kind: 'out', date: '2026-08-10', amount: paise(100000), categoryId: food, excludeFromTypical: true },
-      { id: back.id, kind: 'back', date: '2026-08-02', amount: paise(100000), categoryId: home, excludeFromTypical: false },
+      { id: bought.id, kind: 'out', date: '2026-07-20', amount: paise(500000), categoryId: home, excludeFromTypical: false, backOfId: null },
+      { id: excluded.id, kind: 'out', date: '2026-08-10', amount: paise(100000), categoryId: food, excludeFromTypical: true, backOfId: null },
+      { id: back.id, kind: 'back', date: '2026-08-02', amount: paise(100000), categoryId: home, excludeFromTypical: false, backOfId: bought.id },
+      { id: excludedBack.id, kind: 'back', date: '2026-08-12', amount: paise(20000), categoryId: food, excludeFromTypical: true, backOfId: excluded.id },
     ]);
   });
 

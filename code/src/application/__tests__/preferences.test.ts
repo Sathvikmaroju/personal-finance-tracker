@@ -3,6 +3,7 @@
 import { metaRepository } from '../../data/repositories/metaRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
+import { paise, type Money } from '../../domain/money';
 import type { Result } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
 import { createServices, type AppServices } from '../createServices';
@@ -62,6 +63,23 @@ test('setOnboardingDone persists and bumps canonical_version by 1', async () => 
   expect(await metaRepository(db).canonicalVersion()).toBe(before + 1);
 });
 
+test('setBuffer persists and bumps canonical_version by 1; zero is allowed (PL5-13)', async () => {
+  const before = await metaRepository(db).canonicalVersion();
+  unwrap(await s.preferences.setBuffer(paise(200000)));
+  expect((await s.preferences.get()).bufferPaise).toBe(200000);
+  expect(await metaRepository(db).canonicalVersion()).toBe(before + 1);
+  unwrap(await s.preferences.setBuffer(paise(0)));
+  expect((await s.preferences.get()).bufferPaise).toBe(0);
+});
+
+test.each([-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2])('setBuffer refuses %p and writes nothing', async (bad) => {
+  const before = await metaRepository(db).canonicalVersion();
+  const result = await s.preferences.setBuffer(bad as Money);
+  expect(result).toMatchObject({ ok: false, error: { rule: 'amount_positive' } });
+  expect((await s.preferences.get()).bufferPaise).toBe(0);
+  expect(await metaRepository(db).canonicalVersion()).toBe(before);
+});
+
 test('a write changes only its own column', async () => {
   const before = await db.get<Record<string, unknown>>('SELECT * FROM preferences WHERE id = 1');
   unwrap(await s.preferences.setHideAll(true));
@@ -78,5 +96,5 @@ test('a read of a row with hide_all = 2 throws RowDecodeError', async () => {
 });
 
 test('the service has no setter for theme, palette or decimals: G-60 is open', () => {
-  expect(Object.keys(s.preferences).sort()).toEqual(['get', 'setHideAll', 'setOnboardingDone']);
+  expect(Object.keys(s.preferences).sort()).toEqual(['get', 'setBuffer', 'setHideAll', 'setOnboardingDone']);
 });

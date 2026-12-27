@@ -1,5 +1,5 @@
 import { paise } from '../../money';
-import { categoryTypicals, median, type TypicalMonth } from '../typical';
+import { categorySpend, categoryTypicals, median, type TypicalMonth } from '../typical';
 
 const month = (key: string, spend: Record<string, number>, qualifies = true): TypicalMonth => ({
   month: key,
@@ -109,5 +109,33 @@ describe('typical per category (doc 07 §2-§3, P0-15b, P5-1)', () => {
       month('2026-02', {}),
     ]);
     expect(result.typical.get('food')).toBe(300);
+  });
+});
+
+describe('categorySpend (doc 07 §2, T-40)', () => {
+  const row = (id: string, amount: number, over: Partial<Parameters<typeof categorySpend>[0][number]> = {}) => ({
+    id,
+    kind: 'out' as const,
+    amount: paise(amount),
+    categoryId: 'food',
+    excludeFromTypical: false,
+    backOfId: null,
+    ...over,
+  });
+
+  test('money out less money back, by category', () => {
+    const rows = [row('a', 500), row('b', 200), row('c', 100, { kind: 'back', backOfId: 'a' }), row('d', 40, { categoryId: 'health' })];
+    expect([...categorySpend(rows, new Set())]).toEqual([['food', 600], ['health', 40]]);
+  });
+
+  test('leaves out flagged rows, bill payments and the money back on a bill payment', () => {
+    const rows = [
+      row('flagged', 900, { excludeFromTypical: true }),
+      row('bill', 800),
+      row('billBack', 300, { kind: 'back', backOfId: 'bill' }),
+      row('plain', 100),
+      row('none', 50, { categoryId: null }),
+    ];
+    expect([...categorySpend(rows, new Set(['bill']))]).toEqual([['food', 100]]);
   });
 });
