@@ -55,6 +55,25 @@ export const ERROR_MESSAGES: Record<string, string> = {
   check_superseded: 'A newer balance check replaced this one, so this fix cannot be undone',  // P3-T07 (plan copy; Phase 3 copy batch approved in advance by the owner, 2026-12-26)
   startup_check_failed: 'Your data needs a check before the app can open',
   newer_schema: 'This data was created by a newer version of the app',
+  // Phase 5 copy batch, gate G5 (BD-70; docs/build/design/phase-5-ui-brief.md §8.1).
+  bill_name: 'Give this bill a short name',
+  bill_amount: 'Enter an amount for this bill',
+  bill_cadence: 'Choose monthly, quarterly or yearly',
+  bill_due_day: 'Choose a day from the first to the twenty-eighth',
+  bill_next_due_range: 'Choose a date the calendar allows, no more than a year ahead',
+  bill_next_due_settled: 'That date is already paid or skipped. Choose a later date',
+  bill_kind_fields: 'Choose a category for a bill you pay, or where the money goes for a regular move',
+  bill_accounts_distinct: 'Paid from and Moves to must be different accounts',
+  bill_account_inactive: 'That account is archived or cannot be used. Choose another one',
+  occurrence_resolved: 'This bill date is already paid or skipped',
+  occurrence_not_found: 'That bill date is no longer there. Open the bill again',
+  link_not_candidate: 'That payment does not fit this bill. Pick another one',
+  limit_on_repeating_category: 'This category repeats, so it cannot have a limit. Add it as a regular bill instead',
+  limit_exists: 'This category already has a limit. Change that one instead',
+  limit_category_ineligible: 'A limit can be set on your spending categories only',
+  category_has_limit: 'This category has a limit. Remove the limit before marking it as repeating',
+  account_has_bills: 'A regular bill uses this account, so it cannot be deleted. Change the account on the bill first',
+  account_has_active_bills: 'This account pays a regular bill. Move or turn off the bill first.',
 };
 
 function messageFor(rule: string): string {

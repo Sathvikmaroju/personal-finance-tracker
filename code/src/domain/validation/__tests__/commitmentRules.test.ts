@@ -2,21 +2,9 @@
  * Bill validation and the terms-change rule (Phase 5 Task 4; G-45, P5-6, PL5-5, PL5-11, PL5-25).
  */
 import type { Account, Category, CommitmentId } from '../../entities';
-import { ERROR_MESSAGES } from '../../errors';
 import { paise } from '../../money';
 import type { Commitment } from '../../planning';
 import { isTermsChange, validateCommitment, type CommitmentDraft } from '../commitmentRules';
-
-// Gate G5 (plan Task 10 step 4): the main thread adds the approved messages to domain/errors.ts. `validationError`
-// throws for a rule with no message, so a stand-in is registered here; `??=` leaves a real message in place.
-beforeAll(() => {
-  for (const rule of [
-    'bill_name', 'bill_amount', 'bill_cadence', 'bill_due_day', 'bill_next_due_range', 'bill_next_due_settled',
-    'bill_kind_fields', 'bill_accounts_distinct', 'bill_account_inactive',
-  ]) {
-    ERROR_MESSAGES[rule] ??= `stand-in for ${rule}`;
-  }
-});
 
 const AT = '2026-08-16T12:00:00+05:30';
 
