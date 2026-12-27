@@ -5,7 +5,7 @@ import type { Account, AccountId, CommitmentId } from '../../entities';
 import { paise, ZERO_MONEY, type Money } from '../../money';
 import { periodRange } from '../../periods';
 import type { Commitment, MatchCandidate, OccurrenceStatus, OccurrenceView } from '../../planning';
-import { cardAmountDue, cardDues, unpaidCardPaid } from '../cardDues';
+import { cardAmountDue, cardAmountDueFor, cardDues, cardOwedAt, unpaidCardPaid } from '../cardDues';
 
 const cid = (s: string) => s as CommitmentId;
 const rs = (rupees: number): Money => paise(rupees * 100);
@@ -207,5 +207,34 @@ describe('cardDues', () => {
   test('unpaidCardPaid sums only open dates inside the range', () => {
     const views = [occurrence('a', '2026-09-01', rs(1)), occurrence('a', '2026-09-02', rs(2), 'dueNow'), occurrence('a', '2026-09-03', rs(4))];
     expect(unpaidCardPaid(views, '2026-09-01', '2026-09-02')).toBe(rs(3));
+  });
+});
+
+describe('what a card owed at the end of a date (PL5-29, the card test’s inputs)', () => {
+  const later = [
+    { date: '2026-08-18', amount: rs(1000), fromAccountId: 'bank', toAccountId: 'c' },
+    { date: '2026-08-20', amount: rs(2000), fromAccountId: 'c', toAccountId: null },
+  ];
+  // The derived balance of an owed account is negative: the card owes Rs 5,000 now.
+  const owedAt = cardOwedAt(['c'], new Map([['c', paise(-500000)]]), later);
+
+  test('the rows dated after the date are taken back out of the live balance', () => {
+    expect(owedAt('c', '2026-08-20')).toBe(rs(5000));
+    expect(owedAt('c', '2026-08-19')).toBe(rs(3000));
+    expect(owedAt('c', '2026-08-17')).toBe(rs(4000));
+  });
+
+  test('the amount due at D: owed at D − 1, early payments added back, unpaid card-paid bills to D', () => {
+    const amount = cardAmountDueFor({
+      cardId: 'c',
+      dueDate: '2026-08-20',
+      periodStart: '2026-08-01',
+      owedAt,
+      payments: [
+        { id: 'p' as never, kind: 'move', date: '2026-08-18', amount: rs(1000), payeeId: null, categoryId: null, fromAccountId: 'bank', toAccountId: 'c' },
+      ],
+      cardPaid: [occurrence('net', '2026-08-05', rs(500)), occurrence('gym', '2026-08-25', rs(700))],
+    });
+    expect(amount).toBe(rs(4500));
   });
 });

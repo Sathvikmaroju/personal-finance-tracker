@@ -4,9 +4,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { balancesFromInputs } from '../../domain/balance';
 import type { RowChange } from '../../domain/changeSet';
-import { SYSTEM_IDS, type Account, type Transaction } from '../../domain/entities';
+import { SYSTEM_IDS, type Account, type CommitmentId, type OccurrenceId, type Transaction, type TransactionId } from '../../domain/entities';
 import { constraintViolation, notFound } from '../../domain/errors';
 import { paise, type Money } from '../../domain/money';
+import type { StoredOccurrence } from '../../domain/planning';
 import { err, ok } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
 import { countingExecutor, type Counted } from '../../testfixtures/countingExecutor';
@@ -15,6 +16,7 @@ import { loadDataset } from '../../testfixtures/load';
 import { initializeDatabase } from '../bootstrap';
 import { accountRepository, accountSnapshot } from '../repositories/accountRepository';
 import { categoryRepository } from '../repositories/categoryRepository';
+import { commitmentRepository, occurrenceSnapshot } from '../repositories/commitmentRepository';
 import { metaRepository } from '../repositories/metaRepository';
 import { transactionRepository } from '../repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../sqlite/nodeSqliteDatabase';
@@ -64,6 +66,7 @@ const tx = (over: Partial<Transaction> & Pick<Transaction, 'id' | 'kind' | 'amou
   ...over,
 });
 
+const noRowsPlan: WritePlan = { touchedAccountIds: [], insertedTransactions: [] };
 const BANK = idFor(101);
 const CASH = idFor(102);
 
@@ -842,5 +845,142 @@ describe('WritePlan updates, deletes and other rows; total_changes() (phase-2 Ta
       expect(causeOf({ name: 'amount 300000 for Shop', message: 'x' })).toBe('unknown');
       expect(causeOf({ name: '', message: 'x' })).toBe('unknown');
     });
+  });
+});
+
+describe('Writer and bill rows (M3, INV-08)', () => {
+  const RENT = idFor(900) as CommitmentId;
+  const paid = spendOf(1);
+  function spendOf(n: number): Transaction {
+    return tx({ id: idFor(200 + n), kind: 'out', amount: paise(1000), fromAccountId: BANK, categoryId: 'not_recorded', essential: true, repeating: false });
+  }
+  const linked: StoredOccurrence = {
+    id: idFor(901) as OccurrenceId,
+    commitmentId: RENT,
+    dueDate: '2026-08-05',
+    expected: paise(1000),
+    status: 'matched',
+    transactionId: idFor(201) as TransactionId,
+    matchedAt: AT,
+  };
+  const unlinked: StoredOccurrence = { ...linked, status: 'upcoming', transactionId: null, matchedAt: null };
+  const change = (before: StoredOccurrence | null, after: StoredOccurrence | null): RowChange => ({
+    table: 'commitment_occurrences',
+    id: (before ?? after)!.id,
+    before: before && occurrenceSnapshot(before),
+    after: after && occurrenceSnapshot(after),
+  });
+  const deletePlan = (otherRows: RowChange[] = []): WritePlan => ({
+    touchedAccountIds: [BANK],
+    insertedTransactions: [],
+    deletedTransactions: [paid],
+    otherRows,
+  });
+  const rowsNow = () => commitmentRepository(db).stored();
+  const unchanged = async (rows: StoredOccurrence[]) => {
+    expect(await transactionRepository(db).getById(paid.id)).toEqual(paid);
+    expect(await rowsNow()).toEqual(rows);
+    expect(await metaRepository(db).canonicalVersion()).toBe(1);
+  };
+
+  beforeEach(async () => {
+    expect((await writer.write(planFor(paid), insert(paid))).ok).toBe(true);
+    await commitmentRepository(db).insert({
+      id: RENT,
+      name: 'Rent',
+      kind: 'out',
+      payeeId: null,
+      categoryId: foodId,
+      accountId: BANK,
+      toAccountId: null,
+      expected: paise(1000),
+      cadence: 'monthly',
+      anchor: '2026-08-05',
+      isActive: true,
+      createdAt: AT,
+      updatedAt: AT,
+    });
+  });
+
+  test('deleting a transaction a stored row holds, without declaring the row, is INV-08 and changes nothing', async () => {
+    await commitmentRepository(db).insertStored(linked);
+    const fn = jest.fn((ex: SqlExecutor) => transactionRepository(ex).deleteById(paid.id));
+    const r = await writer.write(deletePlan(), fn);
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-08', recordIds: [linked.id] });
+    expect(fn).not.toHaveBeenCalled();
+    await unchanged([linked]);
+    expect(await db.all('SELECT rule, table_name, record_id FROM diagnostics_log')).toEqual([
+      { rule: 'INV-08', table_name: 'commitment_occurrences', record_id: linked.id },
+    ]);
+  });
+
+  test('a declared update that still holds the deleted transaction is INV-08', async () => {
+    await commitmentRepository(db).insertStored(linked);
+    const same = { ...linked, expected: paise(900) };
+    const r = await writer.write(deletePlan([change(linked, same)]), async (ex) => {
+      await commitmentRepository(ex).updateStored(same);
+      await transactionRepository(ex).deleteById(paid.id);
+    });
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-08', recordIds: [linked.id] });
+    await unchanged([linked]);
+  });
+
+  test('with the row declared as unlinked, the delete commits', async () => {
+    await commitmentRepository(db).insertStored(linked);
+    const r = await writer.write(deletePlan([change(linked, unlinked)]), async (ex) => {
+      await commitmentRepository(ex).updateStored(unlinked);
+      await transactionRepository(ex).deleteById(paid.id);
+    });
+    expect(r.ok).toBe(true);
+    expect(await rowsNow()).toEqual([unlinked]);
+  });
+
+  test('with the row declared as deleted, the delete commits', async () => {
+    await commitmentRepository(db).insertStored(linked);
+    const r = await writer.write(deletePlan([change(linked, null)]), async (ex) => {
+      await commitmentRepository(ex).deleteStored(linked.id);
+      await transactionRepository(ex).deleteById(paid.id);
+    });
+    expect(r.ok).toBe(true);
+    expect(await rowsNow()).toEqual([]);
+  });
+
+  test('after the statements: a row stored as matched with no transaction is INV-08 and is not kept', async () => {
+    const bad: StoredOccurrence = { ...linked, transactionId: null };
+    const r = await writer.write({ ...noRowsPlan, otherRows: [change(null, bad)] }, (ex) => commitmentRepository(ex).insertStored(bad));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-08', recordIds: [bad.id] });
+    await unchanged([]);
+  });
+
+  test('after the statements: a link to a missing transaction is INV-08 where no foreign key stops it', async () => {
+    await db.run('PRAGMA foreign_keys = OFF');
+    const bad: StoredOccurrence = { ...linked, transactionId: idFor(999) as TransactionId };
+    const r = await writer.write({ ...noRowsPlan, otherRows: [change(null, bad)] }, (ex) => commitmentRepository(ex).insertStored(bad));
+    expect(r.ok === false && r.error).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-08', recordIds: [bad.id] });
+    await unchanged([]);
+  });
+
+  test('a new row cannot take a link before the old row lets it go: the unique index refuses it, nothing changes', async () => {
+    await commitmentRepository(db).insertStored(linked);
+    const next: StoredOccurrence = { ...linked, id: idFor(902) as OccurrenceId, dueDate: '2026-09-05' };
+    const r = await writer.write({ ...noRowsPlan, otherRows: [change(null, next), change(linked, unlinked)] }, async (ex) => {
+      await commitmentRepository(ex).insertStored(next);
+      await commitmentRepository(ex).updateStored(unlinked);
+    });
+    expect(r.ok === false && r.error).toMatchObject({ type: 'StorageError' });
+    await unchanged([linked]);
+  });
+
+  test('an ordinary save issues no bill statement; a delete issues exactly one lookup of held transactions', async () => {
+    const counted = countingExecutor(db);
+    const counting = createWriter(counted.executor, { clock });
+    const billReads = () => counted.reads.filter((r) => /commitment_occurrences/.test(r.sql));
+    const second = spendOf(2);
+    expect((await counting.write(planFor(second), insert(second))).ok).toBe(true);
+    expect(billReads()).toHaveLength(0);
+    counted.reset();
+    const r = await counting.write(deletePlan(), (ex) => transactionRepository(ex).deleteById(paid.id));
+    expect(r.ok).toBe(true);
+    expect(billReads()).toHaveLength(1);
   });
 });

@@ -10,6 +10,7 @@ import {
   type TransactionKind,
 } from '../../domain/entities';
 import { paise, type Money } from '../../domain/money';
+import type { MatchCandidate } from '../../domain/planning';
 import type { FigureRow, ReportRow } from '../../domain/reports';
 import type { HhMm, IsoDate, IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
@@ -164,6 +165,37 @@ export interface BackAmount {
   amount: Money;
 }
 
+/** The keys of the payments that may match a bill (P5-4, PL5-5), inside `start` to `end`, both included. */
+export interface BillCandidateQuery {
+  start: IsoDate;
+  end: IsoDate;
+  /** `out` rows with one of these payees. */
+  payeeIds: readonly PayeeId[];
+  /** `out` rows with one of these categories. */
+  categoryIds: readonly CategoryId[];
+  /** `move` rows into one of these accounts. */
+  toAccountIds: readonly AccountId[];
+}
+
+/** A balance input with its date, so that the domain can take later rows back out of a balance. */
+export type DatedBalanceInput = BalanceInput & { date: IsoDate };
+
+/** A spending row for a category's typical month (PL5-19). */
+export interface TypicalRow {
+  id: TransactionId;
+  kind: 'out' | 'back';
+  date: IsoDate;
+  amount: Money;
+  /** For money back, the purchase's category (a back row stores none). */
+  categoryId: CategoryId | null;
+  excludeFromTypical: boolean;
+}
+
+/** Ids per statement in `byIds`. */
+const ID_CHUNK = 500;
+/** Rows per statement in `billCandidates`. */
+const CANDIDATE_CHUNK = 500;
+
 /** Ids per statement in `backAmountsFor`. */
 const BACKS_CHUNK = 500;
 
@@ -204,12 +236,58 @@ const mapFigureRow = (r: FigureQueryRow): FigureRow => ({
   toAccountId: r.to_account_id,
 });
 
+const CANDIDATE_COLUMNS = `t.id, t.kind, t.amount_paise, t.date, t.payee_id, t.category_id, t.from_account_id, t.to_account_id`;
+
+type CandidateQueryRow = Pick<
+  TransactionRow,
+  'id' | 'kind' | 'amount_paise' | 'date' | 'payee_id' | 'category_id' | 'from_account_id' | 'to_account_id'
+>;
+
+/**
+ * `billCandidates` selects `out` and `move` rows only. `byIds` gives whatever kind a held row has now: a stored row
+ * only needs its date and amount, and no matching rule takes a held or other-kind row.
+ */
+const mapCandidateRow = (r: CandidateQueryRow): MatchCandidate => ({
+  id: r.id,
+  kind: kindFromText(r.kind) as MatchCandidate['kind'],
+  date: r.date,
+  amount: paise(r.amount_paise),
+  payeeId: r.payee_id,
+  categoryId: r.category_id,
+  fromAccountId: r.from_account_id,
+  toAccountId: r.to_account_id,
+});
+
+type TypicalQueryRow = Pick<TransactionRow, 'id' | 'kind' | 'amount_paise' | 'date' | 'category_id' | 'exclude_from_typical'> & {
+  row_no: number;
+};
+
+const mapTypicalRow = (r: TypicalQueryRow): TypicalRow => ({
+  id: r.id,
+  kind: kindFromText(r.kind) as TypicalRow['kind'],
+  date: r.date,
+  amount: paise(r.amount_paise),
+  categoryId: r.category_id,
+  excludeFromTypical: boolFromInt(r.exclude_from_typical, 'transactions.exclude_from_typical'),
+});
+
 /** What one chunked period read selects. Both selects name `t.date` and `t.rowid AS row_no`: the keyset. */
 interface ReadShape {
   columns: string;
   join: string;
   chunk: number;
+  /** An extra condition with no bound value. */
+  only?: string;
 }
+const TYPICAL_SHAPE: ReadShape = {
+  columns:
+    `t.id, t.kind, t.amount_paise, t.date, ` +
+    `CASE WHEN t.kind = 'back' THEN p.category_id ELSE t.category_id END AS category_id, t.exclude_from_typical`,
+  join: ` LEFT JOIN transactions p ON p.id = t.back_of_id`,
+  chunk: REPORT_CHUNK,
+  // The unary + keeps the planner on `idx_tx_date`, which also gives the order.
+  only: `+t.kind IN ('out', 'back')`,
+};
 const REPORT_SHAPE: ReadShape = {
   columns:
     `t.id, t.kind, t.amount_paise, t.date, t.from_account_id, t.to_account_id, t.category_id, t.payee_id, ` +
@@ -261,6 +339,7 @@ function buildPeriodQuery(
 ): { sql: string; params: SqlValue[] } {
   const where = [`t.kind <> 'start'`, 't.date >= ?', 't.date <= ?'];
   const params: SqlValue[] = [start, after?.date ?? end];
+  if (shape.only !== undefined) where.push(shape.only);
   hideAccounts(hideAccountIds, where, params);
   if (after !== undefined) {
     where.push('(t.date < ? OR t.rowid > ?)');
@@ -293,6 +372,45 @@ async function readPeriod<R extends { date: IsoDate; row_no: number }, T>(
     if (rows.length < shape.chunk) return found;
     after = rows[rows.length - 1];
   }
+}
+
+/**
+ * One chunk of `billCandidates`, or null when every key list is empty. The unary + keeps the planner on `idx_tx_date`
+ * (date range and order), so no chunk is sorted.
+ */
+function buildCandidateQuery(
+  q: BillCandidateQuery,
+  after?: { date: IsoDate; row_no: number },
+): { sql: string; params: SqlValue[] } | null {
+  const keys: string[] = [];
+  const keyParams: SqlValue[] = [];
+  const spend: string[] = [];
+  const oneOf = (column: string, values: readonly string[], into: string[]) => {
+    if (values.length === 0) return;
+    into.push(`+${column} IN (${marksFor(values)})`);
+    keyParams.push(...values);
+  };
+  oneOf('t.payee_id', q.payeeIds, spend);
+  oneOf('t.category_id', q.categoryIds, spend);
+  if (spend.length > 0) keys.push(`(+t.kind = 'out' AND (${spend.join(' OR ')}))`);
+  const moves: string[] = [];
+  oneOf('t.to_account_id', q.toAccountIds, moves);
+  if (moves.length > 0) keys.push(`(+t.kind = 'move' AND ${moves[0]})`);
+  if (keys.length === 0) return null;
+
+  const where = ['t.date >= ?', 't.date <= ?', `(${keys.join(' OR ')})`];
+  const params: SqlValue[] = [q.start, after?.date ?? q.end, ...keyParams];
+  if (after !== undefined) {
+    where.push('(t.date < ? OR t.rowid > ?)');
+    params.push(after.date, after.row_no);
+  }
+  params.push(CANDIDATE_CHUNK);
+  return {
+    sql:
+      `SELECT ${CANDIDATE_COLUMNS}, t.rowid AS row_no FROM transactions t ` +
+      `WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.rowid LIMIT ?`,
+    params,
+  };
 }
 
 /**
@@ -378,6 +496,24 @@ export interface TransactionRepository {
    * from or to account is in `ids`, each row once, in no set order. Every amount passes `paise()`.
    */
   balanceInputs(ids: readonly AccountId[]): Promise<BalanceInput[]>;
+  /**
+   * The payments that may match a bill (PL5-4, PL5-5): `out` rows by payee or category and `move` rows into the
+   * targets, in no set order for the caller. One statement per 500 rows; none when every key list is empty.
+   */
+  billCandidates(q: BillCandidateQuery): Promise<MatchCandidate[]>;
+  /** The rows with these ids, whatever their date (M7); 500 ids per statement, none for no ids. */
+  byIds(ids: readonly TransactionId[]): Promise<MatchCandidate[]>;
+  /**
+   * The dated balance inputs of the rows after `date` that touch any of `accountIds`, each once, in no set order.
+   * `start` rows are left out: an opening balance stands for what was there before the app's history, so it is never
+   * "later" than a date, though it is dated the day the account was added.
+   */
+  rowsAfter(accountIds: readonly AccountId[], date: IsoDate): Promise<DatedBalanceInput[]>;
+  /**
+   * The `out` and `back` rows from `start` to `end`, both included, for a category's typical month; `hideAccountIds`
+   * hides rows as `reportRows` does (PL4-9). One statement per 500 rows.
+   */
+  typicalRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<TypicalRow[]>;
   /** The `back` rows that point at `parentId`, ordered by id. */
   listBacksOf(parentId: TransactionId): Promise<Transaction[]>;
   /** The amount of every `back` row of any of `parentIds`, in no set order; 500 ids per statement, none for no ids. */
@@ -471,6 +607,43 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
       );
       return rows.map((r) => ({ amount: paise(r.amount_paise), fromAccountId: r.from_account_id, toAccountId: r.to_account_id }));
     },
+    async billCandidates(q) {
+      const found: MatchCandidate[] = [];
+      let after: { date: IsoDate; row_no: number } | undefined;
+      for (;;) {
+        const query = buildCandidateQuery(q, after);
+        if (query === null) return found;
+        const rows = await ex.all<CandidateQueryRow & { row_no: number }>(query.sql, query.params);
+        for (const r of rows) found.push(mapCandidateRow(r));
+        if (rows.length < CANDIDATE_CHUNK) return found;
+        after = rows[rows.length - 1];
+      }
+    },
+    async byIds(ids) {
+      const found: MatchCandidate[] = [];
+      for (let from = 0; from < ids.length; from += ID_CHUNK) {
+        const chunk = ids.slice(from, from + ID_CHUNK);
+        // Only the "?" placeholders are built; every value is bound.
+        const rows = await ex.all<CandidateQueryRow>(
+          `SELECT ${CANDIDATE_COLUMNS} FROM transactions t WHERE t.id IN (${marksFor(chunk)})`,
+          chunk,
+        );
+        for (const r of rows) found.push(mapCandidateRow(r));
+      }
+      return found;
+    },
+    async rowsAfter(accountIds, date) {
+      if (accountIds.length === 0) return [];
+      // Each arm of the OR is answered by its own (account, date) index.
+      const marks = marksFor(accountIds);
+      const rows = await ex.all<Pick<TransactionRow, 'date' | 'amount_paise' | 'from_account_id' | 'to_account_id'>>(
+        `SELECT date, amount_paise, from_account_id, to_account_id FROM transactions ` +
+          `WHERE kind <> 'start' AND ((from_account_id IN (${marks}) AND date > ?) OR (to_account_id IN (${marks}) AND date > ?))`,
+        [...accountIds, date, ...accountIds, date],
+      );
+      return rows.map((r) => ({ date: r.date, amount: paise(r.amount_paise), fromAccountId: r.from_account_id, toAccountId: r.to_account_id }));
+    },
+    typicalRows: (start, end, hideAccountIds) => readPeriod(ex, TYPICAL_SHAPE, mapTypicalRow, start, end, hideAccountIds),
     async listBacksOf(parentId) {
       const rows = await ex.all<TransactionRow>(
         `SELECT ${COLUMNS} FROM transactions WHERE kind = 'back' AND back_of_id = ? ORDER BY id`,

@@ -5,28 +5,34 @@
  *   0. run the caller's `prepare(tx)`: it reads every precondition through `tx` and returns the plan and the
  *      statements (P1-SR finding 1). An `err` from it rolls back and is returned unchanged, with no log row,
  *   1. check every amount the write stores (INV-15), check the plan's shape, and check that every declared `before`
- *      and deleted row is the stored row; then read the balance of every account the plan names (before),
+ *      and deleted row is the stored row; refuse a delete of a transaction that a stored bill row holds unless the
+ *      plan declares that row (INV-08); then read the balance of every account the plan names (before),
  *   2. read `total_changes()`, run the caller's writes, read `total_changes()` again,
  *   3. read the balances again (after) and assert INV-01: after = before + the plan's delta, exactly,
  *   4. reject any undeclared change (the change count must equal the declared rows; phase-2 Task 7, P1-SR finding 3),
  *      read every stored row back, every deleted ID as absent and every declared other row as its `after`, then
- *      assert the row invariants of the STORED rows over their `back` ledger,
+ *      assert the row invariants of the STORED rows over their `back` ledger, and INV-08 over the stored bill rows
+ *      of every bill whose rows the write changes,
  *   5. bump `canonical_version`.
  * A failed assertion throws, so the transaction rolls back and nothing is left behind. The
  * `diagnostics_log` row is written AFTER that rollback, outside the transaction, so it survives.
  * It holds a rule code and record IDs only (doc 20 §3).
  *
+ * INV-08 costs nothing on a write that neither changes a bill row nor deletes a transaction; a delete issues one
+ * lookup of the rows that hold the deleted transactions (Phase 5 Task 9, M3). Undo writes pass through the same check.
+ *
  * Balances come from the lean read (phase-2 Task 4, P1-SR finding 2, BD-33): the amount and the two account columns
  * of each touched row, summed in domain/. The INV-01 assertion itself is never skipped or weakened (doc 30, doc 21 §3).
  */
 import type { ChangeSet, RowChange, RowSnapshot } from '../domain/changeSet';
-import type { AccountId, Transaction, TransactionId } from '../domain/entities';
-import { invariantViolation, storageError, type DomainError } from '../domain/errors';
-import { assertBalanceIdentity, checkRows } from '../domain/invariants';
+import type { AccountId, CommitmentId, Transaction, TransactionId } from '../domain/entities';
+import { invariantViolation, storageError, type DomainError, type InvariantViolation } from '../domain/errors';
+import { assertBalanceIdentity, assertOccurrenceRows, checkRows } from '../domain/invariants';
 import { ZERO_MONEY, type Money } from '../domain/money';
 import { balancesFromInputs, planDeltas } from '../domain/balance';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock } from '../domain/time';
+import { commitmentRepository } from './repositories/commitmentRepository';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
 import { metaRepository } from './repositories/metaRepository';
 import { rowSnapshotRepository } from './repositories/rowSnapshotRepository';
@@ -162,6 +168,40 @@ async function loadLedger(
   return [...ledger.values()];
 }
 
+/**
+ * A stored row that holds a deleted transaction must be declared, as deleted or as no longer holding it. Otherwise
+ * `ON DELETE SET NULL` would leave a `matched` row with no transaction (M3).
+ */
+async function assertHeldRowsDeclared(tx: SqlExecutor, deleted: readonly Transaction[], billRows: readonly RowChange[]): Promise<void> {
+  if (deleted.length === 0) return;
+  const removed = new Set<TransactionId>(deleted.map((t) => t.id));
+  for (const row of await commitmentRepository(tx).storedByTransactions([...removed])) {
+    const change = billRows.find((c) => c.id === row.id);
+    const released =
+      change !== undefined &&
+      (change.after === null || !removed.has(change.after.matched_transaction_id as TransactionId));
+    if (!released) throw new InvariantAbort({ invariant: 'INV-08', recordIds: [row.id] });
+  }
+}
+
+/** INV-08 over what is stored for every bill whose rows the write changed, with the transactions those rows hold. */
+async function assertStoredBillRows(tx: SqlExecutor, billRows: readonly RowChange[]): Promise<void> {
+  if (billRows.length === 0) return;
+  const bills = new Set<CommitmentId>(
+    billRows.flatMap((c) => [c.before, c.after].flatMap((row) => (row === null ? [] : [row.commitment_id as CommitmentId]))),
+  );
+  const rows = await commitmentRepository(tx).stored([...bills]);
+  const held = await transactionRepository(tx).byIds(rows.flatMap((r) => (r.transactionId === null ? [] : [r.transactionId])));
+  try {
+    assertOccurrenceRows(rows, new Map(held.map((t) => [t.id, t])));
+  } catch (e) {
+    // The asserter throws the DomainError itself; here it must roll back and be logged like any other invariant.
+    const failed = e as Partial<InvariantViolation>;
+    if (failed.type !== 'InvariantViolation') throw e;
+    throw new InvariantAbort({ invariant: failed.invariant!, recordIds: failed.recordIds! });
+  }
+}
+
 /** One queue per database, so two writers on one connection still never overlap their transactions. */
 const queues = new WeakMap<SqlDatabase, WriteQueue>();
 
@@ -216,6 +256,9 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       if (found === null || !sameRow(row, found)) throw mismatch([row.id]);
     }
 
+    const billRows = otherRows.filter((c) => c.table === 'commitment_occurrences');
+    await assertHeldRowsDeclared(tx, deleted, billRows);
+
     // Assert every account the declared rows name, not only the caller's list.
     const deltas = planDeltas(inserted, updated, deleted);
     const accounts = [...new Set<AccountId>([...plan.touchedAccountIds, ...deltas.keys()])];
@@ -268,6 +311,8 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       if (orphans.length > 0) throw new InvariantAbort({ invariant: 'INV-11', recordIds: orphans.map((b) => b.id) });
     }
 
+    await assertStoredBillRows(tx, billRows);
+
     const canonicalVersion = await metaRepository(tx).bumpCanonicalVersion();
     return {
       value,
@@ -282,7 +327,7 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       await diagnosticsRepository(db).log({
         event: 'invariant_failure',
         rule: f.invariant,
-        tableName: f.invariant === 'INV-01' ? 'accounts' : 'transactions',
+        tableName: f.invariant === 'INV-01' ? 'accounts' : f.invariant === 'INV-08' ? 'commitment_occurrences' : 'transactions',
         recordId: f.recordIds[0] ?? null,
         loggedAt: deps.clock.nowTimestamp(),
         durationMs: null,

@@ -2,9 +2,10 @@
  * Card dues (Phase 5 Task 5; PL5-6, PL5-30, P5-12, D-20, P1-12a, FX-06, BD-01). A card with an active move bill has no
  * due of its own: the bill is its due.
  */
+import { balancesFromInputs, type BalanceInput } from '../balance';
 import type { Account, AccountId } from '../entities';
 import { addDays } from '../listing';
-import { ZERO_MONEY, addMoney, compareMoney, sumMoney, type Money } from '../money';
+import { ZERO_MONEY, addMoney, compareMoney, subtractMoney, sumMoney, type Money } from '../money';
 import type { PeriodRange } from '../periods';
 import {
   CARD_WINDOW_AFTER_DAYS,
@@ -30,6 +31,40 @@ export function unpaidCardPaid(occurrences: readonly OccurrenceView[], periodSta
   );
 }
 
+/**
+ * What a card owed at the end of a date (positive means owed): the live balance with the later rows taken back out.
+ * `later` holds every row of the cards, opening balances aside (they were owed before any date), dated after some day
+ * on or before every date asked for.
+ */
+export function cardOwedAt(
+  cardIds: readonly AccountId[],
+  balanceNow: ReadonlyMap<AccountId, Money>,
+  later: readonly (BalanceInput & { date: IsoDate })[],
+): (cardId: AccountId, date: IsoDate) => Money {
+  return (cardId, date) => {
+    const since = balancesFromInputs(cardIds, later.filter((t) => t.date > date));
+    return subtractMoney(since.get(cardId) ?? ZERO_MONEY, balanceNow.get(cardId) ?? ZERO_MONEY);
+  };
+}
+
+/** `cardAmountDue` of one card at D = `dueDate`, from its rows. `cardPaid` holds that card's card-paid occurrences. */
+export function cardAmountDueFor(i: {
+  cardId: AccountId;
+  dueDate: IsoDate;
+  periodStart: IsoDate;
+  owedAt: (cardId: AccountId, date: IsoDate) => Money;
+  payments: readonly MatchCandidate[];
+  cardPaid: readonly OccurrenceView[];
+}): Money {
+  const from = addDays(i.dueDate, -CARD_WINDOW_BEFORE_DAYS);
+  const early = i.payments.filter((t) => movesInto(t, i.cardId) && t.date >= from && t.date < i.dueDate);
+  return cardAmountDue(
+    i.owedAt(i.cardId, addDays(i.dueDate, -1)),
+    sumMoney(early.map((t) => t.amount)),
+    unpaidCardPaid(i.cardPaid, i.periodStart, i.dueDate),
+  );
+}
+
 export function cardDues(i: {
   cards: readonly Account[];
   moveBillTargets: ReadonlySet<AccountId>;
@@ -48,14 +83,16 @@ export function cardDues(i: {
   for (const card of i.cards) {
     if (card.subtype !== 'card' || card.isArchived || card.dueDay === null || i.moveBillTargets.has(card.id)) continue;
     const dueDate = dayInPeriod(card.dueDay, i.period);
-    const unpaid = unpaidCardPaid(
-      i.occurrences.filter((o) => paidFrom.get(o.commitmentId) === card.id),
-      i.period.start,
+    const cardPaid = i.occurrences.filter((o) => paidFrom.get(o.commitmentId) === card.id);
+    const unpaid = unpaidCardPaid(cardPaid, i.period.start, dueDate);
+    const amountDue = cardAmountDueFor({
+      cardId: card.id,
       dueDate,
-    );
-    const from = addDays(dueDate, -CARD_WINDOW_BEFORE_DAYS);
-    const early = i.payments.filter((t) => movesInto(t, card.id) && t.date >= from && t.date < dueDate);
-    const amountDue = cardAmountDue(i.owedAt(card.id, addDays(dueDate, -1)), sumMoney(early.map((t) => t.amount)), unpaid);
+      periodStart: i.period.start,
+      owedAt: i.owedAt,
+      payments: i.payments,
+      cardPaid,
+    });
     const window = { before: CARD_WINDOW_BEFORE_DAYS, after: CARD_WINDOW_AFTER_DAYS };
     const paid = bestPayment(i.payments, dueDate, amountDue, window, (t) => movesInto(t, card.id));
     const owed = i.owedNow.get(card.id) ?? ZERO_MONEY;
