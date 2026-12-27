@@ -593,12 +593,13 @@ export function categoryTypicals(months: readonly TypicalMonth[]): { qualifying:
 
 ```ts
 // promised.ts (M-12, M-13, D-20, FX-07, FX-28; PL5-14, PL5-15, PL5-16)
-export function promised(i: { occurrences: readonly OccurrenceView[]; cardDues: readonly CardDue[]; horizon: IsoDate; activeBills: number; anyCardOwing: boolean }): Promised;
+export function promised(i: { commitments: readonly BillKind[]; occurrences: readonly OccurrenceView[]; cardDues: readonly CardDue[]; horizon: IsoDate; activeBills: number; anyCardOwing: boolean }): Promised;
 // items: bill and move occurrences with status upcoming|dueNow|overdue, not cardPaid, dueDate ≤ horizon (overdue from any earlier period: P5-7), plus each card due with counted > 0
 // total = Σ items, exactly; known = activeBills > 0 || anyCardOwing
 export function leftToSpend(available: Money | null, p: Promised, buffer: Money): LeftToSpend | null;  // null with no accounts (FX-28, checked first)
 export interface SheetLines { bills: { amount: Money; count: number }; moves: { commitmentId: CommitmentId; dueDate: IsoDate; amount: Money; paidOn: IsoDate | null }[]; cards: { accountId: AccountId; dueDate: IsoDate; amount: Money; paidOn: IsoDate | null }[] }
-export function sheetLines(p: Promised, occurrences: readonly OccurrenceView[], cardDues: readonly CardDue[], horizon: IsoDate): SheetLines;
+export function sheetLines(p: Promised, occurrences: readonly OccurrenceView[], cardDues: readonly CardDue[], horizon: IsoDate, context: { commitments: readonly BillKind[]; periodStart: IsoDate }): SheetLines;
+// BillKind = Pick<Commitment, 'id' | 'kind' | 'isActive'> over every bill (Task 8: OccurrenceView carries no kind; Task 14 passes BillState.commitments)
 // prototype 1811-1815: bills = plain (not move, not card-paid) items; moves and cards list paid ones too with amount 0; Σ bills + moves + cards = p.total
 ```
 
