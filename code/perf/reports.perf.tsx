@@ -60,14 +60,14 @@ const BUDGET_P95_MS: Record<ReadName | 'refresh', number> = { home: 150, overvie
  */
 const PINNED: Record<Size, Record<ReadName, Cost>> = {
   1000: {
-    home: { reads: 6, rows: 499, cells: 3024 },
-    overview: { reads: 7, rows: 515, cells: 6607 },
-    whereItGoes: { reads: 7, rows: 77, cells: 913 },
+    home: { reads: 6, rows: 499, cells: 3025 },
+    overview: { reads: 7, rows: 515, cells: 6608 },
+    whereItGoes: { reads: 7, rows: 77, cells: 914 },
   },
   10000: {
-    home: { reads: 8, rows: 4837, cells: 29052 },
-    overview: { reads: 16, rows: 4853, cells: 63001 },
-    whereItGoes: { reads: 7, rows: 419, cells: 5359 },
+    home: { reads: 8, rows: 4837, cells: 29053 },
+    overview: { reads: 16, rows: 4853, cells: 63002 },
+    whereItGoes: { reads: 7, rows: 419, cells: 5360 },
   },
 };
 

@@ -118,6 +118,28 @@ test('SQL-AGG and REPORT-ARITH allow counts, date bounds, domain arithmetic and 
   ])).toEqual([]);
 });
 
+// Phase 5 Task 2: the planning services and their view models join REPORT-ARITH.
+const PLAN_FILES = [
+  ...['planService', 'limitService', 'commitmentService', 'billState'].map((m) => `src/application/${m}.ts`),
+  ...['planModel', 'commitmentsModel', 'commitmentEditorModel', 'billModel', 'limitsModel'].map((m) => `src/app/viewmodels/${m}.ts`),
+];
+test.each(PLAN_FILES.flatMap((p) => MONEY_NAMES.map((n) => [p, n])))('REPORT-ARITH covers %s importing %s', (p, n) => {
+  expect(rules([{ path: p, source: `import { ${n} } from '../domain/money';` }])).toContain('REPORT-ARITH');
+});
+
+test('REPORT-ARITH leaves domain arithmetic and clean planning files alone', () => {
+  expect(scanSources([
+    { path: 'src/domain/x.ts', source: "import { addMoney } from '../domain/money';" },
+    ...PLAN_FILES.map((p) => ({ path: p, source: "import { isZero, type Money } from '../domain/money';" })),
+  ])).toEqual([]);
+});
+
+test('check.js --scan-only passes on the real tree', () => {
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'check.js'), '--scan-only'], { encoding: 'utf8' });
+  expect(result.stderr).toBe('');
+  expect(result.status).toBe(0);
+});
+
 test('NET-PKG fails on expo-updates', () => {
   expect(scanPackageJson({ dependencies: { 'expo-updates': '~1.0.0' } }).map((v) => v.rule)).toEqual(['NET-PKG']);
 });

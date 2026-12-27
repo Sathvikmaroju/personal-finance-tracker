@@ -722,7 +722,13 @@ describe('preferencesRepository (BD-34)', () => {
       showNotes: true,
       decimals: 2,
       onboardingDone: false,
+      bufferPaise: 0,
     });
+  });
+
+  test('reads the stored buffer as Money', async () => {
+    await db.run('UPDATE preferences SET buffer_paise = 200000 WHERE id = 1');
+    expect((await preferencesRepository(db).get()).bufferPaise).toBe(200000);
   });
 
   test('setHideAll and setOnboardingDone write one row each and read back', async () => {

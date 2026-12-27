@@ -1,5 +1,6 @@
 import type { RowSnapshot } from '../../domain/changeSet';
 import type { Palette, Preferences, Theme } from '../../domain/entities';
+import { paise } from '../../domain/money';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
 import { RowDecodeError } from './rowDecodeError';
@@ -17,9 +18,10 @@ interface PreferencesRow {
   show_notes: number;
   decimals: number;
   onboarding_done: number;
+  buffer_paise: number;
 }
 
-const COLUMNS = 'hide_all, theme, palette, month_start_day, year_start_month, show_notes, decimals, onboarding_done';
+const COLUMNS = 'hide_all, theme, palette, month_start_day, year_start_month, show_notes, decimals, onboarding_done, buffer_paise';
 
 const THEMES: readonly string[] = ['system', 'light', 'dark'];
 const PALETTES: readonly string[] = ['sage', 'warm', 'sophisticated', 'emerald', 'midnight', 'berry', 'ink', 'slate'];
@@ -39,6 +41,7 @@ export function mapPreferencesRow(r: PreferencesRow): Preferences {
     showNotes: boolFromInt(r.show_notes, 'preferences.show_notes'),
     decimals: r.decimals,
     onboardingDone: boolFromInt(r.onboarding_done, 'preferences.onboarding_done'),
+    bufferPaise: paise(r.buffer_paise),
   };
 }
 

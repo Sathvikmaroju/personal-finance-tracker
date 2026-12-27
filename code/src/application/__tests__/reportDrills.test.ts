@@ -13,7 +13,7 @@
 import { categoryRepository } from '../../data/repositories/categoryRepository';
 import { SYSTEM_IDS, type CategoryId } from '../../domain/entities';
 import { paise } from '../../domain/money';
-import type { ExplainId, MetricResult, MonthKey } from '../../domain/reports';
+import type { MetricResult, MonthKey, ReportExplainId } from '../../domain/reports';
 import { ANCHOR_DATE } from '../../testfixtures/clock';
 import type { DatasetSpec } from '../../testfixtures/dataset';
 import { buildD02 } from '../../testfixtures/d02';
@@ -28,7 +28,7 @@ import type { CategoryRowView } from '../reportService';
 
 jest.setTimeout(120000);
 
-const EXPLAIN_IDS: readonly ExplainId[] = ['notRecordedOut', 'notRecordedIn', 'kept', 'keptPct', 'topThree'];
+const EXPLAIN_IDS: readonly ReportExplainId[] = ['notRecordedOut', 'notRecordedIn', 'kept', 'keptPct', 'topThree'];
 
 /** Changes a loaded dataset before the walk, and proves the change took effect. */
 type Prepare = (loaded: LoadedDataset) => Promise<void>;

@@ -21,10 +21,11 @@ const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-commun
 // service and view models get every figure from domain/. COUNT and MIN/MAX on dates stay allowed.
 const SQL_AGG_RE = /\b(SUM|TOTAL|AVG)\s*\(/i;
 const REPORT_ARITH_FILES = new Set([
-  'src/application/reportService.ts',
-  ...['homeModel', 'reportsHubModel', 'overviewModel', 'whereItGoesModel', 'categoryReportModel', 'drillListModel'].map(
-    (m) => `src/app/viewmodels/${m}.ts`,
-  ),
+  ...['reportService', 'planService', 'limitService', 'commitmentService', 'billState'].map((m) => `src/application/${m}.ts`),
+  ...[
+    'homeModel', 'reportsHubModel', 'overviewModel', 'whereItGoesModel', 'categoryReportModel', 'drillListModel',
+    'planModel', 'commitmentsModel', 'commitmentEditorModel', 'billModel', 'limitsModel',
+  ].map((m) => `src/app/viewmodels/${m}.ts`),
 ]);
 // Any import or re-export clause from domain/money, and any require or dynamic import of it.
 const MONEY_CLAUSE_RE = /\b(?:import|export)\b([^;]*?)\bfrom\s*['"][^'"]*domain\/money['"]/g;

@@ -17,11 +17,26 @@ export type OverviewTimeline = 'month';
 /** PL4-9 (Awaiting owner 4): false = rows that touch only archived accounts are hidden, as in the Transactions list (P1-14, BD-54). */
 export const ARCHIVED_ONLY_ROWS_IN_REPORTS = false;
 
-export type InsufficientReason = 'noIncome' | 'noSpending' | 'noCategorised' | 'needMonths';
+export type InsufficientReason = 'noIncome' | 'noSpending' | 'noCategorised' | 'needMonths' | 'noAccounts' | 'noBills';
 
 export type DataState = { kind: 'ok' } | { kind: 'insufficient'; reason: InsufficientReason } | { kind: 'suppressed' };
 
-export type ExplainId = 'notRecordedOut' | 'notRecordedIn' | 'kept' | 'keptPct' | 'topThree';
+export type ExplainId =
+  | 'notRecordedOut'
+  | 'notRecordedIn'
+  | 'kept'
+  | 'keptPct'
+  | 'topThree'
+  // The Plan panels (PL5-14, PL5-31).
+  | 'promised'
+  | 'leftToSpend'
+  | 'monthlyLoad'
+  | 'setAside';
+
+/** The Plan panels, served by the plan service (Task 14), never by `ReportService.explain`. */
+export type PlanExplainId = 'promised' | 'leftToSpend' | 'monthlyLoad' | 'setAside';
+/** The panels `ReportService.explain` serves. */
+export type ReportExplainId = Exclude<ExplainId, PlanExplainId>;
 
 /** The rows behind a figure. Serializable, because it travels as a navigation param. */
 export interface DrillQuery {
@@ -38,8 +53,8 @@ export interface MetricResult<V = Money> {
   readonly value: V | null;
   readonly basis: 'spending' | 'money';
   readonly period: PeriodRange;
-  /** Phase 4 has no estimate (PL4-3); Phase 5 widens it. */
-  readonly isEstimate: false;
+  /** True for Promised and Left to spend (PL5-26): label it, and never add it to an actual (T-49, T-92). */
+  readonly isEstimate: boolean;
   readonly dataState: DataState;
   /** Null only with an explain id (doc 08 §9). */
   readonly drillQuery: DrillQuery | null;
@@ -76,7 +91,15 @@ export type FigureRow = Pick<ReportRow, 'kind' | 'amount' | 'date' | 'fromAccoun
 export interface ExplanationPanel {
   readonly id: ExplainId;
   readonly period: PeriodRange;
-  readonly lines: readonly { readonly key: string; readonly amount: Money | null; readonly drillQuery: DrillQuery | null; readonly date?: IsoDate }[];
+  readonly lines: readonly {
+    readonly key: string;
+    readonly amount: Money | null;
+    readonly drillQuery: DrillQuery | null;
+    readonly date?: IsoDate;
+    /** Plan panels only (PL5-14). */
+    readonly status?: 'paid' | 'due' | 'dueNow' | 'overdue';
+    readonly ref?: 'available' | 'bills' | 'bill' | 'move' | 'card' | 'buffer' | 'left';
+  }[];
   readonly dataState: DataState;
 }
 
@@ -85,13 +108,13 @@ export function okMetric<V = Money>(
   value: V,
   period: PeriodRange,
   drillQuery: DrillQuery | null,
-  options: { basis?: 'spending' | 'money'; explain?: ExplainId } = {},
+  options: { basis?: 'spending' | 'money'; explain?: ExplainId; estimate?: true } = {},
 ): MetricResult<V> {
   return {
     value,
     basis: options.basis ?? 'spending',
     period,
-    isEstimate: false,
+    isEstimate: options.estimate ?? false,
     dataState: { kind: 'ok' },
     drillQuery,
     explain: options.explain ?? null,

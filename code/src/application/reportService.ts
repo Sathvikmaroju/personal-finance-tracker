@@ -48,7 +48,7 @@ import {
   okMetric,
   type DataState,
   type DrillQuery,
-  type ExplainId,
+  type ReportExplainId,
   type ExplanationPanel,
   type FigureRow,
   type MetricResult,
@@ -175,7 +175,7 @@ export interface ReportService {
   monthsWithData(): Promise<string[]>;
   completeMonths(): Promise<number>;
   /** Input lines only: the sheet shows the total from the figure itself (Task 11). */
-  explain(id: ExplainId, month: MonthKey): Promise<ExplanationPanel>;
+  explain(id: ReportExplainId, month: MonthKey): Promise<ExplanationPanel>;
   drillDown(query: DrillQuery, cursor?: TransactionCursor): Promise<TransactionPage>;
   drillTotal(query: DrillQuery): Promise<DrillTotal>;
   /** Session record for T-68: the Home prompt showed for these accounts today. */
@@ -556,6 +556,8 @@ export function createReportService(
             ],
           };
         }
+        // Compile-time guard: the only id left here is 'topThree'; a new report id must get its own branch.
+        id satisfies 'topThree';
         const state = topThreeMetric(f, rows, range).dataState;
         return {
           ...base,

@@ -41,6 +41,14 @@ type AccountRoutes = {
   TransactionList: { filter: TransactionListFilter };
 };
 
+/** The Plan screens (Phase 5 Task 2). They live on the Plan stack and on the Settings stack. */
+export type PlanRoutes = {
+  Commitments: undefined;
+  CommitmentEditor: { commitmentId?: string } | undefined;
+  Bill: { commitmentId: string };
+  Limits: undefined;
+};
+
 export type HomeStackParamList = ReportRoutes & AccountRoutes & { Home: undefined };
 
 export type TransactionsStackParamList = {
@@ -49,7 +57,7 @@ export type TransactionsStackParamList = {
 };
 
 /** The category editor's "Spent" row opens CategoryReport on this stack, and its rows open TransactionDetail. */
-export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail'> & {
+export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail'> & PlanRoutes & {
   Settings: undefined;
   AccountSetup: undefined;
   AccountEditor: { accountId?: string } | undefined;
@@ -60,7 +68,12 @@ export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'Tran
   Limitations: undefined;
 };
 
-export type ReportsStackParamList = ReportRoutes & AccountRoutes & { ReportsHub: undefined };
+export type ReportsStackParamList = ReportRoutes &
+  AccountRoutes & { ReportsHub: undefined; LimitsReport: undefined; Limits: undefined };
+
+export type PlanStackParamList = PlanRoutes &
+  AccountRoutes &
+  Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail' | 'DrillList'> & { Plan: undefined };
 
 /** Tab route names differ from the stack roots (`Home`, `Transactions`, `ReportsHub`, `Settings`), so a bare `navigate('Home')` is never ambiguous. */
 export type RootTabParamList = {
@@ -68,6 +81,8 @@ export type RootTabParamList = {
   TransactionsTab: NavigatorScreenParams<TransactionsStackParamList>;
   ReportsTab: NavigatorScreenParams<ReportsStackParamList>;
   SettingsTab: NavigatorScreenParams<SettingsStackParamList>;
+  /** Registered in Task 27. */
+  PlanTab: NavigatorScreenParams<PlanStackParamList>;
 };
 
 declare global {

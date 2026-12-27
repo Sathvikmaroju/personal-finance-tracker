@@ -25,8 +25,11 @@ const KEPT = {
   definition: 'Money received minus money spent. The percentage is that amount out of the money received.',
 };
 
-/** Title and definition per panel (brief §5.8). */
-const COPY: Record<ExplainId, { title: string; definition: string }> = {
+type PlanExplainId = 'promised' | 'leftToSpend' | 'monthlyLoad' | 'setAside';
+type Copy = { title: string; definition: string };
+
+/** Title and definition per panel (brief §5.8). The Plan panels have no copy until the approved batch (gate G5). */
+const COPY: Record<Exclude<ExplainId, PlanExplainId>, Copy> & Partial<Record<PlanExplainId, Copy>> = {
   notRecordedOut: {
     title: 'Spent but not recorded',
     definition:
@@ -150,7 +153,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
   };
   const totalLine: Line = {
     id: 'total',
-    label: id === 'topThree' ? 'Categorised spending' : COPY[id].title,
+    label: id === 'topThree' ? 'Categorised spending' : (COPY[id]?.title ?? ''),
     value: money(total, kept),
     strong: true,
   };
@@ -173,7 +176,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
   return (
     <>
       <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
-        {COPY[id].definition}
+        {COPY[id]?.definition}
       </Text>
       <View style={{ backgroundColor: colors.sunken, borderRadius: radius.md, paddingHorizontal: space[16], paddingVertical: space[8] }}>
         {lines.map((line, i) => (
@@ -216,7 +219,7 @@ function PanelLoading() {
  */
 export function ExplanationSheet({ visible, id, panel, onClose, onRetry, ...rest }: Props) {
   return (
-    <BottomSheet visible={visible} title={COPY[id].title} onRequestClose={onClose}>
+    <BottomSheet visible={visible} title={COPY[id]?.title ?? ''} onRequestClose={onClose}>
       {panel !== null ? (
         <PanelBody panel={panel} {...rest} />
       ) : onRetry ? (

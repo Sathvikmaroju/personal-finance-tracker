@@ -75,8 +75,8 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
  * category list, the purchase lookup and seven columns, and reads 2,000 rows a statement.
  */
 const PINNED_HOME: Record<Size, Cost> = {
-  1000: { reads: 11, rows: 1518, cells: 6200 },
-  10000: { reads: 13, rows: 14856, cells: 59228 },
+  1000: { reads: 11, rows: 1518, cells: 6201 },
+  10000: { reads: 13, rows: 14856, cells: 59229 },
 };
 
 function unwrap<T>(r: Result<T>): T {

@@ -1,5 +1,5 @@
 import { paise } from '../money';
-import { ARCHIVED_ONLY_ROWS_IN_REPORTS, insufficientMetric, okMetric, type DrillQuery } from '../reports';
+import { ARCHIVED_ONLY_ROWS_IN_REPORTS, insufficientMetric, okMetric, type DrillQuery, type ExplanationPanel } from '../reports';
 
 const period = { start: '2026-08-01', end: '2026-08-31' };
 const drill: DrillQuery = { range: period, scope: 'spent', categoryIds: ['cat-food', 'cat-rent'] };
@@ -22,6 +22,23 @@ describe('report contracts (Phase 4 Task 1; doc 26 §8-§9)', () => {
     expect(m.basis).toBe('money');
     expect(m.explain).toBe('kept');
     expect(m.drillQuery).toBeNull();
+  });
+
+  it('an estimate is flagged and survives a JSON round-trip (PL5-26, T-49)', () => {
+    const m = okMetric(paise(500), period, null, { estimate: true, explain: 'leftToSpend' });
+    expect(m.isEstimate).toBe(true);
+    expect(m.explain).toBe('leftToSpend');
+    expect(JSON.parse(JSON.stringify(m))).toEqual(m);
+  });
+
+  it('a Plan panel line may carry a status and a ref (PL5-14, PL5-31)', () => {
+    const panel: ExplanationPanel = {
+      id: 'promised',
+      period,
+      lines: [{ key: 'bill-1', amount: paise(500), drillQuery: null, date: '2026-08-05', status: 'dueNow', ref: 'bill' }],
+      dataState: { kind: 'insufficient', reason: 'noBills' },
+    };
+    expect(panel.lines[0]).toMatchObject({ status: 'dueNow', ref: 'bill' });
   });
 
   it('insufficientMetric keeps the value null: never a substitute', () => {

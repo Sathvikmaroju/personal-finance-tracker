@@ -6,6 +6,9 @@ export type AccountId = string;
 export type CategoryId = string;
 export type TransactionId = string;
 export type PayeeId = string;
+export type CommitmentId = string & { readonly __brand: 'CommitmentId' };
+export type OccurrenceId = string & { readonly __brand: 'OccurrenceId' };
+export type LimitId = string & { readonly __brand: 'LimitId' };
 
 export type AccountClass = 'asset' | 'owed' | 'system';
 /** `loan` stays in the schema but is rejected in P0 (D-03c, EX-07). */
@@ -83,7 +86,7 @@ export interface BalanceCheck {
 export type Theme = 'system' | 'light' | 'dark';
 export type Palette = 'sage' | 'warm' | 'sophisticated' | 'emerald' | 'midnight' | 'berry' | 'ink' | 'slate';
 
-/** The preferences row (doc 03 §10): only the columns Phase 2 reads. Show paise and follow-system wait for G-60. */
+/** The preferences row (doc 03 §10): only the columns the app reads. Show paise and follow-system wait for G-60. */
 export interface Preferences {
   readonly hideAll: boolean;
   readonly theme: Theme;
@@ -93,6 +96,8 @@ export interface Preferences {
   readonly showNotes: boolean;
   readonly decimals: number;
   readonly onboardingDone: boolean;
+  /** Kept back from Left to spend (doc 06 M-13, PL5-13). */
+  readonly bufferPaise: Money;
 }
 
 /** Fixed IDs of the system rows seeded in schema v1 (doc 03 §14). */
