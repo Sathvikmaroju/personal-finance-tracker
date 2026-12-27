@@ -5,14 +5,15 @@
 ## Current position
 
 - **Phase:** 4 (Reporting foundation)
-- **Task:** T26 polish and accessibility review, then the Phase 4 close (whole-phase review, quiet perf re-measure)
-- **Status:** [~] T01-T25 committed
+- **Task:** Phase 4 close: small carried fixes, whole-phase review, quiet perf re-measure
+- **Status:** [~] T01-T26 committed
 - **Updated:** 2026-12-27
 
 ## Next action
 
 Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/plans/phase-4.md. Gate G4 is a main-thread copy approval in Task 5 (flagged REVIEW WHEN AWAKE).
 - Home full load at 10k rows: 242/300 ms (p50/p95) after T15; after the lean Home read 93/100 ms in the full check (two agents running) vs doc 21's 150 ms. A quiet re-measure is due at the Phase 4 close.
+- Phase 4 phone checks (Task 26 polish review; Jest does no layout): see docs/build/tasks/P4-T26.md "Phone checks" and the column-chart check. Please run them on the phone with the next build.
 - BD-63 ("Left to spend" on Home moves to Phase 5), BD-64 (date headers on the category drill-down), BD-65 (categories speak "repeats"; no "This month" for Money-in) and PL4-7 (must-pay by category flag, Spec conflict 7) logged by me in design doc 32. Please review.
 - Phase 4 gate G4: I approved the copy batch (docs/build/design/phase-4-ui-brief.md §8: NC4-1..32, ND4-1..11) and every OQ4 default, incl. whole percents with "under 1%" (departs from prototype 1317 / doc 13 §9 so shares add to 100), report totals unsigned except Kept and negatives, visible chart captions, and the version line "Version 1.0 · Built for Android". Please review.
 - Phase 4 plan approved by me under (c) after an adversarial review (docs/build/plans/phase-4.md "Decided" and "Adversarial pass"). Your calls, each built behind one switch with a default: (1) G-30 Overview trend/multi-month left out (`OverviewTimeline = 'month'`); (3) G-40 reliability surfaces built but off (`RELIABILITY_RULE = null`; the doc 31 G-40 row is stale); (4) archived-only rows hidden in reports, so list = Home = R-01 (PL4-9, P1-14 over doc 18 L112); (5) Must-pay by category flag (PL4-7, prototype) vs by row (doc 06 M-08); (6) shares when categorised spending is 0 or less shown as insufficient (PL4-8); (7) EX-10 BLOCKING: T-55 (P0) needs Typical M-17/M-18, scheduled in Phase 6 — build them in Phase 5? Interim: no comparison line at 3+ months.
@@ -62,7 +63,7 @@ Groups (max 4 agents at once, reviewers included): A 1 · B 2/3/4 · C 5/6/7 · 
 - [x] T23 Reports acceptance and Group C
 - [x] T24 "Done when": every figure drills exactly; report read gate
 - [x] T25 Reports tab, stacks and the screen-state sweep
-- [ ] T26 Polish and accessibility review
+- [x] T26 Polish and accessibility review
 
 ## Phase 3 tasks (plan: docs/build/plans/phase-3.md, approved by owner 2026-12-26)
 
@@ -119,6 +120,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 2718 passed, perf 25 (after P4-T26 layout fixes).
+- 2026-12-27: `npm run check` → exit 0, 2707 passed, perf 25 (after P4-T26 a11y extension).
+- 2026-12-27: `npm run check` → exit 0, 2672 passed, perf 25 (after P4-T26 skeletons and focus hook).
 - 2026-12-27: `npm run check` → exit 0, 2664 passed, perf 25 (after P4-T25).
 - 2026-12-27: `npm run check` → exit 0, 2601 passed, perf 25 (after P4-T24; the perf gate grew from 19 to 25).
 - 2026-12-27: `npm run check` → exit 0, 2595 passed, perf 19 (after P4-T23).
