@@ -22,15 +22,9 @@ import {
 } from '../../viewmodels/reportsHubModel';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 
-/**
- * `Accounts` is not yet on the Reports stack in `routes.ts`: Task 25 adds it there (brief §4). Only the "gaps" banner
- * opens it, and that is held behind G-40.
- */
-type Routes = ReportsStackParamList & { Accounts: undefined };
-
 /** Route `ReportsHub` (S-15), the Reports tab root. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<Routes, 'ReportsHub'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<ReportsStackParamList, 'ReportsHub'>, 'navigate' | 'addListener' | 'isFocused'>;
 };
 
 /**

@@ -10,7 +10,7 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { PressOverlay } from '../../components/PressOverlay';
 import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
-import type { HomeStackParamList } from '../../navigation/routes';
+import type { ReportRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useAddSheet } from '../add/AddSheetHost';
@@ -32,7 +32,7 @@ import { MoneyBackSheet } from './MoneyBackSheet';
  * opens the add sheet in edit mode (S-09) with the row this screen has read. A row that no longer exists shows "Deleted" (4404). Errors show inline.
  */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener'>;
+  navigation: Pick<NativeStackNavigationProp<Pick<ReportRoutes, 'TransactionDetail'>, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener'>;
   route: { params: { id: string } };
 };
 

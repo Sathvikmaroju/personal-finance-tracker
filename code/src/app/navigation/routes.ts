@@ -18,7 +18,7 @@ export type TransactionListFilter = {
 
 /**
  * The report screens (Phase 4 Task 1). They live on the Reports stack and on the Home stack, because Home's Spent
- * opens Overview where the user is (FX-14). No screen is registered until its task builds it.
+ * opens Overview where the user is (FX-14).
  */
 export type ReportRoutes = {
   Overview: { month: MonthKey };
@@ -29,8 +29,11 @@ export type ReportRoutes = {
   TransactionDetail: { id: string };
 };
 
-export type HomeStackParamList = ReportRoutes & {
-  Home: undefined;
+/**
+ * The account screens. They live on the Home stack and on the Reports stack (the hub's "Check a balance" opens
+ * Accounts), with the list that AccountDetail's "See all transactions" opens.
+ */
+type AccountRoutes = {
   Accounts: undefined;
   Outside: undefined;
   AccountDetail: { accountId: string };
@@ -38,12 +41,15 @@ export type HomeStackParamList = ReportRoutes & {
   TransactionList: { filter: TransactionListFilter };
 };
 
+export type HomeStackParamList = ReportRoutes & AccountRoutes & { Home: undefined };
+
 export type TransactionsStackParamList = {
   Transactions: undefined;
   TransactionDetail: { id: string };
 };
 
-export type SettingsStackParamList = {
+/** The category editor's "Spent" row opens CategoryReport on this stack, and its rows open TransactionDetail. */
+export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail'> & {
   Settings: undefined;
   AccountSetup: undefined;
   AccountEditor: { accountId?: string } | undefined;
@@ -54,13 +60,12 @@ export type SettingsStackParamList = {
   Limitations: undefined;
 };
 
-export type ReportsStackParamList = { ReportsHub: undefined } & ReportRoutes;
+export type ReportsStackParamList = ReportRoutes & AccountRoutes & { ReportsHub: undefined };
 
-/** Tab route names differ from the stack roots (`Home`, `Transactions`, `Settings`), so a bare `navigate('Home')` is never ambiguous. */
+/** Tab route names differ from the stack roots (`Home`, `Transactions`, `ReportsHub`, `Settings`), so a bare `navigate('Home')` is never ambiguous. */
 export type RootTabParamList = {
   HomeTab: NavigatorScreenParams<HomeStackParamList>;
   TransactionsTab: NavigatorScreenParams<TransactionsStackParamList>;
-  /** Registered in Phase 4 Task 25. */
   ReportsTab: NavigatorScreenParams<ReportsStackParamList>;
   SettingsTab: NavigatorScreenParams<SettingsStackParamList>;
 };

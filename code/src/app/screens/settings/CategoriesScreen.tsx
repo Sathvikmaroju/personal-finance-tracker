@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { CategoryWithUsage } from '../../../application/categoryService';
 import type { CategoryId } from '../../../domain/entities';
@@ -9,7 +10,9 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { formatMoneyRow } from '../../format/money';
 import type { SettingsStackParamList } from '../../navigation/routes';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
+import { useTheme } from '../../theme/ThemeProvider';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
+import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'Categories'>;
@@ -62,6 +65,17 @@ export function CategoriesScreen({ navigation }: Props) {
   const reload = useReloadOnFocus(navigation, load);
   useReloadOnWrite(navigation, () => void reload());
 
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  const waiting = data === null && !failed;
+  useEffect(() => {
+    if (!waiting) {
+      setShowSkeleton(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowSkeleton(true), SKELETON_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   if (failed) {
     return (
       <ScreenBody>
@@ -69,7 +83,7 @@ export function CategoriesScreen({ navigation }: Props) {
       </ScreenBody>
     );
   }
-  if (data === null) return <ScreenBody>{null}</ScreenBody>;
+  if (data === null) return <ScreenBody>{showSkeleton ? <CategoriesSkeleton /> : null}</ScreenBody>;
   const { rows, totals } = data;
 
   const sections = [
@@ -111,5 +125,20 @@ export function CategoriesScreen({ navigation }: Props) {
       ))}
       <Button label="Create a category" onPress={() => navigation.navigate('CategoryEditor')} />
     </ScreenBody>
+  );
+}
+
+/** The loading shape: the intro, a section heading and its card of rows. */
+function CategoriesSkeleton() {
+  const { colors, space, radius } = useTheme();
+  const bar = (width: `${number}%`, height: number) => (
+    <View style={{ width, height, borderRadius: radius.sm, backgroundColor: colors.sunken }} />
+  );
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading" style={{ gap: space[8] }}>
+      {bar('90%', 44)}
+      {bar('30%', 18)}
+      {bar('100%', 320)}
+    </View>
   );
 }

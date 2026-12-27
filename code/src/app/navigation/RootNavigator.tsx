@@ -19,22 +19,38 @@ import { OutsideScreen } from '../screens/accounts/OutsideScreen';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
+import { CategoryReportScreen } from '../screens/reports/CategoryReportScreen';
+import { DrillListScreen } from '../screens/reports/DrillListScreen';
+import { OverviewScreen } from '../screens/reports/OverviewScreen';
+import { ReportsHubScreen } from '../screens/reports/ReportsHubScreen';
+import { SplitScreen } from '../screens/reports/SplitScreen';
+import { WhereItGoesScreen } from '../screens/reports/WhereItGoesScreen';
+import { AboutScreen } from '../screens/settings/AboutScreen';
 import { AccountSetupScreen } from '../screens/settings/AccountSetupScreen';
 import { CategoriesScreen } from '../screens/settings/CategoriesScreen';
 import { CategoryEditorScreen } from '../screens/settings/CategoryEditorScreen';
+import { LimitationsScreen } from '../screens/settings/LimitationsScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { TransactionDetailScreen } from '../screens/transactions/TransactionDetailScreen';
 import { TransactionsScreen } from '../screens/transactions/TransactionsScreen';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { AppTabBar } from './AppTabBar';
-import type { HomeStackParamList, RootTabParamList, SettingsStackParamList, TransactionsStackParamList } from './routes';
+import type {
+  HomeStackParamList,
+  ReportRoutes,
+  ReportsStackParamList,
+  RootTabParamList,
+  SettingsStackParamList,
+  TransactionsStackParamList,
+} from './routes';
 import { StackHeader } from './StackHeader';
 import { TabBarHeightProvider } from './TabBarHeight';
 
 const Tabs = createBottomTabNavigator<RootTabParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
 const TransactionsStack = createNativeStackNavigator<TransactionsStackParamList>();
+const ReportsStack = createNativeStackNavigator<ReportsStackParamList>();
 const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 
 const stackScreenOptions = { header: StackHeader, animation: 'default' } as const;
@@ -48,6 +64,13 @@ function HomeRoot({ navigation }: { navigation: ComponentProps<typeof HomeScreen
     </View>
   );
 }
+
+/** Header titles that come from the params (Phase 4 brief §4). CategoryReport starts plain and takes the category name. */
+const splitOptions = ({ route }: { route: { params: ReportRoutes['Split'] } }) => ({
+  title: route.params.essential ? 'Must-pay' : 'Flexible',
+});
+const drillOptions = ({ route }: { route: { params: ReportRoutes['DrillList'] } }) => ({ title: route.params.title });
+const categoryReportOptions = { title: 'Category' } as const;
 
 /** Titles from brief §5. A name that the screen knows (an account or category) is set by that screen with `setOptions`. */
 function HomeStackScreens() {
@@ -64,6 +87,11 @@ function HomeStackScreens() {
       />
       <HomeStack.Screen name="TransactionList" component={TransactionsScreen} options={{ title: 'Transactions' }} />
       <HomeStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
+      <HomeStack.Screen name="Overview" component={OverviewScreen} options={{ title: 'Overview' }} />
+      <HomeStack.Screen name="WhereItGoes" component={WhereItGoesScreen} options={{ title: 'Where it goes' }} />
+      <HomeStack.Screen name="Split" component={SplitScreen} options={splitOptions} />
+      <HomeStack.Screen name="CategoryReport" component={CategoryReportScreen} options={categoryReportOptions} />
+      <HomeStack.Screen name="DrillList" component={DrillListScreen} options={drillOptions} />
     </HomeStack.Navigator>
   );
 }
@@ -74,6 +102,30 @@ function TransactionsStackScreens() {
       <TransactionsStack.Screen name="Transactions" component={TransactionsScreen} options={{ title: 'Transactions' }} />
       <TransactionsStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
     </TransactionsStack.Navigator>
+  );
+}
+
+/** The report screens (brief §4), and the account screens behind the hub's "Check a balance". */
+function ReportsStackScreens() {
+  return (
+    <ReportsStack.Navigator initialRouteName="ReportsHub" screenOptions={stackScreenOptions}>
+      <ReportsStack.Screen name="ReportsHub" component={ReportsHubScreen} options={{ title: 'Reports' }} />
+      <ReportsStack.Screen name="Overview" component={OverviewScreen} options={{ title: 'Overview' }} />
+      <ReportsStack.Screen name="WhereItGoes" component={WhereItGoesScreen} options={{ title: 'Where it goes' }} />
+      <ReportsStack.Screen name="Split" component={SplitScreen} options={splitOptions} />
+      <ReportsStack.Screen name="CategoryReport" component={CategoryReportScreen} options={categoryReportOptions} />
+      <ReportsStack.Screen name="DrillList" component={DrillListScreen} options={drillOptions} />
+      <ReportsStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
+      <ReportsStack.Screen name="Accounts" component={AccountsScreen} options={{ title: 'Accounts' }} />
+      <ReportsStack.Screen name="Outside" component={OutsideScreen} options={{ title: 'Somewhere else' }} />
+      <ReportsStack.Screen name="AccountDetail" component={AccountDetailScreen} options={{ title: 'Account' }} />
+      <ReportsStack.Screen
+        name="AccountEditor"
+        component={AccountEditorScreen}
+        options={({ route }) => ({ title: route.params?.accountId ? 'Account' : 'Add an account' })}
+      />
+      <ReportsStack.Screen name="TransactionList" component={TransactionsScreen} options={{ title: 'Transactions' }} />
+    </ReportsStack.Navigator>
   );
 }
 
@@ -94,6 +146,10 @@ function SettingsStackScreens() {
         options={({ route }) => ({ title: route.params?.categoryId ? 'Category' : 'New category' })}
       />
       <SettingsStack.Screen name="Onboarding" component={OnboardingScreen} options={{ title: 'Getting started' }} />
+      <SettingsStack.Screen name="CategoryReport" component={CategoryReportScreen} options={categoryReportOptions} />
+      <SettingsStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
+      <SettingsStack.Screen name="About" component={AboutScreen} options={{ title: 'About' }} />
+      <SettingsStack.Screen name="Limitations" component={LimitationsScreen} options={{ title: 'What this cannot do' }} />
     </SettingsStack.Navigator>
   );
 }
@@ -112,7 +168,7 @@ type Props = {
 };
 
 /**
- * The navigation shell (phase-2 Task 22, BD-29, BD-35): three tabs, one native stack per tab, so each tab
+ * The navigation shell (phase-2 Task 22, BD-29, BD-35): four tabs, one native stack per tab, so each tab
  * keeps its own back stack while the user switches tabs (doc 25 §8, doc 09 §7). There is no `linking`
  * prop: deep linking is off (BD-29).
  */
@@ -154,6 +210,7 @@ export function RootNavigator({ navigationRef, startWithOnboarding = false }: Pr
               >
                 <Tabs.Screen name="HomeTab" component={HomeStackScreens} options={{ title: 'Home' }} />
                 <Tabs.Screen name="TransactionsTab" component={TransactionsStackScreens} options={{ title: 'Transactions' }} />
+                <Tabs.Screen name="ReportsTab" component={ReportsStackScreens} options={{ title: 'Reports' }} />
                 <Tabs.Screen name="SettingsTab" component={SettingsStackScreens} options={{ title: 'Settings' }} />
               </Tabs.Navigator>
             </NavigationContainer>

@@ -6,10 +6,11 @@ import { radiusFull } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
 import { useReportTabBarHeight } from './TabBarHeight';
 
-/** Prototype 3029-3033: the glyph each tab draws. */
+/** Prototype 3029-3033 (Plan, 3032, joins in Phase 5): the glyph each tab draws. */
 const TAB_GLYPH: Record<string, string> = {
   HomeTab: 'tab_home',
   TransactionsTab: 'tab_transactions',
+  ReportsTab: 'tab_reports',
   SettingsTab: 'tab_settings',
 };
 

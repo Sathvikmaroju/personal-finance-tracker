@@ -69,6 +69,39 @@ jest.mock('../../screens/onboarding/OnboardingScreen', () => {
   return { OnboardingScreen: () => <MockText>Onboarding screen</MockText> };
 });
 
+jest.mock('../../screens/reports/ReportsHubScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { ReportsHubScreen: () => <MockText>Reports hub screen</MockText> };
+});
+jest.mock('../../screens/reports/OverviewScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { OverviewScreen: () => <MockText>Overview screen</MockText> };
+});
+jest.mock('../../screens/reports/WhereItGoesScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { WhereItGoesScreen: () => <MockText>Where it goes screen</MockText> };
+});
+jest.mock('../../screens/reports/SplitScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { SplitScreen: () => <MockText>Split screen</MockText> };
+});
+jest.mock('../../screens/reports/CategoryReportScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { CategoryReportScreen: () => <MockText>Category report screen</MockText> };
+});
+jest.mock('../../screens/reports/DrillListScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { DrillListScreen: () => <MockText>Drill list screen</MockText> };
+});
+jest.mock('../../screens/settings/AboutScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { AboutScreen: () => <MockText>About screen</MockText> };
+});
+jest.mock('../../screens/settings/LimitationsScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { LimitationsScreen: () => <MockText>Limitations screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -102,12 +135,11 @@ describe('RootNavigator', () => {
     mockContainerProps.length = 0;
   });
 
-  it('shows exactly three tabs, Home, Transactions and Settings, in a tab list (C-01, BD-35)', async () => {
+  it('shows exactly four tabs, Home, Transactions, Reports and Settings, in a tab list (C-01, BD-35)', async () => {
     await renderApp();
     // A tab list is a group, not one accessible element, so it is found by its label.
     expect(screen.getByLabelText('Sections').props.accessibilityRole).toBe('tablist');
-    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Settings']);
-    expect(screen.queryByRole('tab', { name: 'Reports' })).toBeNull();
+    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Reports', 'Settings']);
     expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull();
   });
 
@@ -257,6 +289,67 @@ describe('RootNavigator', () => {
     await renderApp();
     expect(await screen.findByText('Home screen')).toBeOnTheScreen();
     expect(screen.queryByText('Onboarding screen')).toBeNull();
+  });
+
+  it('shows the hub as the Reports tab root under the header "Reports", with no Back (BD-35)', async () => {
+    await renderApp();
+    await fireEvent.press(tab('Reports'));
+    expect(tab('Reports')).toBeSelected();
+    expect(await screen.findByText('Reports hub screen')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Reports' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  const month = { month: 'this' } as const;
+  const query = { range: { start: '2026-08-01', end: '2026-08-31' }, scope: 'spent' } as const;
+  // Brief §4: route, params, header title, the screen it opens. A category name is set by its screen.
+  const REPORT_ROUTES = [
+    ['Overview', month, 'Overview', 'Overview screen'],
+    ['WhereItGoes', month, 'Where it goes', 'Where it goes screen'],
+    ['Split', { ...month, essential: true }, 'Must-pay', 'Split screen'],
+    ['Split', { ...month, essential: false }, 'Flexible', 'Split screen'],
+    ['CategoryReport', { ...month, categoryId: 'c1' }, 'Category', 'Category report screen'],
+    ['DrillList', { query, title: 'Money spent' }, 'Money spent', 'Drill list screen'],
+    ['TransactionDetail', { id: 't1' }, 'Transaction', 'Transaction detail screen'],
+  ] as const;
+  const ACCOUNT_ROUTES = [
+    ['Accounts', undefined, 'Accounts', 'Accounts screen'],
+    ['Outside', undefined, 'Somewhere else', 'Outside screen'],
+    ['AccountDetail', { accountId: 'a1' }, 'Account', 'Account detail screen'],
+    ['AccountEditor', undefined, 'Add an account', 'Account editor screen'],
+    ['AccountEditor', { accountId: 'a1' }, 'Account', 'Account editor screen'],
+    ['TransactionList', { filter: { period: 'all' } }, 'Transactions', 'Transactions list screen'],
+  ] as const;
+  const SETTINGS_ROUTES = [
+    ['About', undefined, 'About', 'About screen'],
+    ['Limitations', undefined, 'What this cannot do', 'Limitations screen'],
+    ['CategoryReport', { ...month, categoryId: 'c1' }, 'Category', 'Category report screen'],
+    ['TransactionDetail', { id: 't1' }, 'Transaction', 'Transaction detail screen'],
+  ] as const;
+  const ROUTES = [
+    ...REPORT_ROUTES.map((r) => ['HomeTab', ...r] as const),
+    ...REPORT_ROUTES.map((r) => ['ReportsTab', ...r] as const),
+    // The hub's "Check a balance" opens Accounts on the Reports stack, with everything Accounts leads to.
+    ...ACCOUNT_ROUTES.map((r) => ['ReportsTab', ...r] as const),
+    ...SETTINGS_ROUTES.map((r) => ['SettingsTab', ...r] as const),
+  ];
+
+  it.each(ROUTES)('%s registers %s %j under the header "%s"', async (stack, name, params, title, content) => {
+    await renderApp();
+    await act(async () => ref.navigate(stack, { screen: name, params, initial: false } as never));
+    expect(await screen.findByText(content)).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: title })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+  });
+
+  it('resets the Reports stack to the hub on a second re-tap, as the other tabs (PC-2)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('ReportsTab', { screen: 'Overview', params: { month: 'this' }, initial: false }));
+    expect(await screen.findByRole('header', { name: 'Overview' })).toBeOnTheScreen();
+    await fireEvent.press(tab('Reports'));
+    await fireEvent.press(tab('Reports'));
+    await waitFor(() => expect(screen.getByText('Reports hub screen')).toBeOnTheScreen());
+    expect(screen.queryByRole('header', { name: 'Overview' })).toBeNull();
   });
 
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {

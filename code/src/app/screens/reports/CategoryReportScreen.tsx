@@ -13,17 +13,17 @@ import { MonthColumns } from '../../components/MonthColumns';
 import { RevisedChip } from '../../components/RevisedChip';
 import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { HomeStackParamList } from '../../navigation/routes';
+import type { ReportRoutes } from '../../navigation/routes';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildCategoryReportModel, COLUMNS_CAPTION, LOAD_MORE, MORE_FAILED } from '../../viewmodels/categoryReportModel';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 import { buildListItems, type RowContext } from '../../viewmodels/transactionListModel';
 
-/** Route `CategoryReport { month, categoryId }` (S-32), on the Home and Reports stacks. */
+/** Route `CategoryReport { month, categoryId }` (S-32), on the Home, Reports and Settings stacks. */
 type Props = {
   navigation: Pick<
-    NativeStackNavigationProp<HomeStackParamList, 'CategoryReport'>,
+    NativeStackNavigationProp<Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail'>, 'CategoryReport'>,
     'navigate' | 'push' | 'goBack' | 'setOptions' | 'addListener' | 'isFocused'
   >;
   route: { params: { month: MonthKey; categoryId: string } };

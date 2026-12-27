@@ -18,9 +18,10 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
-import type { ReportRoutes, SettingsStackParamList } from '../../navigation/routes';
+import type { SettingsStackParamList } from '../../navigation/routes';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
+import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
@@ -28,8 +29,7 @@ import { monthFigure } from './CategoriesScreen';
 import { MergeCategorySheet } from './MergeCategorySheet';
 import { RenameCategorySheet } from './RenameCategorySheet';
 
-// "Spent" opens the category screen (brief 5.10), so this stack also needs that report route.
-type Props = NativeStackScreenProps<SettingsStackParamList & Pick<ReportRoutes, 'CategoryReport'>, 'CategoryEditor'>;
+type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
 
 /** The prototype's 12 pickable icons (2876 `icons`): the first 12 keys, `food` to `other`. */
 const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
@@ -254,6 +254,17 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
   const reload = useReloadOnFocus(navigation, load);
   useReloadOnWrite(navigation, () => void reload());
 
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  const waiting = category === undefined && !failed;
+  useEffect(() => {
+    if (!waiting) {
+      setShowSkeleton(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowSkeleton(true), SKELETON_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   if (failed) {
     return (
       <ScreenBody>
@@ -261,7 +272,7 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       </ScreenBody>
     );
   }
-  if (category === undefined) return <ScreenBody>{null}</ScreenBody>;
+  if (category === undefined) return <ScreenBody>{showSkeleton ? <EditorSkeleton /> : null}</ScreenBody>;
   if (category === null) {
     return (
       <ScreenBody>
@@ -443,6 +454,22 @@ function DeleteCategorySheet({
         {message !== undefined ? <InlineAlert>{message}</InlineAlert> : null}
       </View>
     </BottomSheet>
+  );
+}
+
+/** The loading shape of the editor: the name and switch card, then the icon grid. */
+function EditorSkeleton() {
+  const { colors, space, radius } = useTheme();
+  const bar = (width: `${number}%`, height: number) => (
+    <View style={{ width, height, borderRadius: radius.sm, backgroundColor: colors.sunken }} />
+  );
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading" style={{ gap: space[8] }}>
+      {bar('30%', 18)}
+      {bar('100%', 168)}
+      {bar('20%', 18)}
+      {bar('100%', 112)}
+    </View>
   );
 }
 
