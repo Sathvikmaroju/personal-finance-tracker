@@ -2,9 +2,12 @@
 /// <reference types="node" />
 import { canonicalDump } from '../../data/dump';
 import { buildD02 } from '../d02';
+import { buildD05 } from '../d05';
 import { buildD06 } from '../d06';
 import { buildD08 } from '../d08';
+import { buildD09 } from '../d09';
 import { buildD10 } from '../d10';
+import { buildD12 } from '../d12';
 import type { DatasetSpec } from '../dataset';
 import { sha256Hex } from '../hash';
 import { loadDataset } from '../load';
@@ -71,10 +74,33 @@ const D08_DUMP_SHA256 = '97fd0370d356d7ba5d4d8122ce61ad1e71a6fd12251d248970256a5
  */
 const D10_DUMP_SHA256 = '7518beb27acb062d861cae102d111b5dfe1c2ecee2c45285d1408306d00ea925';
 
+/**
+ * Pinned after reading each dump again (phase-4 Task 23): the cross-check of the pins in d05, d09 and d12.test.ts, row
+ * counts per table and balances in paise (equal to the manifest). All three also have 16 categories, 1 preferences row
+ * and 1 app_meta row; a table not named has no rows.
+ *
+ * D-05: 4 accounts (2 + 2 system), 6 payees, 842 transactions (774 out, 30 in, 36 move, 2 start).
+ *   Bank 95826900, Cash 27900.
+ */
+const D05_DUMP_SHA256 = '7244baae3a962a2a4284c49b9777f6a2e8358af4bb8f9c6d6a1ed845f992d7bf';
+/**
+ * D-09: 6 accounts (4 + 2 system), 25 payees, 1188 transactions (1070 out, 14 in, 67 move, 34 back, 3 start).
+ *   Bank 68690100, Card 101500 (in credit), Cash 1482100, UPI wallet 1205900.
+ */
+const D09_DUMP_SHA256 = '73c832a0474a055121c48be4b5172bec33e85d5539d98e0ffa7ba0aa6af0bdec';
+/**
+ * D-12 base: 6 accounts (4 + 2 system), 25 payees, 1147 transactions (1061 out, 13 in, 63 move, 7 back, 3 start).
+ *   Bank 60567100, Card -700500, Cash 160600, UPI wallet 916200.
+ */
+const D12_BASE_DUMP_SHA256 = 'f5f87a3872d0e8465585540ba7eba4e91e6b8e105cce1ec067bc0886becc83c6';
+
 test.each<[string, () => DatasetSpec, string]>([
+  ['D-05', () => buildD05(), D05_DUMP_SHA256],
   ['D-06', buildD06, D06_DUMP_SHA256],
   ['D-08', buildD08, D08_DUMP_SHA256],
+  ['D-09', () => buildD09(), D09_DUMP_SHA256],
   ['D-10', () => buildD10(), D10_DUMP_SHA256],
+  ['D-12 base', () => buildD12().base, D12_BASE_DUMP_SHA256],
 ])('T-93: two builds of %s give byte-identical dumps, the pinned hash and identical balances', async (_id, build, pin) => {
   const spec = build();
   const a = await loadDataset(spec);
