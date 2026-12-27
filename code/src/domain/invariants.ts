@@ -9,13 +9,17 @@
  * run over `ledger` with `rows` laid over it (a row in `rows` replaces the ledger row with its ID), so a
  * write path can check rows before they are stored. INV-06 sums backs over that combined view; INV-11 looks
  * the parent up in it by ID.
+ *
+ * `assertOccurrenceRows` (INV-08) is the one check that throws: it takes the stored rows of a bill after a write.
  */
 import { balanceOf } from './balance';
 import type { Account, AccountId, Transaction, TransactionId } from './entities';
 import { SYSTEM_IDS } from './entities';
+import { invariantViolation } from './errors';
 import { MoneyIntegrityError, ZERO_MONEY, addMoney, compareMoney, type Money } from './money';
+import type { StoredOccurrence } from './planning';
 
-export type InvariantId = 'INV-01' | 'INV-06' | 'INV-10' | 'INV-11' | 'INV-12' | 'INV-15';
+export type InvariantId = 'INV-01' | 'INV-06' | 'INV-08' | 'INV-10' | 'INV-11' | 'INV-12' | 'INV-15';
 
 export interface InvariantFailure {
   invariant: InvariantId;
@@ -120,4 +124,29 @@ export function checkLedger(accounts: readonly Account[], txs: readonly Transact
     }
   }
   return failures;
+}
+
+/**
+ * INV-08 over stored occurrence rows: one row for a bill and due date, one row for a transaction, `matched` exactly
+ * when a transaction is set, and every held transaction there (`null` or absent: it is gone). Throws an
+ * `InvariantViolation` naming the row ids of the first failure.
+ */
+export function assertOccurrenceRows(
+  rows: readonly StoredOccurrence[],
+  heldTransactions: ReadonlyMap<TransactionId, { kind: string } | null>,
+): void {
+  const dates = new Map<string, string>();
+  const holders = new Map<TransactionId, string>();
+  for (const row of rows) {
+    const date = `${row.commitmentId}|${row.dueDate}`;
+    const twin = dates.get(date);
+    if (twin !== undefined) throw invariantViolation('INV-08', [twin, row.id]);
+    dates.set(date, row.id);
+    if ((row.status === 'matched') !== (row.transactionId !== null)) throw invariantViolation('INV-08', [row.id]);
+    if (row.transactionId === null) continue;
+    const holder = holders.get(row.transactionId);
+    if (holder !== undefined) throw invariantViolation('INV-08', [holder, row.id]);
+    holders.set(row.transactionId, row.id);
+    if (!heldTransactions.get(row.transactionId)) throw invariantViolation('INV-08', [row.id]);
+  }
 }

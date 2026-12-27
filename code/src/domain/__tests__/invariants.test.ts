@@ -1,7 +1,9 @@
 import type { Account, AccountId, Transaction } from '../entities';
 import { SYSTEM_IDS } from '../entities';
 import { paise, type Money } from '../money';
-import { assertBalanceIdentity, checkLedger, checkRows } from '../invariants';
+import type { OccurrenceId, CommitmentId, TransactionId } from '../entities';
+import { assertBalanceIdentity, assertOccurrenceRows, checkLedger, checkRows } from '../invariants';
+import type { StoredOccurrence } from '../planning';
 
 const AT = '2026-08-16T12:00:00+05:30';
 
@@ -219,5 +221,52 @@ describe('checkRows on a write path (rows not yet in the ledger)', () => {
     expect(checkRows(edited, ledger).map((f) => f.invariant)).toContain('INV-06');
     const shrunk = [parentOut('p', 50000)]; // parent edited below its existing back
     expect(checkRows(shrunk, ledger).map((f) => f.invariant)).toContain('INV-06');
+  });
+});
+
+describe('assertOccurrenceRows (INV-08)', () => {
+  const stored = (id: string, dueDate: string, patch: Partial<StoredOccurrence> = {}): StoredOccurrence => ({
+    id: id as OccurrenceId,
+    commitmentId: 'bill-1' as CommitmentId,
+    dueDate,
+    expected: paise(1000),
+    status: 'skipped',
+    transactionId: null,
+    matchedAt: null,
+    ...patch,
+  });
+  const matched = (id: string, dueDate: string, transactionId: TransactionId) =>
+    stored(id, dueDate, { status: 'matched', transactionId });
+  const held = new Map<TransactionId, { kind: string } | null>([
+    ['t1', { kind: 'out' }],
+    ['gone', null],
+  ]);
+  const thrown = (rows: StoredOccurrence[]): unknown => {
+    try {
+      assertOccurrenceRows(rows, held);
+    } catch (e) {
+      return e;
+    }
+    return null;
+  };
+
+  test('good rows pass, and the same date of another bill is not a duplicate', () => {
+    const rows = [
+      matched('a', '2026-08-05', 't1'),
+      stored('b', '2026-09-05'),
+      stored('c', '2026-08-05', { commitmentId: 'bill-2' as CommitmentId, status: 'upcoming' }),
+    ];
+    expect(thrown(rows)).toBeNull();
+  });
+
+  test.each<[string, StoredOccurrence[], string[]]>([
+    ['two rows for one bill and due date', [stored('a', '2026-08-05'), stored('b', '2026-08-05')], ['a', 'b']],
+    ['one transaction on two rows', [matched('a', '2026-08-05', 't1'), matched('b', '2026-09-05', 't1')], ['a', 'b']],
+    ['matched with no transaction', [stored('a', '2026-08-05', { status: 'matched' })], ['a']],
+    ['a transaction on a row that is not matched', [stored('a', '2026-08-05', { transactionId: 't1' })], ['a']],
+    ['a held transaction that no longer exists', [matched('a', '2026-08-05', 'gone')], ['a']],
+    ['a held transaction that was not supplied', [matched('a', '2026-08-05', 'unknown')], ['a']],
+  ])('%s', (_, rows, recordIds) => {
+    expect(thrown(rows)).toMatchObject({ type: 'InvariantViolation', invariant: 'INV-08', recordIds });
   });
 });

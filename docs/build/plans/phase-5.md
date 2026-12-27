@@ -463,12 +463,12 @@ export function resolveOccurrences(i: ResolveInput): OccurrenceView[];   // sort
 export function nextUnresolved(occ: readonly OccurrenceView[], id: CommitmentId, today: IsoDate): OccurrenceView | null; // L3, PL5-11 prefill
 export function editDefaults(c: Commitment, occ: readonly OccurrenceView[], stored: readonly StoredOccurrence[], today: IsoDate, period: PeriodRange):
   { prefill: IsoDate; min: IsoDate; max: IsoDate; settledUntil: IsoDate | null };                    // PL5-11, PL5-25
-export interface FreezePlan { insert: StoredOccurrence[]; remove: StoredOccurrence[] }   // never an update or a re-date of a stored row (M2)
+export interface FreezePlan { insert: StoredOccurrence[]; update: StoredOccurrence[]; remove: StoredOccurrence[] }   // update = an open stored row a payment now matches becomes `matched` in place (same id and due date; Task 5 amendment A1); never a re-date or a copy (M2)
 export function freezeRows(i: {
   commitment: Commitment; occurrences: readonly OccurrenceView[];        // EVERY bill resolved under the OLD terms; this bill's rows are used
   stored: readonly StoredOccurrence[];                                   // this bill's stored rows
   next: { anchor: IsoDate; cadence: Cadence; expected: Money } | null;   // null = turning off
-  today: IsoDate; period: PeriodRange; newId: () => OccurrenceId; now: IsoTimestamp;
+  period: PeriodRange; newId: () => OccurrenceId;   // today and now dropped at Task 5 (unused)
 }): FreezePlan;
 export function linkCandidates(c: Commitment, dueDate: IsoDate, candidates: readonly MatchCandidate[], held: ReadonlySet<TransactionId>, today: IsoDate): MatchCandidate[]; // PL5-23
 // cardDues.ts (PL5-6, D-20, P1-12a, FX-06)
@@ -480,7 +480,8 @@ export function cardDues(i: {
   owedAt: (accountId: AccountId, date: IsoDate) => Money; // owed at the end of a date, from the card's rows
   payments: readonly MatchCandidate[];                // moves into the cards, across the period border
   occurrences: readonly OccurrenceView[];             // for unpaid card-paid occurrences dated period start..D (PL5-30)
-  period: PeriodRange; today: IsoDate;
+  commitments: readonly Commitment[];                 // A2: OccurrenceView has no account id
+  period: PeriodRange;   // today dropped at Task 5 (unused)
 }): CardDue[];
 // invariants.ts
 export function assertOccurrenceRows(rows: readonly StoredOccurrence[], heldTransactions: ReadonlyMap<TransactionId, { kind: string } | null>): void;
@@ -488,8 +489,8 @@ export function assertOccurrenceRows(rows: readonly StoredOccurrence[], heldTran
 ```
 
 - `resolveOccurrences` order of work: (1) derive dates per active bill from its anchor to `to` (Task 4 `scheduleDates`); (2) overlay stored rows on the same (commitment, due) and add stored rows with no derived date (frozen dates, inactive bills); (3) stored `matched` and `skipped` rows are resolved and their transactions leave the pool; (4) pass 1 (payee bills and move bills not to a card), pass 2 (no-payee bills, restricted to rows with no payee or a payee no active bill names: H3), pass 3 (move bills to a card, by the card test against `cardAmountDueAt`, after the card-paid occurrences they cover are resolved: PL5-29); open stored `upcoming` rows join their bill's pass at their stored amount (M4); derived occurrences use the bill's current amount; (5) status per PL5-3; `cardPaid` per PL5-7. `manual` = a stored `matched` row created by Link or Record it now (a frozen automatic match has `matchedAt` null; `manual` is false).
-- `freezeRows` follows PL5-11 (edit) and PL5-12 (off) exactly. It only inserts rows for occurrences not yet stored and (turn-off only) removes the bill's stored `upcoming` rows. It never re-dates, copies or updates a stored row, so `uq_occurrence` and `uq_occurrence_tx` cannot collide (M2).
-- `editDefaults`: `prefill` = the first old-schedule date ≥ today that is not matched or skipped; `min` = max(today, the day after the latest stored or frozen date); `settledUntil` = the current period's end when this period's occurrence is matched or skipped, else null; `max` = max(today + 12 months, prefill).
+- `freezeRows` follows PL5-11 (edit) and PL5-12 (off) exactly. It inserts rows for occurrences not yet stored, updates in place an open stored row that a payment now matches (A1) and, with no re-date, this period's unlinked open row to the new amount (A6), and (turn-off only) removes the bill's unpaid stored `upcoming` rows. It never re-dates or copies a stored row, so `uq_occurrence` and `uq_occurrence_tx` cannot collide (M2).
+- `editDefaults`: `prefill` = the first old-schedule date ≥ `min` (A4: so the prefill is always later than every stored row); `min` = max(today, the day after the latest stored or frozen date); `settledUntil` = the current period's end when this period's occurrence is matched or skipped, else null; `max` = max(today + 12 months, prefill).
 
 - [ ] **Step 0: C0.** Main thread logs Spec conflicts 1, 18 and 29 in design doc 32.
 - [ ] **Step 1: Write the failing tests** (literal dates and paise):
@@ -1226,6 +1227,9 @@ export interface PlanService {
 Every loan and lending behaviour and word (D-03c, EX-07) · bill detection, "Looks like a regular bill", T-113 (P5-2; Phase 6) · the Regular bills report r06/S-37 and its hub row (P5-2) · price-change notices, banners and insights, T-111's notice (P5-2, F-30) · the overall typical M-17, M-18, every "vs typical" line, T-55, T-56, the hub closing note (P5-1; Phase 6) · reminders "Bills coming up" (D-28; not doc 28 Phase 5) · `custom_days` (G-45) · a bill delete action (no source) · the Preferences screen and its buffer row (S-30) · one-off flagging and manual month exclusion (Phase 6) · a schema change or migration of any kind · G-30, G-38, G-40, G-41, G-60.
 
 ## Deferred (one line each; move to the phase that owns them)
+- (Task 5 re-review) Task 12: the write path must enforce `editDefaults().settledUntil`; a stored open row matched in place this period makes the period settled, so an edit cannot re-date into it (else the month counts twice). Task 12 test: edit with a this-period date after an in-place match → `bill_next_due_settled`.
+- (Task 5 re-review, LOW) Tasks 12 and 13: a turn-on must not revive a settled stored `upcoming` row of an off bill (PL5-12, PL5-24 should mean none exist); add a test.
+- **Task 5 amendments (main thread, 2026-12-27; these override the lines they name):** A1 `FreezePlan.update`: an open stored row (upcoming, dueNow, overdue) that a payment now matches becomes `matched` in place on a terms edit (PL5-11) and on turn-off; turn-off deletes only the unpaid stored `upcoming` rows (PL5-12 amended). Task 11 writes and declares `update` rows as before/after updates. A2 `cardDues` also takes `commitments`. A3 "Settled" (nothing owed up to this period, or an earlier-period move to a card, PL5-29) is `matched` with `transactionId` null: derived, never stored, never sets `settledUntil`; a current-period one is frozen as `upcoming` on an edit. Consumers: Task 11 `detail` matched history skips settled rows (else they show as paid); record-now on a settled date saves unlinked (check NC5 wording). A4 `editDefaults.prefill` = first schedule date ≥ `min`. A5 (BD-72): a re-dating edit whose new schedule has a date in this period removes the bill's unlinked stored `upcoming` row in this period (no double count after two edits). A stored open row on a turned-off bill is never open. A6: with no re-date, this period's unlinked stored open row takes the new amount in place (PL5-11). A7: an edit removes a stored row that a card settled in an earlier period (Moves to changed from a card).
 - [done at G5] (Task 4 review) Task 10 / G5: add all nine `bill_*` messages to errors.ts AND delete the `??=` stand-ins in commitmentRules.test.ts (`beforeAll`), so a missing message fails a test. Until then `validateCommitment` throws on a failure; no production caller exists before Task 10.
 - (Task 4 review, applied) `priceChange(previous, current, cadence)` scales by payments a year (BD-71); Task 22's "A year at the new price" amount uses current × 12 ÷ CADENCE_MONTHS. `isTermsChange(before, after, prefill)` takes the form's prefill; Tasks 11 and 21 pass `editDefaults().prefill`.
 - (Task 2 reviews) Task 19: add `code/src/app/components/ExplanationSheet.tsx` to its Files: the four Plan panels' copy from the G5 batch, their line labels and status; restore `Record<ExplainId, Copy>` (drop the `Partial` and the `?? ''` titles, lines ~156 and ~222). The Plan ids are served by the plan service; `ReportService.explain` takes `ReportExplainId` only (main thread, compile-time guard).
@@ -1275,7 +1279,7 @@ Owner answers P5-9 to P5-12 replace Awaiting owner 1, 3, 4 and 6; the old item 2
 - **H3** a category bill could take a payee bill's payment. Now two passes, and pass 2 skips payees that an active bill names (PL5-4); Rent/Maintenance test.
 - **H4** a subset resolve could differ from the full one. `readBillState` always resolves every bill; `only` filters the output (Task 9 test).
 - **M1** Task 5 imported Task 4 in the same group. Task 5 moves to Group C; groups are now A-K.
-- **M2** carrying stored rows duplicated them. `freezeRows` never re-dates, copies or updates a stored row; tests with a manual link and a skip.
+- **M2** carrying stored rows duplicated them. `freezeRows` never re-dates or copies a stored row (it may update an open one in place to `matched`: A1); tests with a manual link and a skip.
 - **M3** INV-08 is now checked by the Writer for any change set that touches occurrences or removes a transaction, Undo included (Task 9); split "Delete only this part" and "Delete all" tests (Task 12).
 - **M4** stored `overdue` was a derived word. Open dates are stored as `upcoming`, shown overdue by rule, and they auto-match in their window; a deleted link deletes the row when the schedule derives the date, else leaves it `upcoming` (PL5-1, PL5-24).
 - **M5** a move bill to a card now matches by the card test (PL5-29, Awaiting owner 2); D-02B gets a > 20 % month.
