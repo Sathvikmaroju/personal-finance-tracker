@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 4 (Reporting foundation)
-- **Task:** T23, T24, then T25 (inline), T26, Phase 4 close
-- **Status:** [~] T01-T22 committed
+- **Task:** T26 polish and accessibility review, then the Phase 4 close (whole-phase review, quiet perf re-measure)
+- **Status:** [~] T01-T25 committed
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -59,9 +59,9 @@ Groups (max 4 agents at once, reviewers included): A 1 · B 2/3/4 · C 5/6/7 · 
 - [x] T20 The drill list
 - [x] T21 About and "What this cannot do"
 - [x] T22 Category month figures in Settings
-- [ ] T23 Reports acceptance and Group C
-- [ ] T24 "Done when": every figure drills exactly; report read gate
-- [ ] T25 Reports tab, stacks and the screen-state sweep
+- [x] T23 Reports acceptance and Group C
+- [x] T24 "Done when": every figure drills exactly; report read gate
+- [x] T25 Reports tab, stacks and the screen-state sweep
 - [ ] T26 Polish and accessibility review
 
 ## Phase 3 tasks (plan: docs/build/plans/phase-3.md, approved by owner 2026-12-26)
@@ -119,6 +119,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 2664 passed, perf 25 (after P4-T25).
+- 2026-12-27: `npm run check` → exit 0, 2601 passed, perf 25 (after P4-T24; the perf gate grew from 19 to 25).
+- 2026-12-27: `npm run check` → exit 0, 2595 passed, perf 19 (after P4-T23).
 - 2026-12-27: `npm run check` → exit 0, 2561 passed, perf 19 (after P4-T22).
 - 2026-12-27: `npm run check` → exit 0, 2546 passed, perf 19 (after P4-T18).
 - 2026-12-27: `npm run check` → exit 0, 2513 passed, perf 19 (after the lean Home read; 10k Home full load p50 93 ms, p95 100 ms, two agents running).
