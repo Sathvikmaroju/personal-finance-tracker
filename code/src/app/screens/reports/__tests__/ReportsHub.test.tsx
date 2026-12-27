@@ -176,11 +176,16 @@ describe('ReportsHubScreen (S-15)', () => {
     expect(screen.queryByRole('button', { name: 'Check a balance' })).toBeNull();
   });
 
-  it('the row opens this month Overview', async () => {
+  it('the row opens the month of the figure it shows, also after the date moves', async () => {
     const w = await world();
+    const home = jest.spyOn(w.services.reports, 'hub');
     const { navigation } = await renderHub(w.services);
-    await fireEvent.press(await rowNamed('₹0'));
-    expect(navigation.navigate).toHaveBeenCalledWith('Overview', { month: 'this' });
+    const row = await rowNamed('₹0');
+    const shown = (await home.mock.results[0]!.value).overviewSpent.period.start.slice(0, 7);
+    w.clock.set('2026-09-01T00:05:00+05:30');
+    await fireEvent.press(row);
+    expect(shown).toBe('2026-08');
+    expect(navigation.navigate).toHaveBeenCalledWith('Overview', { month: { month: shown } });
   });
 
   it('a write while the hub is focused updates the subtitle', async () => {

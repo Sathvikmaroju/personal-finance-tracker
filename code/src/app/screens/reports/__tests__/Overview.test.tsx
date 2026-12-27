@@ -529,3 +529,24 @@ describe('reloading', () => {
     expect(screen.queryByRole('button', { name: 'Money spent, ₹0' })).toBeNull();
   });
 });
+
+describe('a date change under an open Overview', () => {
+  it('opens the panel and the child pages of the month on screen, not of the new month', async () => {
+    const w = await world();
+    w.clock.set('2026-08-31T12:00:00+05:30');
+    await spend(w, '2026-08-10', 300);
+    const explain = jest.spyOn(w.services.reports, 'explain');
+    const { navigation } = await renderOverview(w.services);
+    await screen.findByText('Spent so far in Aug 2026');
+    w.clock.set('2026-09-01T00:05:00+05:30');
+    const month = { month: '2026-08' };
+    await press(/^Food & Groceries, /);
+    expect(navigation.navigate).toHaveBeenLastCalledWith('CategoryReport', { month, categoryId: w.category('Food & Groceries') });
+    await press('Where it goes, The categories that take the biggest share');
+    expect(navigation.navigate).toHaveBeenLastCalledWith('WhereItGoes', { month });
+    await press(/^Must-pay, /);
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Split', { month, essential: true });
+    await press(/^Kept, /);
+    expect(explain).toHaveBeenLastCalledWith('kept', month);
+  });
+});

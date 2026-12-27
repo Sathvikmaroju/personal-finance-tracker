@@ -4,13 +4,17 @@
  * Phase 4 "Done when" (Task 24, doc 28; Review Focus 1 and 2): on D-02, D-05, D-06, D-08, D-09 and D-10, for every
  * month with data, every figure of every report either equals its drill total and the sum of every drill page to the
  * paise, or is an exempt figure with an explanation; and level-2 rows sum to level 1. No tolerance, nothing skipped.
+ * The Settings figures (`categoryTotals`) equal the category screen's, and D-02 runs a second time with month start
+ * day 15 and an archived account that holds history (PL4-9).
  *
  * Within one dataset the database does not change, so a drill query shared by several figures is read once
  * (`drillOutcome` cache); every figure is still compared with the result of its own query.
  */
 import { categoryRepository } from '../../data/repositories/categoryRepository';
 import { SYSTEM_IDS, type CategoryId } from '../../domain/entities';
+import { paise } from '../../domain/money';
 import type { ExplainId, MetricResult, MonthKey } from '../../domain/reports';
+import { ANCHOR_DATE } from '../../testfixtures/clock';
 import type { DatasetSpec } from '../../testfixtures/dataset';
 import { buildD02 } from '../../testfixtures/d02';
 import { buildD05 } from '../../testfixtures/d05';
@@ -18,7 +22,7 @@ import { buildD06 } from '../../testfixtures/d06';
 import { buildD08 } from '../../testfixtures/d08';
 import { buildD09 } from '../../testfixtures/d09';
 import { buildD10 } from '../../testfixtures/d10';
-import { loadDataset } from '../../testfixtures/load';
+import { loadDataset, type LoadedDataset } from '../../testfixtures/load';
 import { drillMismatch, drillOutcome, metricsOf, type DrillOutcome } from '../../testfixtures/reportWalk';
 import type { CategoryRowView } from '../reportService';
 
@@ -26,13 +30,44 @@ jest.setTimeout(120000);
 
 const EXPLAIN_IDS: readonly ExplainId[] = ['notRecordedOut', 'notRecordedIn', 'kept', 'keptPct', 'topThree'];
 
-const DATASETS: [string, () => DatasetSpec][] = [
-  ['D-02', () => buildD02()],
-  ['D-05', () => buildD05()],
-  ['D-06', () => buildD06()],
-  ['D-08', () => buildD08()],
-  ['D-09', () => buildD09()],
-  ['D-10', () => buildD10()],
+/** Changes a loaded dataset before the walk, and proves the change took effect. */
+type Prepare = (loaded: LoadedDataset) => Promise<void>;
+
+/**
+ * Month start day 15 and the UPI wallet archived with its history. There is no month start setter (G-60), so the
+ * preference is written directly; the wallet is emptied into the bank first (EX-01).
+ */
+const midMonthAndArchived: Prepare = async ({ db, services, accountIds }) => {
+  const { accounts, reports, transactionQuery, transactions } = services;
+  await db.run('UPDATE preferences SET month_start_day = 15');
+  const wallet = accountIds['UPI wallet']!;
+  const first = await accounts.archive(wallet);
+  if (!first.ok || first.value.kind !== 'requiresBalanceMove') throw new Error('expected the wallet to hold money');
+  const moved = await transactions.record({
+    chip: 'Moved',
+    amount: first.value.remaining,
+    date: ANCHOR_DATE,
+    accountId: wallet,
+    destinationAccountId: accountIds['Bank']!,
+  });
+  expect(moved.ok).toBe(true);
+  expect(await accounts.archive(wallet)).toEqual({ ok: true, value: { kind: 'archived' } });
+
+  expect((await reports.overview('this')).period.start).toMatch(/-15$/);
+  const visible = await transactionQuery.summary({ period: 'all' });
+  const all = await transactionQuery.summary({ period: 'all', includeArchived: true });
+  // The archived wallet holds spending that the reports must hide.
+  expect(all.spent).toBeGreaterThan(visible.spent);
+};
+
+const DATASETS: [string, () => DatasetSpec, Prepare | null][] = [
+  ['D-02', () => buildD02(), null],
+  ['D-05', () => buildD05(), null],
+  ['D-06', () => buildD06(), null],
+  ['D-08', () => buildD08(), null],
+  ['D-09', () => buildD09(), null],
+  ['D-10', () => buildD10(), null],
+  ['D-02 (month start 15, archived wallet)', () => buildD02(), midMonthAndArchived],
 ];
 
 interface Tally {
@@ -43,21 +78,22 @@ interface Tally {
   drilled: number;
   exempt: number;
   lines: number;
+  settings: number;
   drills: number;
 }
 const tallies: Tally[] = [];
 
 afterAll(() => {
-  const total = (k: 'months' | 'drilled' | 'exempt' | 'lines' | 'drills') => tallies.reduce((n, t) => n + t[k], 0);
+  const total = (k: 'months' | 'drilled' | 'exempt' | 'lines' | 'settings' | 'drills') => tallies.reduce((n, t) => n + t[k], 0);
   process.stdout.write(
     [
       '',
       'report figures checked against their drills (Phase 4 T24)',
       ...tallies.map(
         (t) =>
-          `${t.dataset}: ${t.months} months (${t.from} to ${t.to}), ${t.drilled} drilled, ${t.exempt} exempt, ${t.lines} panel lines, ${t.drills} distinct drills`,
+          `${t.dataset}: ${t.months} months (${t.from} to ${t.to}), ${t.drilled} drilled, ${t.exempt} exempt, ${t.lines} panel lines, ${t.settings} settings totals, ${t.drills} distinct drills`,
       ),
-      `TOTAL figures checked: ${total('drilled') + total('exempt') + total('lines')} (${total('drilled')} drilled, ${total('exempt')} exempt, ${total('lines')} panel lines) over ${total('months')} dataset months, ${total('drills')} distinct drills`,
+      `TOTAL figures checked: ${total('drilled') + total('exempt') + total('lines') + total('settings')} (${total('drilled')} drilled, ${total('exempt')} exempt, ${total('lines')} panel lines, ${total('settings')} settings totals) over ${total('months')} dataset months, ${total('drills')} distinct drills`,
       '',
     ].join('\n'),
   );
@@ -67,15 +103,18 @@ afterAll(() => {
 const sum = (xs: readonly (number | null)[]): number => xs.reduce<number>((a, x) => a + (x ?? Number.NaN), 0);
 const amounts = (rows: readonly CategoryRowView[]): number => sum(rows.map((r) => r.amount.value));
 
-test.each(DATASETS)('%s: every figure of every month drills exactly, and level-2 rows sum to level 1', async (name, build) => {
-  const { db, services } = await loadDataset(build());
+test.each(DATASETS)('%s: every figure of every month drills exactly, and level-2 rows sum to level 1', async (name, build, prepare) => {
+  const loaded = await loadDataset(build());
+  const { db, services } = loaded;
   try {
+    await prepare?.(loaded);
     const { reports } = services;
     const cache = new Map<string, DrillOutcome>();
     const mismatches: string[] = [];
     let drilled = 0;
     let exempt = 0;
     let lines = 0;
+    let settings = 0;
 
     /** A level-2 or cross-report equality; both values are reported. */
     const same = (what: string, actual: unknown, expected: unknown) => {
@@ -136,6 +175,9 @@ test.each(DATASETS)('%s: every figure of every month drills exactly, and level-2
 
       const overviewRow = new Map(o.categories.map((c) => [c.categoryId, c.amount.value] as const));
       let categorySpent = 0;
+      // The Settings figures: one total per category with spending rows, and no other key.
+      const totals = await reports.categoryTotals(m);
+      same(`${month} categoryTotals unknown ids`, [...totals.keys()].filter((id) => !categoryIds.includes(id)).join(), '');
       for (const id of categoryIds) {
         const c = (await reports.category(m, id))!;
         await walk(`${month} category(${id})`, c);
@@ -147,6 +189,10 @@ test.each(DATASETS)('%s: every figure of every month drills exactly, and level-2
         if (column !== undefined) same(`${where} month column`, column.spent.value, c.spent.value);
         const header = await drillOutcome(db, reports, c.spent.drillQuery!, cache);
         same(`${where} header count`, c.count, header.count);
+        // "Not recorded" holds only corrections, which are in no category total; Settings never lists a system category.
+        same(`${where} in categoryTotals`, totals.has(id), !isFixes && c.count > 0);
+        if (!isFixes) same(`${where} categoryTotals`, totals.get(id) ?? paise(0), c.spent.value);
+        settings += 1;
         if (!isFixes) categorySpent += c.spent.value!;
       }
       same(`${month} every category screen + Not recorded`, categorySpent + fixes, spent);
@@ -180,6 +226,7 @@ test.each(DATASETS)('%s: every figure of every month drills exactly, and level-2
       drilled,
       exempt,
       lines,
+      settings,
       drills: cache.size,
     });
     expect(mismatches).toEqual([]);

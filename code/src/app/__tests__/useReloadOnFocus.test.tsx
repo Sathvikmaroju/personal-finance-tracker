@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import type { AppServices } from '../../application/createServices';
 import { ANCHOR_TIMESTAMP, testClock } from '../../testfixtures/clock';
 import { ServicesProvider } from '../ServicesContext';
@@ -14,16 +15,26 @@ async function mount(load: jest.Mock<Promise<boolean>, [() => boolean]>) {
   const dataVersion = jest.fn(async () => data.version);
   const services = { clock, transactionQuery: { dataVersion } } as unknown as AppServices;
   const listeners: (() => void)[] = [];
+  const appListeners: ((state: AppStateStatus) => void)[] = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, handler) => {
+    const listener = handler as (state: AppStateStatus) => void;
+    appListeners.push(listener);
+    return { remove: () => void appListeners.splice(appListeners.indexOf(listener), 1) };
+  });
+  const screenState = { focused: true };
   const navigation = {
+    isFocused: () => screenState.focused,
     addListener: (_event: 'focus', callback: () => void) => {
       listeners.push(callback);
       return () => listeners.splice(listeners.indexOf(callback), 1);
     },
   };
   const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
-  const { result } = await renderHook(() => useReloadOnFocus(navigation, load as Load), { wrapper });
+  const { result, unmount } = await renderHook(() => useReloadOnFocus(navigation, load as Load), { wrapper });
   const focus = () => act(async () => listeners.forEach((callback) => callback()));
-  return { clock, data, dataVersion, focus, reload: () => act(async () => result.current()) };
+  const appState = (state: AppStateStatus) => act(async () => appListeners.forEach((listener) => listener(state)));
+  const reload = () => act(async () => result.current());
+  return { clock, data, dataVersion, focus, reload, appState, appListeners, screenState, unmount };
 }
 
 const succeeds = () => jest.fn<Promise<boolean>, [() => boolean]>(async () => true);
@@ -94,5 +105,47 @@ describe('useReloadOnFocus', () => {
     dataVersion.mockRejectedValue(new Error('closed'));
     await focus();
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads once when the app returns to the foreground on a new date', async () => {
+    const load = succeeds();
+    const { clock, appState } = await mount(load);
+    clock.set('2026-08-17T00:05:00+05:30');
+    await appState('active');
+    await appState('active');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not load on a return to the foreground with nothing changed', async () => {
+    const load = succeeds();
+    const { appState } = await mount(load);
+    await appState('active');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not load when the app leaves the foreground', async () => {
+    const load = succeeds();
+    const { clock, appState } = await mount(load);
+    clock.set('2026-08-17T00:05:00+05:30');
+    await appState('background');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an unfocused screen to its next focus when the app returns to the foreground', async () => {
+    const load = succeeds();
+    const { clock, appState, screenState, focus } = await mount(load);
+    screenState.focused = false;
+    clock.set('2026-08-17T00:05:00+05:30');
+    await appState('active');
+    expect(load).toHaveBeenCalledTimes(1);
+    await focus();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops listening to the app state on unmount', async () => {
+    const { appListeners, unmount } = await mount(succeeds());
+    expect(appListeners).toHaveLength(1);
+    await act(async () => unmount());
+    expect(appListeners).toHaveLength(0);
   });
 });

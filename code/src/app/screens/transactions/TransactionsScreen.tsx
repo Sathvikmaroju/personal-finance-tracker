@@ -12,6 +12,7 @@ import type { HomeStackParamList, TransactionListFilter } from '../../navigation
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { useFilterState, type FilterState } from '../../viewmodels/filterModel';
 import {
   buildListItems,
@@ -96,8 +97,6 @@ export function TransactionsScreen({ navigation, route }: Props) {
   const paging = useRef(false);
   /** True after a failed page: the list asks for no more by itself until the user presses Retry. */
   const pageFailed = useRef(false);
-  /** The `canonical_version` the loaded rows were read at: a return reloads only when it has moved. */
-  const loadedVersion = useRef<number | null>(null);
   const dataRef = useRef<Loaded | null>(null);
   dataRef.current = data;
 
@@ -110,10 +109,6 @@ export function TransactionsScreen({ navigation, route }: Props) {
     pageFailed.current = false;
     setMore('idle');
     try {
-      // Read before the data, so a write that lands mid-load leaves the stored version behind and the next return reloads.
-      const version = await transactionQuery.dataVersion();
-      if (mine !== generation.current) return;
-      loadedVersion.current = version;
       // The totals scan the whole filtered set: ask once per load, never per page (doc 17 §3).
       const summaryRead = transactionQuery.summary(query).then(
         (value) => ({ value }),
@@ -125,7 +120,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
         categories.list({ includeSystem: true }),
         preferences.get(),
       ]);
-      if (mine !== generation.current) return;
+      if (mine !== generation.current) return false;
       const lookups: Lookups = {
         accounts: new Map(accountList.map((account) => [account.id, account] as const)),
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
@@ -146,37 +141,26 @@ export function TransactionsScreen({ navigation, route }: Props) {
       setStatus('ready');
       loading.current = false;
       const total = await summaryRead;
-      if (mine !== generation.current) return;
+      if (mine !== generation.current) return false;
       if (total === null) {
         setStatus('error');
-        return;
+        return false;
       }
       setData((prev) => (prev === null ? prev : { ...prev, summary: summaryLine(total.value) }));
+      return true;
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 §5), never an exception.
       if (mine === generation.current) setStatus('error');
+      return false;
     } finally {
       if (mine === generation.current) loading.current = false;
     }
   }, [transactionQuery, accounts, categories, preferences, clock, query]);
 
-  useEffect(() => {
-    void load();
-    // Reload on return: an entry added or edited elsewhere shows. A load already under way is not doubled.
-    return navigation.addListener('focus', () => {
-      if (loading.current) return;
-      void (async () => {
-        try {
-          // Nothing written since the rows were read: keep the rows, the paging position and the totals as they are.
-          if ((await transactionQuery.dataVersion()) !== loadedVersion.current) await load();
-        } catch {
-          // The version could not be read: the rows on screen stay.
-        }
-      })();
-    });
-  }, [load, navigation, transactionQuery]);
-
-  useReloadOnWrite(navigation, () => void load());
+  // Reload on return: an entry added or edited elsewhere shows, and so does a new date ("This month", "Today").
+  // With nothing new, the rows, the paging position and the totals stay as they are.
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   const loadMore = useCallback(async (retry: boolean) => {
     const current = dataRef.current;
@@ -290,7 +274,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled">
         {filterBar}
         <View accessibilityLiveRegion="assertive">
-          <EmptyState variant="plain" message="Your transactions could not be loaded." actionLabel="Retry" onAction={() => void load()} />
+          <EmptyState variant="plain" message="Your transactions could not be loaded." actionLabel="Retry" onAction={() => void reload()} />
         </View>
       </ScrollView>
     );

@@ -250,6 +250,24 @@ describe('HomeScreen (S-01, BD-38)', () => {
     expect(await screen.findByText('₹600')).toBeOnTheScreen();
   });
 
+  it('reads again on focus after the month rolls over, with no write', async () => {
+    const clock = testClock('2026-08-31T12:00:00+05:30');
+    const s = unwrap(
+      await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('home-rollover') }),
+    );
+    unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
+    const report = jest.spyOn(s.reports, 'home');
+    const n = await renderHome(s);
+    expect(await screen.findByText('31 Aug · Aug 2026')).toBeOnTheScreen();
+    clock.set('2026-09-01T00:05:00+05:30');
+    // Before any reload the card still shows August, so it opens August.
+    await fireEvent.press(screen.getByRole('button', { name: /^Spent this month/ }));
+    expect(n.navigate).toHaveBeenLastCalledWith('Overview', { month: { month: '2026-08' } });
+    await act(async () => n.focus());
+    expect(await screen.findByText('1 Sep · Sep 2026')).toBeOnTheScreen();
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+
   describe('a write while the screen stays open (Phase 2 close fix: no focus event)', () => {
     it('refreshes Money available after a save, without a focus event', async () => {
       const s = await emptyServices();
@@ -342,7 +360,7 @@ describe('HomeScreen: Spent this month (S-01, BD-38, phase-4 brief §5.1)', () =
     expect(screen.getByText('₹340')).toBeOnTheScreen();
     expect(screen.getByText(NEEDS_TWO)).toBeOnTheScreen();
     await fireEvent.press(button);
-    expect(n.navigate).toHaveBeenCalledWith('Overview', { month: 'this' });
+    expect(n.navigate).toHaveBeenCalledWith('Overview', { month: { month: '2026-08' } });
   });
 
   it('first use: ₹0 with "2 more complete months", never "3" or "0" (FX-34)', async () => {

@@ -98,7 +98,7 @@ export function ReportsHubScreen({ navigation }: Props) {
             title={HUB_OVERVIEW_TITLE}
             sub={model.overviewSub ?? undefined}
             chevron
-            onPress={() => navigation.navigate('Overview', { month: 'this' })}
+            onPress={() => navigation.navigate('Overview', { month: { month: model.monthKey } })}
           />
         </RowGroup>
       </Section>

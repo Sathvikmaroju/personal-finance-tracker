@@ -6,6 +6,7 @@
 import type { HubReport } from '../../application/reportService';
 import type { ReliabilityState } from '../../domain/metrics/reliability';
 import { isNegative, type Money } from '../../domain/money';
+import { monthKeyOf } from '../../domain/periods';
 import { formatMoneyRow } from '../format/money';
 
 export const HUB_INTRO = 'Reports read your own numbers back to you. Nothing here is advice.';
@@ -32,6 +33,8 @@ export interface HubModel {
   showFillIn: boolean;
   /** Null when the figure cannot be computed: the row then has no sub line, never a zero. */
   overviewSub: string | null;
+  /** The key of the month of that figure, for the Overview the row opens. */
+  monthKey: string;
 }
 
 /** `formatMoneyRow(x, 'none')` drops the minus of a negative figure, so the sign is passed (MT4-3). */
@@ -48,5 +51,6 @@ export function buildHubModel(report: HubReport): HubModel {
     reliability: reliabilityOf(report.reliability),
     showFillIn: !report.lastMonthHasSpending,
     overviewSub: spent === null ? null : `${figure(spent)} spent so far`,
+    monthKey: monthKeyOf(report.overviewSpent.period),
   };
 }

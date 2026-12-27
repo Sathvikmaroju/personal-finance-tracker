@@ -23,3 +23,22 @@
 
 - `npm run perf` exit 0, 25 passed. The over-budget lines logged during Tasks 24-26 came from machine load (up to 21 node processes).
 - `npx expo-doctor`: 20/20 checks passed.
+
+## Whole-phase review (opus, high) and senior review (fable, high)
+
+- Whole-phase: BLOCKERS, one HIGH (Home never re-checks the date: stale "Spent this month" after a month change). M1 drill rows not checked for membership; M2 Settings category totals outside the walk; M3 "Revised" misses category-setting edits (owner, with Awaiting owner 5); M4 TransactionDetail blank (fixed above); M5 PL4-8 not logged (logged in design doc 32). L1 start day 15 and archived; L2 notes.
+- Senior: the same HIGH, plus Overview's panel and Split link re-resolve `'this'` at tap time. MEDIUM perf (category() range, 7-month history reads, unvirtualised category list) and LOW items deferred with reasons in the plan.
+
+## Drill-proof hardening (worker, sonnet, high; tests only; main thread read)
+
+- Every drilled row must pass the domain `matchesDrill`; a temporary stray-row test (a `move` in the Spent drill; a relabelled category row) passed total, page sum and count and failed only on "1 stray rows".
+- `categoryTotals(m)` equals `category(m, id).spent` for every category; the system "Not recorded" (balance fixes) is asserted absent, as Settings never lists it.
+- D-02 with month start day 15 and an emptied, archived UPI wallet.
+- 19,649 figures over 95 dataset months, 7 datasets; reportDrills 35.3 s. Worktree check exit 0, 2722 passed. No defect.
+
+## H1 date rollover (worker, sonnet, high) · combined reviewer: APPROVE
+
+- Home uses `useReloadOnFocus` (new `reload.forget()` keeps the "Check a balance" reload on next focus). The hook re-runs its data-or-date check on AppState 'active' while the screen is focused, and removes the subscription on unmount: every screen on the hook rolls over on resume.
+- Overview, Where it goes, Home and the Reports hub pass the shown month key (not `'this'`) to `explain` and child routes. Transactions adopted the hook (a focus after a failed load retries; a failed version read alone no longer shows Error; list-read failures still do).
+- RED: `Expected number of calls: 2 / Received: 1` (AppState); `Unable to find ... "1 Sep · Sep 2026"` (Home); then 6 failed (keys, Transactions). Worktree check exit 0, 2730 passed.
+- Review LOWs (category editor Spent row; Transactions loadMore period) deferred to Phase 5's first task.

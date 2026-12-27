@@ -107,17 +107,6 @@ export function OverviewScreen({ route, navigation }: Props) {
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  const openPanel = async (id: PanelId) => {
-    const mine = ++panelGeneration.current;
-    setOpen({ id, panel: null, failed: false });
-    try {
-      const panel = await reports.explain(id, month);
-      if (mine === panelGeneration.current) setOpen({ id, panel, failed: false });
-    } catch {
-      if (mine === panelGeneration.current) setOpen({ id, panel: null, failed: true });
-    }
-  };
-
   if (loadFailed) {
     return (
       <ScreenBody>
@@ -129,6 +118,20 @@ export function OverviewScreen({ route, navigation }: Props) {
   }
   if (model === null) return showSkeleton ? <OverviewSkeleton /> : null;
 
+  // The month on screen by its key: the route's 'this' resolved again at a tap is another month after a rollover.
+  const shownMonth: MonthKey = { month: model.monthKey };
+
+  const openPanel = async (id: PanelId) => {
+    const mine = ++panelGeneration.current;
+    setOpen({ id, panel: null, failed: false });
+    try {
+      const panel = await reports.explain(id, shownMonth);
+      if (mine === panelGeneration.current) setOpen({ id, panel, failed: false });
+    } catch {
+      if (mine === panelGeneration.current) setOpen({ id, panel: null, failed: true });
+    }
+  };
+
   const act = (action: OverviewAction) => {
     switch (action.kind) {
       case 'drill':
@@ -138,10 +141,10 @@ export function OverviewScreen({ route, navigation }: Props) {
         void openPanel(action.id);
         return;
       case 'split':
-        navigation.navigate('Split', { month, essential: action.essential });
+        navigation.navigate('Split', { month: shownMonth, essential: action.essential });
         return;
       case 'category':
-        navigation.navigate('CategoryReport', { month, categoryId: action.categoryId });
+        navigation.navigate('CategoryReport', { month: shownMonth, categoryId: action.categoryId });
     }
   };
 
@@ -211,7 +214,7 @@ export function OverviewScreen({ route, navigation }: Props) {
               ))}
             </View>
             <RowGroup>
-              <Row title={WHERE_TITLE} sub={WHERE_SUB} chevron onPress={() => navigation.navigate('WhereItGoes', { month })} />
+              <Row title={WHERE_TITLE} sub={WHERE_SUB} chevron onPress={() => navigation.navigate('WhereItGoes', { month: shownMonth })} />
             </RowGroup>
           </Section>
         ) : null}

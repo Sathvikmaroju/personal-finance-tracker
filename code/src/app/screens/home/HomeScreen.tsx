@@ -9,6 +9,7 @@ import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import {
   buildHomeModel,
   HOME_FIRST_USE_ACTION,
@@ -31,8 +32,8 @@ const SKELETON_DELAY_MS = 300;
  * S-01 Home: the date line, Money available and the Owed line (two buttons that open Accounts), the reliability line
  * and its prompt (nothing while G-40 has no rule), the Spent this month card (opens Overview), then the first-use card.
  * With no accounts, only the card that adds one. Left to spend and the insight are not built (PL4-3, G-38).
- * Reloads on focus and on a write, only when something was written. A failed read shows an inline error with Retry,
- * never an older figure. Nothing here throws.
+ * Reloads on a write, and on focus or a return to the app when something was written or the date moved. A failed read
+ * shows an inline error with Retry, never an older figure. Nothing here throws.
  */
 export function HomeScreen({ navigation }: Props) {
   const { accounts, transactionQuery, reports, clock } = useServices();
@@ -46,18 +47,11 @@ export function HomeScreen({ navigation }: Props) {
   const promptPresses = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
-  const loadedVersion = useRef<number | null>(null);
-  const loading = useRef(false);
-  /** A newer load makes every older answer stale: two quick writes never let the older read land last. */
-  const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    loading.current = true;
+  /** `isLatest`: two quick writes never let the older read land last. */
+  const load = useCallback(async (isLatest: () => boolean) => {
     const pressesAtStart = promptPresses.current;
     try {
-      // Read the version first: a write that lands mid-load leaves it behind, so the next focus reloads.
-      const version = await transactionQuery.dataVersion();
       // The count needs no balances; the totals read them once, inside summary.
       const [listed, summary, hasEntries, report] = await Promise.all([
         accounts.listUser(false),
@@ -65,7 +59,7 @@ export function HomeScreen({ navigation }: Props) {
         transactionQuery.hasAny(),
         reports.home(),
       ]);
-      if (mine !== generation.current) return;
+      if (!isLatest()) return false;
       assetIds.current = listed.filter((a) => a.class === 'asset').map((a) => a.id);
       const next = buildHomeModel({
         summary,
@@ -76,32 +70,18 @@ export function HomeScreen({ navigation }: Props) {
       });
       const promptPressed = promptPresses.current !== pressesAtStart;
       setModel(promptPressed ? { ...next, showCheckPrompt: false } : next);
-      // After a press the next focus reloads, even when this load finished later.
-      loadedVersion.current = promptPressed ? null : version;
       setLoadFailed(false);
+      // After a press the next focus reloads, even when this load finished later.
+      return !promptPressed;
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 section 5).
-      if (mine === generation.current) setLoadFailed(true);
-    } finally {
-      if (mine === generation.current) loading.current = false;
+      if (isLatest()) setLoadFailed(true);
+      return false;
     }
   }, [accounts, transactionQuery, reports, clock]);
 
-  useEffect(() => {
-    void load();
-    return navigation.addListener('focus', () => {
-      if (loading.current) return;
-      void (async () => {
-        try {
-          if (loadedVersion.current === null || (await transactionQuery.dataVersion()) !== loadedVersion.current) await load();
-        } catch {
-          // The version could not be read: what is on screen stays.
-        }
-      })();
-    });
-  }, [load, navigation, transactionQuery]);
-
-  useReloadOnWrite(navigation, () => void load());
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   const waiting = model === null && !loadFailed;
   useEffect(() => {
@@ -116,7 +96,7 @@ export function HomeScreen({ navigation }: Props) {
   if (loadFailed) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }} accessibilityLiveRegion="assertive">
-        <EmptyState variant="plain" message="Home could not be loaded." actionLabel="Retry" onAction={() => void load()} />
+        <EmptyState variant="plain" message="Home could not be loaded." actionLabel="Retry" onAction={() => void reload()} />
       </View>
     );
   }
@@ -128,7 +108,7 @@ export function HomeScreen({ navigation }: Props) {
     promptPresses.current += 1;
     setModel((m) => m && { ...m, showCheckPrompt: false });
     // The note is not a write, so the next focus must reload to drop the prompt.
-    loadedVersion.current = null;
+    reload.forget();
     openAccounts();
   };
 
@@ -229,7 +209,7 @@ export function HomeScreen({ navigation }: Props) {
       )}
 
       {model.state !== 'noAccounts' ? (
-        <SpentCard model={model} onPress={() => navigation.navigate('Overview', { month: 'this' })} />
+        <SpentCard model={model} onPress={() => navigation.navigate('Overview', { month: { month: model.monthKey } })} />
       ) : null}
 
       {model.state === 'firstUse' ? (

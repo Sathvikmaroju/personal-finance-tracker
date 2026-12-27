@@ -60,6 +60,7 @@ afterEach(async () => {
 
 interface World {
   services: AppServices;
+  clock: ReturnType<typeof testClock>;
   account: AccountId;
   category: (name: string) => CategoryId;
 }
@@ -71,7 +72,7 @@ async function world(): Promise<World> {
   const services = unwrap(await createServices({ db, clock, newId: seededIdGenerator('where') }));
   const account = unwrap(await services.accounts.create({ name: 'Bank', subtype: 'bank', openingBalance: paise(100000000) }));
   const list = await services.categories.list({ kind: 'out' });
-  return { services, account, category: (name) => list.find((c) => c.name === name)!.id };
+  return { services, clock, account, category: (name) => list.find((c) => c.name === name)!.id };
 }
 
 const spend = async (w: World, date: string, rupees: number, category = 'Food & Groceries', services = w.services): Promise<TransactionId> =>
@@ -573,5 +574,24 @@ describe.each(SCREENS)('%s: loading, errors and reloading', (_name, kind, show, 
     await act(async () => resolveOlder(older));
     expect(button(shown(500))).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: shown(100) })).toBeNull();
+  });
+});
+
+describe('a date change under an open Where it goes', () => {
+  it('opens the panel and the child pages of the month on screen, not of the new month', async () => {
+    const w = await world();
+    w.clock.set('2026-08-31T12:00:00+05:30');
+    await spend(w, '2026-08-10', 300);
+    const explain = jest.spyOn(w.services.reports, 'explain');
+    const { navigation } = await renderWhere(w.services);
+    await screen.findByText('Top three categories in Aug 2026');
+    w.clock.set('2026-09-01T00:05:00+05:30');
+    const month = { month: '2026-08' };
+    await press(/^Food & Groceries, /);
+    expect(navigation.navigate).toHaveBeenLastCalledWith('CategoryReport', { month, categoryId: w.category('Food & Groceries') });
+    await press(/^Must-pay, /);
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Split', { month, essential: true });
+    await press(/^Top three categories in Aug 2026, /);
+    expect(explain).toHaveBeenLastCalledWith('topThree', month);
   });
 });

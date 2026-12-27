@@ -11,7 +11,7 @@
 
 ## Next action
 
-- **Owner instruction (2026-12-27): stop before Phase 5.** Finish the Phase 4 close, then stop. Do not write or build the Phase 5 plan until the owner says so.
+- **Owner instruction (2026-12-27, replaces the same day's "stop before Phase 5"):** every phase close adds a browser check (Expo web via Playwright) after the reviews and green checks; if the app works as intended, sign off and build the next phase, through Phase 10. A failure is fixed with a test, re-reviewed and re-checked; ask only for an owner decision or after two failed attempts. Web is a test tool only: fix only what would also be wrong on Android. The senior review at each close uses Opus (replaces fable). No merge to `main`.
 
 Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/plans/phase-4.md. Gate G4 is a main-thread copy approval in Task 5 (flagged REVIEW WHEN AWAKE).
 - Home full load at 10k rows: 242/300 ms (p50/p95) after T15; after the lean Home read 93/100 ms in the full check (two agents running) vs doc 21's 150 ms. A quiet re-measure is due at the Phase 4 close.

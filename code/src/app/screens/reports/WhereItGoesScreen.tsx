@@ -75,7 +75,9 @@ export function WhereItGoesScreen({ route, navigation }: Props) {
       if (!isLatest()) return false;
       // An open panel holds lines of the older figures.
       closePanel();
-      setShown({ month, model: buildWhereItGoesModel({ report, categories: list, months, today: clock.today() }) });
+      const model = buildWhereItGoesModel({ report, categories: list, months, today: clock.today() });
+      // The month on screen by its key: the route's 'this' resolved again at a tap is another month after a rollover.
+      setShown({ month: { month: model.monthKey }, model });
       setLoadFailed(false);
       return true;
     } catch {

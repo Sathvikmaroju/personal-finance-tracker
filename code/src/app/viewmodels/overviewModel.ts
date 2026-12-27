@@ -5,7 +5,7 @@
  */
 import type { CategoryRowView, DayView, OverviewReport } from '../../application/reportService';
 import { isNegative, isZero, type Money } from '../../domain/money';
-import type { PeriodRange } from '../../domain/periods';
+import { monthKeyOf, type PeriodRange } from '../../domain/periods';
 import type { Category, CategoryId } from '../../domain/entities';
 import type { DrillQuery, ExplainId, OverviewTimeline } from '../../domain/reports';
 import type { IsoDate } from '../../domain/time';
@@ -93,6 +93,8 @@ export interface CalendarModel {
 }
 
 export interface OverviewModel {
+  /** The key of the month on screen, for the panel and the child pages ('this' would move with the date). */
+  monthKey: string;
   periodStart: IsoDate;
   periodText: string;
   today: IsoDate;
@@ -277,6 +279,7 @@ export function buildOverviewModel({ report, categories, today }: OverviewInput)
   const bars = barsOf(report, categories);
   const noShares = report.sharesState.kind === 'insufficient' && report.sharesState.reason === 'noCategorised';
   return {
+    monthKey: monthKeyOf(report.period),
     periodStart: report.period.start,
     periodText,
     today,

@@ -1,6 +1,7 @@
 /**
  * Test-only walker over report results (Phase 4 T08, T24; doc 28 Phase 4 "Done when"): every `MetricResult` inside a
- * report, and the check that its drill total and the sum of every drill page both equal it, to the paise.
+ * report, and the check that its drill total and the sum of every drill page both equal it, to the paise, and that
+ * every drilled row belongs in the drill (`matchesDrill`, the domain predicate, not the SQL under test).
  */
 import type { ReportService } from '../application/reportService';
 import type { TransactionPage } from '../application/transactionQueryService';
@@ -8,7 +9,7 @@ import { accountRepository } from '../data/repositories/accountRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
 import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Transaction } from '../domain/entities';
-import { periodFigures } from '../domain/metrics/periodMetrics';
+import { matchesDrill, periodFigures } from '../domain/metrics/periodMetrics';
 import type { Money } from '../domain/money';
 import type { DrillQuery, MetricResult, ReportRow } from '../domain/reports';
 
@@ -66,6 +67,8 @@ export interface DrillOutcome {
   pageSum: Money;
   rows: number;
   distinctRows: number;
+  /** Drilled rows the query does not ask for (wrong kind, category or date): they can add nothing to the sum. */
+  strays: readonly ReportRow[];
 }
 
 /**
@@ -83,28 +86,31 @@ export async function drillOutcome(
   if (cached !== undefined) return cached;
   const total = await reports.drillTotal(q);
   const rows = await drillRows(reports, q);
-  const f = periodFigures(rows, await accountRepository(db).listAll(), await categoryRepository(db).listAll());
+  const accounts = await accountRepository(db).listAll();
+  const f = periodFigures(rows, accounts, await categoryRepository(db).listAll());
+  const accountsById = new Map(accounts.map((a) => [a.id, a] as const));
   const outcome: DrillOutcome = {
     total: total.value,
     count: total.count,
     pageSum: q.scope === 'spent' ? f.spent : f.received,
     rows: rows.length,
     distinctRows: new Set(rows.map((r) => r.id)).size,
+    strays: rows.filter((r) => !matchesDrill(r, q, accountsById)),
   };
   cache?.set(key, outcome);
   return outcome;
 }
 
-/** Null when the figure, its drill total and the drill's pages agree; else the values that do not. */
+/** Null when the figure, its drill total and the drill's pages agree and no row is a stray; else what is wrong. */
 export function drillMismatch(figure: unknown, o: DrillOutcome): string | null {
-  const agree = Object.is(o.total, figure) && Object.is(o.pageSum, figure) && o.count === o.rows && o.rows === o.distinctRows;
+  const agree = Object.is(o.total, figure) && Object.is(o.pageSum, figure) && o.count === o.rows && o.rows === o.distinctRows && o.strays.length === 0;
   return agree
     ? null
-    : `figure ${String(figure)}, drillTotal ${String(o.total)}, page sum ${o.pageSum}, count ${o.count}, rows ${o.rows} (${o.distinctRows} distinct)`;
+    : `figure ${String(figure)}, drillTotal ${String(o.total)}, page sum ${o.pageSum}, count ${o.count}, rows ${o.rows} (${o.distinctRows} distinct), ${o.strays.length} stray rows ${JSON.stringify(o.strays.slice(0, 3))}`;
 }
 
 /**
- * The figure equals its drill total, and the drill's rows, every page, sum to it; a figure with no drill explains
+ * The figure equals its drill total, and the drill's rows, every page, all belong in it and sum to it; a figure with no drill explains
  * itself (doc 08 §9). Returns the number of figures with a drill.
  */
 export async function expectDrillsAgree(db: SqlExecutor, report: unknown, reports: ReportService): Promise<number> {

@@ -9,7 +9,7 @@ import type { HomeReport } from '../../application/reportService';
 import type { SpendComparison } from '../../domain/metrics/comparison';
 import type { ReliabilityState } from '../../domain/metrics/reliability';
 import { isNegative, isZero } from '../../domain/money';
-import { periodRange, type PeriodRange } from '../../domain/periods';
+import { monthKeyOf, periodRange, type PeriodRange } from '../../domain/periods';
 import type { IsoDate } from '../../domain/time';
 import { formatDate } from '../format/dates';
 import { formatMoneyRow } from '../format/money';
@@ -28,6 +28,8 @@ const RELIABILITY_LINES: Record<ReliabilityState, string> = {
 
 export interface HomeModel {
   state: HomeState;
+  /** The key of the month of the Spent card, for the Overview it opens. */
+  monthKey: string;
   /** Plain text under the label: "16 Aug · Aug 2026", or the range when the month does not start on the 1st (D-15). */
   dateLine: string;
   hero: string;
@@ -89,6 +91,7 @@ export function buildHomeModel({ summary, accountCount, entryCount, today, repor
   const comparisonText = comparisonLine(report.comparison);
   return {
     state: accountCount === 0 ? 'noAccounts' : entryCount === 0 ? 'firstUse' : 'ready',
+    monthKey: monthKeyOf(report.period),
     dateLine: `${formatDate(today, today, { relative: false })} · ${rangeLabel(report.period, today)}`,
     hero,
     heroLabel: `Money available, ${hero}. Opens your accounts.`,

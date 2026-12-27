@@ -321,8 +321,8 @@ describe('TransactionsScreen states', () => {
   });
 
   describe('returning to the screen', () => {
-    async function withOneEntry() {
-      const s = unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('tx-focus') }));
+    async function withOneEntry(clock = testClock(ANCHOR_TIMESTAMP)) {
+      const s = unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('tx-focus') }));
       const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(100000) }));
       const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
       const spend = async (rupees: number, payee: string) =>
@@ -344,6 +344,19 @@ describe('TransactionsScreen states', () => {
       expect(list).not.toHaveBeenCalled();
       expect(summary).not.toHaveBeenCalled();
       expect(loadedItems()).toBe(before);
+    });
+
+    it('a return after the month rolls over, with no write, reads the new month', async () => {
+      const clock = testClock('2026-08-31T12:00:00+05:30');
+      const { s } = await withOneEntry(clock);
+      const { navigation } = await renderScreen(s);
+      expect(await screen.findByText('Fresh Mart')).toBeOnTheScreen();
+      await screen.findByText('1 transaction · ₹100 spent · ₹0 in');
+      const list = jest.spyOn(s.transactionQuery, 'list');
+      clock.set('2026-09-01T00:05:00+05:30');
+      await navigation.focus();
+      await waitFor(() => expect(screen.queryByText('Fresh Mart')).toBeNull());
+      expect(list).toHaveBeenCalledTimes(1);
     });
 
     it('a save and then an Undo update the list without a focus event (Phase 2 close fix)', async () => {
