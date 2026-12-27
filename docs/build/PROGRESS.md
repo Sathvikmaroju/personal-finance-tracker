@@ -4,9 +4,9 @@
 
 ## Current position
 
-- **Phase:** 5 (planning)
-- **Task:** write docs/build/plans/phase-5.md (adversarial review, self-approve), then build
-- **Status:** Phase 4 signed off 2026-12-27 (docs/build/tasks/P4-close.md)
+- **Phase:** 5 (Planning)
+- **Task:** Group A (Tasks 1, 2, 3)
+- **Status:** [~] plan approved; building
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -36,6 +36,42 @@ Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/
 | 8 | Accessibility, security, performance | not started |
 
 Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
+
+## Phase 5 tasks (plan: docs/build/plans/phase-5.md, approved 2026-12-27 by the main thread after two adversarial reviews; owner decisions G-45..G-47, P5-1..P5-12)
+
+- [ ] T01 Carried Phase 4 fixes
+- [ ] T02 Phase 5 contracts, estimate flag, route types and scan list
+- [ ] T03 Undo snapshots for occurrences and price history
+- [ ] T04 Schedule, amounts and bill validation
+- [ ] T05 Matching, card dues and INV-08
+- [ ] T06 Limits and per-category typical
+- [ ] T07 Bill, limit and buffer repositories
+- [ ] T08 Promised and Left to spend
+- [ ] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
+- [ ] T10 Phase 5 UI brief addendum (decide phase) and gate G5
+- [ ] T11 CommitmentService
+- [ ] T12 Write-path rules for bills and limits
+- [ ] T13 LimitService and the buffer setting
+- [ ] T14 PlanService, limit figures in ReportService, and wiring
+- [ ] T15 D-02B: D-02 with four bills and two limits
+- [ ] T16 Shared Phase 5 components
+- [ ] T17 Home: Left to spend and its sheet
+- [ ] T18 Add sheet: the bill preset and the BD-02 warning
+- [ ] T19 Plan hub (S-22) and the buffer sheet
+- [ ] T20 Regular bills list (S-23)
+- [ ] T21 Bill form, new and edit (S-24)
+- [ ] T22 Bill screen (S-24 detail) and the amount sheet
+- [ ] T23 Spending limits list (S-25) and the limit sheet (S-26)
+- [ ] T24 Limits report (S-18) and the hub row
+- [ ] T25 Settings rows, onboarding "Add a bill", card due-day hint
+- [ ] T26 Transaction detail "Bill" row and linked-row warnings
+- [ ] T27 Plan tab, stacks and the screen-state sweep
+- [ ] T28 Plan read gate
+- [ ] T29 CategoryReport as a FlatList, with the limit section
+- [ ] T30 Category read filter (M2)
+- [ ] T31 Planning acceptance and the drill property
+- [ ] T32 Re-render and reload polish (L5-L7)
+- [ ] T33 Polish and accessibility review
 
 ## Phase 4 tasks (plan: docs/build/plans/phase-4.md, approved 2026-12-27 by the main thread under owner authorisation (c), after an adversarial review)
 

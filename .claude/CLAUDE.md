@@ -38,7 +38,7 @@ The spec docs **are amended** for the product-owner decisions (Phase 0, 2026-11-
 
 **Open lines in the spec.** Each remaining `> OPEN:` line is either one of the gaps below or is tagged "settle when built". For a "settle when built" item, settle it from the prototype when its phase starts, and ask the owner if the prototype does not answer it.
 
-**Exception: 14 undecided gaps.** These doc-31 rows have no product-owner decision. When a task touches one, stop and ask the owner. Do not pick the prototype or the spec. Log the answer in design doc 32.
+**Exception: 11 undecided gaps.** These doc-31 rows have no product-owner decision. When a task touches one, stop and ask the owner. Do not pick the prototype or the spec. Log the answer in design doc 32. (G-45, G-46 and G-47 were answered on 2026-12-27; see design doc 32 "Phase 5 owner decisions".)
 
 | Row | Topic |
 |---|---|
@@ -50,9 +50,6 @@ The spec docs **are amended** for the product-owner decisions (Phase 0, 2026-11-
 | G-40 | Reliability "gaps" and "Just starting" triggers |
 | G-41 | Month start day choices (1, 5, 15, 25 vs 1-28) and the period-shift warning |
 | G-43 | Discard prompt when the add sheet closes with an amount |
-| G-45 | Bill cadence `custom_days`; quarterly rule |
-| G-46 | Bill amount presets vs price-change detection |
-| G-47 | Limit suggestions before 3 qualifying months |
 | G-60 | "Show paise" and the "follow system" theme option |
 | G-61 | Account detail: running balance, 12-row cap |
 | G-65 | Transactions filter set; amount-range filter |
