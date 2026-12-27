@@ -11,6 +11,8 @@ const SNAPSHOT_TABLES: Record<SnapshotTable, true> = {
   categories: true,
   payees: true,
   commitments: true,
+  commitment_amount_history: true,
+  commitment_occurrences: true,
   spending_limits: true,
   preferences: true,
   balance_checks: true,

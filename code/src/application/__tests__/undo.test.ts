@@ -8,6 +8,7 @@ import { transactionRepository } from '../../data/repositories/transactionReposi
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
 import { createWriter } from '../../data/writer';
+import { applyOrder, type ChangeSet, type RowChange, type RowSnapshot, type SnapshotTable } from '../../domain/changeSet';
 import type { AccountId, Category, Transaction } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { Result } from '../../domain/result';
@@ -352,5 +353,120 @@ describe('rowSnapshotRepository.restore', () => {
     expect(await repo.get('preferences', '1')).toEqual({ ...before, theme: 'dark' });
     await repo.restore({ table: 'preferences', id: '1', before: { ...before, theme: 'dark' }, after: before });
     expect(await repo.get('preferences', '1')).toEqual(before);
+  });
+});
+
+describe('undo restores commitment rows exactly (Phase 5 T03)', () => {
+  const id = (n: number) => `00000000-0000-4000-a000-${String(n).padStart(12, '0')}`;
+  const bill = (): RowSnapshot => ({
+    id: id(1),
+    name: 'Rent',
+    kind: 'out',
+    payee_id: null,
+    category_id: food.id,
+    account_id: cash,
+    to_account_id: null,
+    expected_amount_paise: 2200000,
+    cadence: 'monthly',
+    cadence_days: null,
+    next_due: '2026-08-05',
+    is_active: 1,
+    source: 'user_added',
+    created_at: now,
+    updated_at: now,
+  });
+  const price = (n: number, amount: number, from: string): RowSnapshot => ({
+    id: id(n),
+    commitment_id: id(1),
+    amount_paise: amount,
+    effective_from: from,
+    created_at: now,
+  });
+  const occurrence = (n: number, due: string, status: string, txId: string | null = null): RowSnapshot => ({
+    id: id(n),
+    commitment_id: id(1),
+    due_date: due,
+    expected_amount_paise: 2200000,
+    status,
+    matched_transaction_id: txId,
+    matched_at: txId === null ? null : now,
+  });
+  const change = (table: SnapshotTable, before: RowSnapshot | null, after: RowSnapshot | null): RowChange => ({
+    table,
+    id: String((before ?? after)!.id),
+    before,
+    after,
+  });
+  const seed = async (table: SnapshotTable, row: RowSnapshot) =>
+    rowSnapshotRepository(db).restore(change(table, null, row));
+
+  /** One Writer write of `cs` in `applyOrder`, registered for undo as a service would. */
+  const writeAndRegister = async (cs: ChangeSet) => {
+    const touched = [...cs.inserted, ...cs.deleted].map((t) => t.fromAccountId!);
+    const written = unwrap(
+      await createWriter(db, { clock }).write(
+        {
+          touchedAccountIds: touched,
+          insertedTransactions: cs.inserted,
+          deletedTransactions: cs.deleted,
+          otherRows: cs.otherRows,
+        },
+        async (ex) => {
+          for (const step of applyOrder(cs)) {
+            if (step.op === 'insertTransaction') await transactionRepository(ex).insert(step.transaction);
+            else if (step.op === 'deleteTransaction') await transactionRepository(ex).deleteById(step.transaction.id);
+            else if (step.op !== 'updateTransaction') await rowSnapshotRepository(ex).restore(step.change);
+          }
+        },
+      ),
+    );
+    s.undo.register('edit', written.changeSet, written.canonicalVersion);
+  };
+
+  test('a write that inserted, updated and deleted occurrence and history rows: the dump is identical after undo', async () => {
+    const paid = await spend(2200000);
+    await seed('commitments', bill());
+    await seed('commitment_amount_history', price(11, 2000000, '2026-06-05'));
+    await seed('commitment_amount_history', price(12, 2100000, '2026-07-05'));
+    await seed('commitment_occurrences', occurrence(21, '2026-06-05', 'upcoming'));
+    await seed('commitment_occurrences', occurrence(22, '2026-07-05', 'skipped'));
+    await seed('commitment_occurrences', occurrence(23, '2026-08-05', 'matched', paid.id));
+    const before = await dataDump();
+
+    const newPayment: Transaction = { ...paid, id: id(90) };
+    await writeAndRegister({
+      inserted: [newPayment],
+      updated: [],
+      deleted: [paid],
+      otherRows: [
+        change('commitments', bill(), { ...bill(), expected_amount_paise: 2400000 }),
+        change('commitment_amount_history', null, price(13, 2400000, '2026-08-16')),
+        change('commitment_amount_history', price(11, 2000000, '2026-06-05'), price(11, 1900000, '2026-06-05')),
+        change('commitment_amount_history', price(12, 2100000, '2026-07-05'), null),
+        change('commitment_occurrences', null, occurrence(24, '2026-09-05', 'matched', newPayment.id)),
+        change('commitment_occurrences', occurrence(21, '2026-06-05', 'upcoming'), occurrence(21, '2026-06-05', 'skipped')),
+        change('commitment_occurrences', occurrence(22, '2026-07-05', 'skipped'), null),
+        change('commitment_occurrences', occurrence(23, '2026-08-05', 'matched', paid.id), null),
+      ],
+    });
+    expect(await dataDump()).not.toBe(before);
+    unwrap(await s.undo.apply());
+    expect(await dataDump()).toBe(before);
+  });
+
+  test('undo of a create removes the bill and its rows with no cascade', async () => {
+    const before = await dataDump();
+    await writeAndRegister({
+      inserted: [],
+      updated: [],
+      deleted: [],
+      otherRows: [
+        change('commitment_occurrences', null, occurrence(21, '2026-08-05', 'skipped')),
+        change('commitment_amount_history', null, price(11, 2200000, '2026-08-16')),
+        change('commitments', null, bill()),
+      ],
+    });
+    unwrap(await s.undo.apply());
+    expect(await dataDump()).toBe(before);
   });
 });

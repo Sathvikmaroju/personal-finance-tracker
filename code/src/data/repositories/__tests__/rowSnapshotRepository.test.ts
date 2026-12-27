@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /// <reference types="node" />
-import type { SnapshotTable } from '../../../domain/changeSet';
+import type { RowSnapshot, SnapshotTable } from '../../../domain/changeSet';
 import type { Clock, IdGenerator } from '../../../domain/time';
 import { initializeDatabase } from '../../bootstrap';
 import { openNodeSqliteDatabase } from '../../sqlite/nodeSqliteDatabase';
@@ -102,5 +102,62 @@ describe('balance_checks snapshots (Phase 3 T01)', () => {
     const bad = { ...checkRow, outcome: 'corrected', resulting_transaction_id: idFor(999) };
     await expect(rowSnapshotRepository(db).restore({ table: 'balance_checks', id: CHECK, before: null, after: bad })).rejects.toThrow(/FOREIGN KEY constraint failed/);
     expect(await rowSnapshotRepository(db).get('balance_checks', CHECK)).toBeNull();
+  });
+});
+
+describe('commitment occurrence and price history snapshots (Phase 5 T03)', () => {
+  const BILL = idFor(600);
+  const billRow = {
+    id: BILL,
+    name: 'Card bill',
+    kind: 'move',
+    payee_id: null,
+    category_id: null,
+    account_id: null,
+    to_account_id: BANK,
+    expected_amount_paise: 64900,
+    cadence: 'monthly',
+    cadence_days: null,
+    next_due: '2026-08-05',
+    is_active: 1,
+    source: 'user_added',
+    created_at: AT,
+    updated_at: AT,
+  };
+  const cases: { table: SnapshotTable; row: RowSnapshot & { id: string }; changed: RowSnapshot }[] = [
+    {
+      table: 'commitment_amount_history',
+      row: { id: idFor(601), commitment_id: BILL, amount_paise: 64900, effective_from: '2026-08-05', created_at: AT },
+      changed: { amount_paise: 54900, effective_from: '2026-09-05' },
+    },
+    {
+      table: 'commitment_occurrences',
+      row: {
+        id: idFor(602),
+        commitment_id: BILL,
+        due_date: '2026-08-05',
+        expected_amount_paise: 64900,
+        status: 'upcoming',
+        matched_transaction_id: null,
+        matched_at: null,
+      },
+      changed: { status: 'skipped', matched_at: AT },
+    },
+  ];
+
+  test.each(cases)('$table: insert, read every column, update and delete', async ({ table, row, changed }) => {
+    const repo = rowSnapshotRepository(db);
+    await repo.restore({ table: 'commitments', id: BILL, before: null, after: billRow });
+    await repo.restore({ table, id: row.id, before: null, after: row });
+    const stored = await repo.get(table, row.id);
+    expect(stored).toEqual(row);
+    // Every column of the table is in the snapshot, so an undo can restore the whole row.
+    const columns = await db.all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [table]);
+    expect(Object.keys(stored!).sort()).toEqual(columns.map((c) => c.name).sort());
+    const after = { ...row, ...changed };
+    await repo.restore({ table, id: row.id, before: row, after });
+    expect(await repo.get(table, row.id)).toEqual(after);
+    await repo.restore({ table, id: row.id, before: after, after: null });
+    expect(await repo.get(table, row.id)).toBeNull();
   });
 });

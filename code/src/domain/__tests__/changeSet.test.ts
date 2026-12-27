@@ -296,3 +296,35 @@ describe('balance_checks rows depend on transactions (Phase 3 T01)', () => {
     ]);
   });
 });
+
+describe('commitment rows (Phase 5 T03)', () => {
+  const commitment = row('commitments', 'm', null, { a: 1 });
+  const history = row('commitment_amount_history', 'h', null, { a: 1 });
+  const occurrence = row('commitment_occurrences', 'o', null, { matched_transaction_id: 't' });
+
+  it('an occurrence is inserted after the transaction it links, and deleted before it', () => {
+    const cs: ChangeSet = { ...empty, inserted: [tx('t')], otherRows: [occurrence, history, commitment] };
+    expect(names(applyOrder(cs))).toEqual([
+      'insertRow:commitments:m',
+      'insertRow:commitment_amount_history:h',
+      'insertTransaction:t',
+      'insertRow:commitment_occurrences:o',
+    ]);
+    expect(names(applyOrder(invertChangeSet(cs)))).toEqual([
+      'deleteRow:commitment_occurrences:o',
+      'deleteTransaction:t',
+      'deleteRow:commitment_amount_history:h',
+      'deleteRow:commitments:m',
+    ]);
+  });
+
+  it('an occurrence update that drops a link runs before that transaction is deleted, and relinks after it is back', () => {
+    const cs: ChangeSet = {
+      ...empty,
+      deleted: [tx('t')],
+      otherRows: [row('commitment_occurrences', 'o', { matched_transaction_id: 't' }, { matched_transaction_id: null })],
+    };
+    expect(names(applyOrder(cs))).toEqual(['updateRow:commitment_occurrences:o', 'deleteTransaction:t']);
+    expect(names(applyOrder(invertChangeSet(cs)))).toEqual(['insertTransaction:t', 'updateRow:commitment_occurrences:o']);
+  });
+});

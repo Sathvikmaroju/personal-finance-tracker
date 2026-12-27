@@ -6,6 +6,8 @@ export type SnapshotTable =
   | 'categories'
   | 'payees'
   | 'commitments'
+  | 'commitment_amount_history'
+  | 'commitment_occurrences'
   | 'spending_limits'
   | 'preferences'
   | 'balance_checks';
@@ -48,9 +50,11 @@ export function invertChangeSet(cs: ChangeSet): ChangeSet {
 }
 
 /**
- * Parents first. Dependents (`commitments` and `spending_limits` reference accounts, categories and payees) last.
- * `balance_checks` also references `transactions`, so `applyOrder` places it around the transaction steps instead
- * (TX_DEPENDENT); its rank only orders it against other transaction-dependent tables (none yet).
+ * Parents first. Dependents (`commitments` and `spending_limits` reference accounts, categories and payees) last;
+ * `commitment_amount_history` and `commitment_occurrences` reference `commitments`, so they follow it (and are deleted
+ * before it, so its CASCADE never fires as an undeclared change).
+ * `commitment_occurrences` and `balance_checks` also reference `transactions`, so `applyOrder` places them around the
+ * transaction steps instead (TX_DEPENDENT); their rank only orders them against each other.
  */
 const INSERT_RANK: Readonly<Record<SnapshotTable, number>> = {
   preferences: 0,
@@ -58,12 +62,14 @@ const INSERT_RANK: Readonly<Record<SnapshotTable, number>> = {
   categories: 2,
   payees: 3,
   commitments: 4,
-  spending_limits: 5,
-  balance_checks: 6,
+  commitment_amount_history: 5,
+  commitment_occurrences: 6,
+  spending_limits: 7,
+  balance_checks: 8,
 };
 
 /** Tables whose rows reference `transactions` (Phase 3 T01): inserted after transaction inserts, deleted before transaction deletes. */
-const TX_DEPENDENT: ReadonlySet<SnapshotTable> = new Set<SnapshotTable>(['balance_checks']);
+const TX_DEPENDENT: ReadonlySet<SnapshotTable> = new Set<SnapshotTable>(['balance_checks', 'commitment_occurrences']);
 
 /** Stable: rows of equal rank keep their input order. */
 function byRank(rows: readonly RowChange[], sign: 1 | -1): RowChange[] {
@@ -92,9 +98,9 @@ function parentsFirst(rows: readonly Transaction[]): Transaction[] {
 }
 
 /**
- * Foreign-key-safe order: parent rows, transactions, transaction-dependent rows (check rows name a correction), then
- * updates, then deletes in reverse. A check row is inserted after the correction it names and deleted, or updated to
- * stop naming it, before that correction is deleted, so `ON DELETE SET NULL` never fires as an undeclared change.
+ * Foreign-key-safe order: parent rows, transactions, transaction-dependent rows (check rows name a correction,
+ * occurrence rows a payment), then updates, then deletes in reverse. Such a row is inserted after the transaction it
+ * names and deleted, or updated to stop naming it, before that transaction is deleted, so `ON DELETE SET NULL` never fires as an undeclared change.
  */
 export function applyOrder(cs: ChangeSet): ApplyStep[] {
   const rowInserts = cs.otherRows.filter((r) => r.before === null && r.after !== null);
