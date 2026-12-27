@@ -85,7 +85,8 @@ function messageFor(rule: string): string {
 
 export type ValidationError = { type: 'ValidationError'; field: string; rule: string; message: string };
 export type NotFound = { type: 'NotFound'; entity: string; id: string; rule: 'not_found'; message: string };
-export type ConstraintViolation = { type: 'ConstraintViolation'; rule: string; message: string };
+/** `commitmentId` is the bill a screen links to from its refusal (PL5-21). */
+export type ConstraintViolation = { type: 'ConstraintViolation'; rule: string; message: string; commitmentId?: string };
 export type InvariantViolation = {
   type: 'InvariantViolation';
   invariant: string;
@@ -118,8 +119,9 @@ export function notFound(entity: string, id: string): NotFound {
   return { type: 'NotFound', entity, id, rule: 'not_found', message: messageFor('not_found') };
 }
 
-export function constraintViolation(rule: string): ConstraintViolation {
-  return { type: 'ConstraintViolation', rule, message: messageFor(rule) };
+export function constraintViolation(rule: string, commitmentId?: string): ConstraintViolation {
+  const refusal: ConstraintViolation = { type: 'ConstraintViolation', rule, message: messageFor(rule) };
+  return commitmentId === undefined ? refusal : { ...refusal, commitmentId };
 }
 
 export function invariantViolation(invariant: string, recordIds: string[]): InvariantViolation {

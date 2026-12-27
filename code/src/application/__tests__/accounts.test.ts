@@ -1,11 +1,12 @@
 /** @jest-environment node */
 /// <reference types="node" />
 import { accountRepository } from '../../data/repositories/accountRepository';
+import { commitmentRepository } from '../../data/repositories/commitmentRepository';
 import { metaRepository } from '../../data/repositories/metaRepository';
 import { transactionRepository } from '../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
-import type { AccountId } from '../../domain/entities';
+import type { AccountId, CommitmentId } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { Result } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
@@ -587,5 +588,72 @@ describe('AccountService.listUser and summary(listed): no transaction rows read 
     counted.reset();
     expect(await own.accounts.summary(listed)).toEqual(await s.accounts.summary());
     expect(counted.reads).toEqual([]);
+  });
+});
+
+describe('accounts a regular bill uses (PL5-21, P5-11)', () => {
+  const RENT = '00000000-0000-4000-8000-000000000901' as CommitmentId;
+  const MOVE = '00000000-0000-4000-8000-000000000902' as CommitmentId;
+  /** A bill inserted past the services: paid from an account, or moving money into one. */
+  const addBill = async (id: CommitmentId, over: { accountId?: AccountId; toAccountId?: AccountId; isActive?: boolean; name?: string }) => {
+    const home = (await s.categories.list()).find((c) => c.name === 'Home & Rent')!.id;
+    const move = over.toAccountId !== undefined;
+    await commitmentRepository(db).insert({
+      id,
+      name: over.name ?? 'Rent',
+      kind: move ? 'move' : 'out',
+      payeeId: null,
+      categoryId: move ? null : home,
+      accountId: over.accountId ?? null,
+      toAccountId: over.toAccountId ?? null,
+      expected: paise(2000000),
+      cadence: 'monthly',
+      anchor: '2026-08-20',
+      isActive: over.isActive ?? true,
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+  };
+
+  test.each([
+    ['moves money into it', 'toAccountId', true],
+    ['is paid from it', 'accountId', true],
+    ['is turned off', 'accountId', false],
+  ] as const)('delete is refused when a bill %s', async (_case, side, isActive) => {
+    const id = await newAccount('Bank', 'bank', 0);
+    await addBill(RENT, { [side]: id, isActive });
+    const at = await version();
+    expect(await s.accounts.delete(id)).toMatchObject({ ok: false, error: { rule: 'account_has_bills' } });
+    expect(await version()).toBe(at);
+    expect(await accountRepository(db).getById(id)).not.toBeNull();
+  });
+
+  test('archive is refused while an active bill uses it, naming the first such bill', async () => {
+    const id = await newAccount('Bank', 'bank', 0);
+    await addBill(MOVE, { toAccountId: id, name: 'Sip' });
+    await addBill(RENT, { accountId: id });
+    const at = await version();
+    expect(await s.accounts.archive(id)).toMatchObject({
+      ok: false,
+      error: {
+        rule: 'account_has_active_bills',
+        message: 'This account pays a regular bill. Move or turn off the bill first.',
+        commitmentId: RENT,
+      },
+    });
+    expect(await version()).toBe(at);
+    expect((await stored(id)).isArchived).toBe(false);
+  });
+
+  test('the bill is named before the balance has to be moved', async () => {
+    const id = await newAccount('Bank', 'bank', 100000);
+    await addBill(RENT, { accountId: id });
+    expect(await s.accounts.archive(id)).toMatchObject({ ok: false, error: { rule: 'account_has_active_bills' } });
+  });
+
+  test('only turned-off bills: archive is allowed', async () => {
+    const id = await newAccount('Bank', 'bank', 0);
+    await addBill(RENT, { accountId: id, isActive: false });
+    expect(unwrap(await s.accounts.archive(id))).toEqual({ kind: 'archived' });
   });
 });

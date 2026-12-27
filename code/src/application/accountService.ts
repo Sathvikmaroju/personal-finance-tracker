@@ -4,6 +4,7 @@
  */
 import { accountRepository, accountSnapshot } from '../data/repositories/accountRepository';
 import { balanceCheckRepository, balanceCheckSnapshot } from '../data/repositories/balanceCheckRepository';
+import { commitmentRepository } from '../data/repositories/commitmentRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
@@ -79,13 +80,14 @@ export interface AccountService {
   /**
    * Archives at a zero balance only (EX-01): the balance is read inside the write slot. A non-zero balance returns
    * `requiresBalanceMove` and writes nothing. An archived account is read-only (S-12). Already archived: no write.
+   * An active bill that uses the account refuses it first: `account_has_active_bills` with that bill's id (P5-11).
    */
   archive(id: AccountId): Promise<Result<ArchiveOutcome>>;
   /** Makes an archived account selectable again (T-98). `name_taken` when an active account has its name now. */
   unarchive(id: AccountId): Promise<Result<void>>;
   /**
-   * `ReferenceInUse` when the account has any row but `start` (T-97). Otherwise deletes its `start` row and the
-   * account in one write. A system account is `system_account`.
+   * `ReferenceInUse` when the account has any row but `start` (T-97), `account_has_bills` when any bill uses it, on or
+   * off (PL5-21). Otherwise deletes its `start` row and the account in one write. A system account is `system_account`.
    */
   delete(id: AccountId): Promise<Result<void>>;
   /** User accounts that are not archived, by display order. */
@@ -331,6 +333,9 @@ export function createAccountService(deps: {
         if (before === null) return err(notFound('account', id));
         if (before.isSystem) return err(constraintViolation('system_account'));
         if (before.isArchived) return err(NOTHING_TO_WRITE);
+        // Before the balance: money should not be moved out for an archive that a bill then refuses (P5-11).
+        const bill = (await commitmentRepository(tx).list()).find((c) => c.isActive && (c.accountId === id || c.toAccountId === id));
+        if (bill !== undefined) return err(constraintViolation('account_has_active_bills', bill.id));
         const balance = balancesFromInputs([id], await transactionRepository(tx).balanceInputs([id])).get(id)!;
         if (!isZero(balance)) {
           outcome = { kind: 'requiresBalanceMove', remaining: balance };
@@ -368,6 +373,9 @@ export function createAccountService(deps: {
         const rows = await transactionRepository(tx).listTouching([id]);
         const others = rows.filter((t) => t.kind !== 'start');
         if (others.length > 0) return err(referenceInUse('account', others.length));
+        // Left to the foreign keys, a bill paid from here would be set NULL (an undeclared change, `plan_mismatch`) and a
+        // bill that moves money here would refuse with a storage error. Name the reason instead.
+        if ((await commitmentRepository(tx).usingAccount(id)).any > 0) return err(constraintViolation('account_has_bills'));
         // A matched or undone check needs no transaction, so it can outlive every entry. Each is deleted and
         // declared here: left to ON DELETE CASCADE it would be an undeclared change, which the Writer refuses.
         const checks = await balanceCheckRepository(tx).listForAccount(id);

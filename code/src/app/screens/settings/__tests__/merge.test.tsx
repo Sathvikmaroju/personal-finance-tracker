@@ -127,6 +127,15 @@ describe('Merge (S-21, BD-10, Q-14, BD-53)', () => {
     expect(screen.getByRole('button', { name: 'Keep it' })).toBeOnTheScreen();
   });
 
+  it('says a repeating target drops the limit (PL5-20, NC5-100)', async () => {
+    await spendIn('Shopping', 1);
+    await addLimit('l-src', await idOf('Shopping'), 500000);
+    await renderEditor(await idOf('Shopping'));
+    await fireEvent.press(await screen.findByRole('button', { name: /^Merge into Home & Rent,/ }));
+    expect(await screen.findByText(/Home & Rent repeats, so the ₹5,000 limit on Shopping is dropped\./)).toBeOnTheScreen();
+    expect(screen.queryByText(/takes over/)).toBeNull();
+  });
+
   it('says the target takes over the limit when only the source has one', async () => {
     await spendIn('Shopping', 1);
     await addLimit('l-src', await idOf('Shopping'), 500000);

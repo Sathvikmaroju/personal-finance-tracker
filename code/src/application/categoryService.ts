@@ -6,6 +6,7 @@
 import type { RowChange } from '../domain/changeSet';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import { categoryRepository, categorySnapshot, type CategoryRepository, type CategoryUsage } from '../data/repositories/categoryRepository';
+import { limitRepository } from '../data/repositories/limitRepository';
 import { rowSnapshotRepository, type RowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
@@ -48,7 +49,10 @@ export interface MergeOutcome {
   limit: LimitFate;
 }
 
-/** `none`: the source has no limit. `moved`: it now belongs to the target. `dropped`: the target keeps its own (Q-14). */
+/**
+ * `none`: the source has no limit. `moved`: it now belongs to the target. `dropped`: it is deleted, because the target
+ * keeps its own (Q-14) or repeats and can have none (PL5-20).
+ */
 export type LimitFate = 'none' | 'moved' | 'dropped';
 
 /** What a merge would do, for the confirm sheet (prototype line 2462): the transactions that move and the limit's fate. */
@@ -82,13 +86,14 @@ async function checkMergePair(
 
 /**
  * Q-14. One active limit per category (uq_limit_active): the source's active limit moves only when the target has no
- * active one; otherwise it is deleted. An inactive limit never conflicts, so it moves.
+ * active one; otherwise it is deleted. An inactive limit never conflicts, so it moves. A repeating target takes no
+ * limit at all, so every source limit is deleted (PL5-20, T-109).
  */
 async function planLimits(
   categories: CategoryRepository,
   snapshots: RowSnapshotRepository,
   sourceId: CategoryId,
-  targetId: CategoryId,
+  target: Category,
   at: string,
 ): Promise<{
   fate: LimitFate;
@@ -98,6 +103,7 @@ async function planLimits(
   sourceLimit?: Money;
   targetLimit?: Money;
 }> {
+  const targetId = target.id;
   let targetHasActive = false;
   let targetLimit: Money | undefined;
   for (const id of await categories.limitIdsUsing(targetId)) {
@@ -115,7 +121,7 @@ async function planLimits(
     const before = await snapshots.get('spending_limits', id);
     if (before === null) continue;
     if (before.is_active === 1) sourceLimit = paise(Number(before.amount_paise));
-    if (before.is_active === 1 && targetHasActive) {
+    if (target.repeatingDefault || (before.is_active === 1 && targetHasActive)) {
       deletes.push(id);
       changes.push({ table: 'spending_limits', id, before, after: null });
     } else {
@@ -151,7 +157,8 @@ export interface CategoryService {
   /**
    * One write (T-99): every transaction, payee usual category and commitment of the source moves to the target, the
    * limit follows Q-14 (the target keeps its limit; the source's moves when the target has none; with two, the
-   * source's is deleted), then the source is deleted. Offers Undo (BD-53; Q-14 overrides doc 26 "not undoable").
+   * source's is deleted; a repeating target drops it, PL5-20), then the source is deleted. Offers Undo (BD-53; Q-14
+   * overrides doc 26 "not undoable").
    * A system source is `system_category`; a system target `merge_into_system`; a target of the other kind
    * `merge_kind_mismatch`; the same ID twice `shape`.
    */
@@ -228,6 +235,10 @@ export function createCategoryService(deps: {
         if (!edited.ok) return edited;
 
         const after: Category = { ...before, ...edited.value, updatedAt: clock.nowTimestamp() };
+        // PL5-20, T-109: a repeating category has no limit, so the flip waits until the limit is removed.
+        if (after.repeatingDefault && !before.repeatingDefault && (await limitRepository(tx).activeFor(id)) !== null) {
+          return err(constraintViolation('category_has_limit'));
+        }
         return ok({
           plan: {
             touchedAccountIds: [],
@@ -290,7 +301,7 @@ export function createCategoryService(deps: {
       const categories = categoryRepository(db);
       const pair = await checkMergePair(categories, sourceId, targetId);
       if (!pair.ok) return pair;
-      const limits = await planLimits(categories, rowSnapshotRepository(db), sourceId, targetId, clock.nowTimestamp());
+      const limits = await planLimits(categories, rowSnapshotRepository(db), sourceId, pair.value.target, clock.nowTimestamp());
       const preview: MergePreview = {
         transactions: (await categories.usage(sourceId)).transactions,
         bills: (await categories.commitmentIdsUsing(sourceId)).length,
@@ -306,7 +317,7 @@ export function createCategoryService(deps: {
         const categories = categoryRepository(tx);
         const pair = await checkMergePair(categories, sourceId, targetId);
         if (!pair.ok) return pair;
-        const { source } = pair.value;
+        const { source, target } = pair.value;
 
         const at = clock.nowTimestamp();
         const txRepo = transactionRepository(tx);
@@ -329,7 +340,7 @@ export function createCategoryService(deps: {
           if (before !== null) rowChanges.push({ table: 'commitments', id, before, after: { ...before, category_id: targetId, updated_at: at } });
         }
 
-        const limits = await planLimits(categories, snapshots, sourceId, targetId, at);
+        const limits = await planLimits(categories, snapshots, sourceId, target, at);
         rowChanges.push(...limits.changes);
         rowChanges.push({ table: 'categories', id: sourceId, before: categorySnapshot(source), after: null });
 

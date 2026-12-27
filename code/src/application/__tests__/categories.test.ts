@@ -2,6 +2,7 @@
 /// <reference types="node" />
 import { canonicalDump } from '../../data/dump';
 import { categoryRepository } from '../../data/repositories/categoryRepository';
+import { limitRepository } from '../../data/repositories/limitRepository';
 import { metaRepository } from '../../data/repositories/metaRepository';
 import { payeeRepository } from '../../data/repositories/payeeRepository';
 import { transactionRepository } from '../../data/repositories/transactionRepository';
@@ -468,5 +469,59 @@ describe('CategoryService.merge (T-99, Q-14, BD-10, BD-53)', () => {
     expect(ruleOf(await s.undo.apply())).toBe('stale_write');
     expect(await dataDump()).toBe(dump);
     expect(await categoryRepository(db).getById(source)).toBeNull();
+  });
+});
+
+describe('a limit never sits on a repeating category (PL5-20, T-109)', () => {
+  const addLimit = (id: string, categoryId: CategoryId, active = 1) =>
+    db.run('INSERT INTO spending_limits (id, category_id, amount_paise, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [
+      id,
+      categoryId,
+      500000,
+      active,
+      stamp,
+      stamp,
+    ]);
+  const create = async (name: string) => unwrap(await s.categories.create({ name, icon: 'other', kind: 'out' }));
+  const update = async (id: CategoryId, patch: { repeatingDefault?: boolean; name?: string }) =>
+    s.categories.update(id, { expectedUpdatedAt: (await stored(id)).updatedAt, ...patch });
+  const limitCount = async () => (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM spending_limits'))!.n;
+
+  test('turning a category with a limit into a repeating one is refused', async () => {
+    const id = await create('Pets');
+    await addLimit('lim-1', id);
+    const at = await version();
+    expect(await update(id, { repeatingDefault: true })).toMatchObject({ ok: false, error: { rule: 'category_has_limit' } });
+    expect(await version()).toBe(at);
+    expect((await stored(id)).repeatingDefault).toBe(false);
+  });
+
+  test('other edits of a limited category, and the flip without an active limit, are allowed', async () => {
+    const id = await create('Pets');
+    await addLimit('lim-1', id);
+    unwrap(await update(id, { name: 'Animals' }));
+    await limitRepository(db).delete('lim-1' as never);
+    await addLimit('lim-off', id, 0);
+    unwrap(await update(id, { repeatingDefault: true }));
+    expect((await stored(id)).repeatingDefault).toBe(true);
+  });
+
+  test('a merge into a repeating category deletes every source limit; Undo restores them', async () => {
+    const source = await create('Pets');
+    const target = (await byName('Home & Rent')).id;
+    await addLimit('lim-on', source);
+    await addLimit('lim-off', source, 0);
+
+    expect(unwrap(await s.categories.previewMerge(source, target))).toEqual({
+      transactions: 0,
+      bills: 0,
+      limit: 'dropped',
+      sourceLimit: paise(500000),
+    });
+    expect(unwrap(await s.categories.merge(source, target)).limit).toBe('dropped');
+    expect(await limitCount()).toBe(0);
+
+    unwrap(await s.undo.apply());
+    expect(await limitCount()).toBe(2);
   });
 });

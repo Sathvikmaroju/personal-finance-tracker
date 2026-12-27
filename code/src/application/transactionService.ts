@@ -13,20 +13,28 @@
  * deleting a correction reverts its check to `ignored`, both in the same write and declared in `otherRows`.
  *
  * Undo (phase-2 Task 18, D-02): each of the five writes registers its undo after commit, from the Writer's outcome.
+ *
+ * Bills (Phase 5 T12, PL5-24): `record` with `bill` links the row to that due date, and `edit` and `delete` keep the
+ * stored occurrence rows in step, all in the same write and declared in `otherRows`, so Undo restores them. A stored row
+ * is updated in place, never replaced, so a (bill, due date) key never moves to a new row (an Undo would fail).
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { balanceCheckRepository, balanceCheckSnapshot } from '../data/repositories/balanceCheckRepository';
 import { categoryRepository } from '../data/repositories/categoryRepository';
+import { commitmentRepository, occurrenceSnapshot } from '../data/repositories/commitmentRepository';
 import { payeeRepository, payeeSnapshot } from '../data/repositories/payeeRepository';
+import { preferencesRepository } from '../data/repositories/preferencesRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { PreparedWrite, Writer } from '../data/writer';
 import { differenceAfterEdit } from '../domain/balanceCheck';
 import type { RowChange } from '../domain/changeSet';
-import type { AccountId, BalanceCheck, CategoryId, PayeeId, Transaction, TransactionId } from '../domain/entities';
+import { fitsBill, isOpen, releasedRow } from '../domain/commitments/matching';
+import type { AccountId, BalanceCheck, CategoryId, CommitmentId, OccurrenceId, PayeeId, Transaction, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
 import { sumMoney, ZERO_MONEY, type Money } from '../domain/money';
 import { normalizePayeeName, validatePayeeName, type Payee } from '../domain/payees';
+import type { Commitment, StoredOccurrence } from '../domain/planning';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, HhMm, IdGenerator, IsoDate, IsoTimestamp } from '../domain/time';
 import {
@@ -37,6 +45,7 @@ import {
   type EditFields,
 } from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
+import { readBillState } from './billState';
 import { reachLinked } from './linkedRows';
 import type { UndoLabel, UndoService } from './undoService';
 
@@ -60,6 +69,11 @@ export interface RecordTransactionCommand {
   repeating?: boolean;
   /** Moved to or from the Outside account only. */
   outsideLabel?: string;
+  /**
+   * "Record it now" (P0-11, PL5-24): the bill date this payment pays. A date already paid, skipped or settled, a
+   * turned-off bill, or a row that does not fit the bill, is saved unlinked (BD-02: the sheet has warned).
+   */
+  bill?: { commitmentId: CommitmentId; dueDate: IsoDate };
 }
 
 /** An edit patches the stored row (D-22). A field left `undefined` keeps the stored value. */
@@ -232,6 +246,90 @@ export const checkRowChange = ({ before, after }: CheckUpdate): RowChange => ({
 export const sidesOf = (...rows: Transaction[]): AccountId[] =>
   [...new Set(rows.flatMap((t) => [t.fromAccountId, t.toAccountId]).filter((id): id is AccountId => id !== null))];
 
+/** The stored occurrence rows one write changes: what it declares and the statements that carry it out. */
+interface BillPlan {
+  otherRows: RowChange[];
+  write: (ex: SqlExecutor) => Promise<void>;
+}
+
+const NO_BILL_ROWS: BillPlan = { otherRows: [], write: async () => {} };
+
+const occurrenceChange = (before: StoredOccurrence | null, after: StoredOccurrence | null): RowChange => ({
+  table: 'commitment_occurrences',
+  id: (before ?? after)!.id,
+  before: before === null ? null : occurrenceSnapshot(before),
+  after: after === null ? null : occurrenceSnapshot(after),
+});
+
+/**
+ * PL5-24: the link a new row makes to the bill date `bill` names. The bills are resolved before the row is stored, so an
+ * occurrence that another payment already matches is not open, and the row stays unlinked.
+ */
+async function planBillLink(
+  tx: SqlExecutor,
+  deps: { clock: Clock; newId: IdGenerator },
+  bill: NonNullable<RecordTransactionCommand['bill']>,
+  row: Transaction,
+): Promise<Result<BillPlan>> {
+  const { monthStartDay } = await preferencesRepository(tx).get();
+  const today = deps.clock.today();
+  const state = await readBillState(
+    tx,
+    { clock: deps.clock, monthStartDay },
+    { to: bill.dueDate > today ? bill.dueDate : today, only: [bill.commitmentId] },
+  );
+  const commitment = state.commitments.find((c) => c.id === bill.commitmentId);
+  if (commitment === undefined) return err(notFound('commitment', bill.commitmentId));
+  const occurrence = state.occurrences.find((o) => o.dueDate === bill.dueDate);
+  // A turned-off bill owes nothing, so a date it does not show is no error: the payment is saved unlinked.
+  if (occurrence === undefined && commitment.isActive) return err(constraintViolation('occurrence_not_found'));
+  if (occurrence === undefined || !isOpen(occurrence) || !fitsBill(commitment, row)) return ok(NO_BILL_ROWS);
+
+  const open = state.stored.find((s) => s.commitmentId === commitment.id && s.dueDate === bill.dueDate) ?? null;
+  const link = { status: 'matched' as const, transactionId: row.id, matchedAt: row.createdAt };
+  const linked: StoredOccurrence =
+    open === null
+      ? {
+          id: deps.newId() as OccurrenceId,
+          commitmentId: commitment.id,
+          dueDate: bill.dueDate,
+          expected: occurrence.expected,
+          ...link,
+        }
+      : { ...open, ...link };
+  return ok({
+    otherRows: [occurrenceChange(open, linked)],
+    write: async (ex) => {
+      const repo = commitmentRepository(ex);
+      await (open === null ? repo.insertStored(linked) : repo.updateStored(linked));
+    },
+  });
+}
+
+/**
+ * PL5-24, M3: the links removed from the stored rows that hold any of `ids`, for those whose bill `drops` names. A
+ * deleted row's link is always removed: left to ON DELETE SET NULL it would be an undeclared change the Writer refuses.
+ */
+async function planBillRelease(
+  tx: SqlExecutor,
+  ids: readonly TransactionId[],
+  drops: (c: Commitment) => boolean = () => true,
+): Promise<BillPlan> {
+  const repo = commitmentRepository(tx);
+  const released: { before: StoredOccurrence; after: StoredOccurrence | null }[] = [];
+  for (const row of await repo.storedByTransactions(ids)) {
+    const commitment = (await repo.get(row.commitmentId))!; // the row's foreign key names a stored bill
+    if (drops(commitment)) released.push({ before: row, after: releasedRow(commitment, row) });
+  }
+  return {
+    otherRows: released.map((r) => occurrenceChange(r.before, r.after)),
+    write: async (ex) => {
+      const target = commitmentRepository(ex);
+      for (const r of released) await (r.after === null ? target.deleteStored(r.before.id) : target.updateStored(r.after));
+    },
+  };
+}
+
 export function createTransactionService(deps: {
   db: SqlDatabase;
   clock: Clock;
@@ -306,13 +404,21 @@ export function createTransactionService(deps: {
         }
         const row: Transaction = { ...draft, payeeId };
         const payeePlan = payees.plan();
+        // Without `bill` nothing more is read: the add flow's save cost does not change.
+        const link = cmd.bill === undefined ? ok(NO_BILL_ROWS) : await planBillLink(tx, { clock, newId }, cmd.bill, row);
+        if (!link.ok) return link;
 
         return ok({
-          plan: { touchedAccountIds: sidesOf(row), insertedTransactions: [row], otherRows: payeePlan.otherRows },
+          plan: {
+            touchedAccountIds: sidesOf(row),
+            insertedTransactions: [row],
+            otherRows: [...payeePlan.otherRows, ...link.value.otherRows],
+          },
           run: async (ex: SqlExecutor) => {
-            // The payee first: the row's payee_id references it.
+            // The payee first: the row's payee_id references it. The bill row last: it names the new row.
             await payeePlan.write(ex);
             await transactionRepository(ex).insert(row);
+            await link.value.write(ex);
             return row.id;
           },
         });
@@ -433,15 +539,22 @@ export function createTransactionService(deps: {
         const checkUpdate =
           check === null ? null : { before: check, after: { ...check, difference: differenceAfterEdit(check.difference, after.amount) } };
 
+        // PL5-24: a bill keeps its link unless this edit changes the kind or the destination to one it cannot hold.
+        const bills =
+          after.kind === before.kind && after.toAccountId === before.toAccountId
+            ? NO_BILL_ROWS
+            : await planBillRelease(tx, [id], (c) => !fitsBill(c, after));
+
         return ok({
           plan: {
             touchedAccountIds: sidesOf(before, after),
             insertedTransactions: [],
             updatedTransactions: [{ before, after }],
-            otherRows: checkUpdate === null ? payeePlan.otherRows : [...payeePlan.otherRows, checkRowChange(checkUpdate)],
+            otherRows: [...payeePlan.otherRows, ...(checkUpdate === null ? [] : [checkRowChange(checkUpdate)]), ...bills.otherRows],
           },
           run: async (ex: SqlExecutor) => {
             await payeePlan.write(ex);
+            await bills.write(ex);
             await transactionRepository(ex).update(after);
             if (checkUpdate !== null) await balanceCheckRepository(ex).update(checkUpdate.after);
           },
@@ -475,6 +588,7 @@ export function createTransactionService(deps: {
           const check = t.kind === 'correction' ? await balanceCheckRepository(tx).findByResultingTransaction(t.id) : null;
           if (check !== null) checkUpdates.push({ before: check, after: { ...check, outcome: 'ignored', resultingTransactionId: null } });
         }
+        const bills = await planBillRelease(tx, rows.map((t) => t.id));
         // Backs before their parent: the RESTRICT foreign key on back_of_id refuses the parent first.
         const ordered = [...rows.filter((t) => t.backOfId !== null), ...rows.filter((t) => t.backOfId === null)];
 
@@ -483,11 +597,12 @@ export function createTransactionService(deps: {
             touchedAccountIds: sidesOf(...rows),
             insertedTransactions: [],
             deletedTransactions: ordered,
-            otherRows: [...payeePlan.otherRows, ...checkUpdates.map(checkRowChange)],
+            otherRows: [...payeePlan.otherRows, ...checkUpdates.map(checkRowChange), ...bills.otherRows],
           },
           run: async (ex: SqlExecutor): Promise<DeleteOutcome> => {
             await payeePlan.write(ex);
-            // Stop naming a correction before deleting it: ON DELETE SET NULL would be an undeclared change.
+            // Stop naming a correction or a payment before deleting it: ON DELETE SET NULL would be an undeclared change.
+            await bills.write(ex);
             for (const c of checkUpdates) await balanceCheckRepository(ex).update(c.after);
             for (const t of ordered) await transactionRepository(ex).deleteById(t.id);
             return { deletedIds: [root.id, ...rows.filter((t) => t.id !== root.id).map((t) => t.id)], linkedDeleted };

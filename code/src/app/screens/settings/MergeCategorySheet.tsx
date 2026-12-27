@@ -26,12 +26,18 @@ type Props = {
 
 const rupees = (amount: Money): string => formatMoneyRow(amount, 'none');
 
-/** Prototype 4136 (`limitLine`): the target's limit stays, or the source's moves over, or the source's is dropped. */
+/**
+ * Prototype 4136 (`limitLine`): the target's limit stays, or the source's moves over, or the source's is dropped. A
+ * dropped limit with no target limit means the target repeats (PL5-20, NC5-100).
+ */
 function limitLine(p: MergePreview, source: string, target: string): string {
   const { sourceLimit, targetLimit } = p;
   if (targetLimit !== undefined) {
     const keeps = ` ${target} keeps its ${rupees(targetLimit)} limit`;
     return sourceLimit !== undefined ? `${keeps}; the ${rupees(sourceLimit)} ${source} limit is dropped.` : `${keeps}.`;
+  }
+  if (p.limit === 'dropped') {
+    return sourceLimit !== undefined ? ` ${target} repeats, so the ${rupees(sourceLimit)} limit on ${source} is dropped.` : '';
   }
   return sourceLimit !== undefined ? ` ${target} takes over the ${rupees(sourceLimit)} limit from ${source}.` : '';
 }

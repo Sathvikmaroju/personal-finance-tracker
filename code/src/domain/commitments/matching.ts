@@ -66,6 +66,21 @@ function hasBillKey(c: Commitment, t: MatchCandidate): boolean {
   return t.kind === 'out' && (c.payeeId !== null ? t.payeeId === c.payeeId : t.categoryId === c.categoryId);
 }
 
+/** PL5-24: the kind of payment a bill can hold, `out` for a spending bill and a move into its account for a move bill. */
+export function fitsBill(c: Commitment, t: { kind: string; toAccountId: AccountId | null }): boolean {
+  return c.kind === 'out' ? t.kind === 'out' : t.kind === 'move' && t.toAccountId === c.toAccountId;
+}
+
+/**
+ * PL5-24, M4: what becomes of a stored row when its payment no longer holds it. Null deletes the row: the schedule
+ * derives the date again, or the bill is off and owes nothing (P5-9). A date of an earlier schedule would be lost, so
+ * its row stays, open, at its own amount.
+ */
+export function releasedRow(c: Commitment, row: StoredOccurrence): StoredOccurrence | null {
+  if (!c.isActive || scheduleDates(c, row.dueDate, row.dueDate).length > 0) return null;
+  return { ...row, status: 'upcoming', transactionId: null, matchedAt: null };
+}
+
 const daysApart = (a: IsoDate, b: IsoDate) => daysInRange(a <= b ? { start: a, end: b } : { start: b, end: a }) - 1;
 
 /**
