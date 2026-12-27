@@ -30,7 +30,7 @@
 | P5-9 | Turning a bill off | Drops its unpaid occurrences from Promised; matched and skipped ones stay in its history. Owner; it overrides T-112's wording (Spec conflict 28). | Task 11 |
 | P5-10 | Edits and earlier unpaid occurrences | Earlier unpaid occurrences keep their old amount and stay in Promised as overdue until handled; only the current and later periods use the new values. Owner. | Tasks 5, 11 |
 | P5-11 | Archiving an account an active bill uses | Refused: "This account pays a regular bill. Move or turn off the bill first.", with a link to the bill. Owner. | Tasks 10, 12 |
-| P5-12 | Card amount due | What the card owes at the end of D − 1; card payments dated D − 5 to D − 1 are not netted out, so an early payment still matches; plus unpaid card-paid bills due by D (bounded to the period, PL5-30). Owner, with the main thread's reading (Needs owner 3). | Task 5 |
+| P5-12 | Card amount due | What the card owes at the end of D − 1; card payments dated D − 5 to D − 1 are not netted out, so an early payment still matches; plus unpaid card-paid bills due by D (bounded to the period, PL5-30). Owner; the reading confirmed by the owner 2026-12-27. | Task 5 |
 | BD-09 | Card-paid line | In the Left to spend explanation, as prototype 2481 ("A bill paid by card is counted once, when the card is due."). Settles the Phase 4 Deferred "FX-07 vs BD-09" item. | Tasks 10, 17 |
 | BD-35, BD-66, PL4-1 | Plan tab | Arrives now. Tab order Home, Transactions, Reports, Plan, Settings (doc 09 §1). | Task 27 |
 | PL4-2 | Limits report | Arrives now, with the hub row "Limits" (PL4-5's rule: a row arrives with its screen). | Tasks 14, 24 |
@@ -78,7 +78,7 @@ The first draft's items 1, 3, 4 and 6 are answered by the owner as P5-9, P5-11, 
 
 1. **EX-10 is answered by P5-1.** The overall typical (M-17, M-18) and T-55 stay with Phase 6, so T-55 is effectively a Phase 6 test. Task 2 step 0: the main thread updates EX-10 in `Requirements_Exceptions.md` to "answered: P5-1" and asks the owner to confirm that T-55 moves to P1 (doc 22 L74).
 2. **`.claude/CLAUDE.md` gap table** now also lists G-45, G-46 and G-47 as undecided (decided 2026-12-27). The main thread may correct it with `claude-md-improver`; this plan does not edit it.
-3. **P5-12's "not netted" reading** is the main thread's; design doc 32 asks the owner to confirm it. A change touches one function, `cardAmountDue`.
+3. ~~P5-12's "not netted" reading~~ **Confirmed by the owner 2026-12-27.**
 
 ## Spec conflicts found while planning
 

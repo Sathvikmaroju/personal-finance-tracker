@@ -233,7 +233,7 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | P5-9 | Turning a bill off (Phase 5 plan Awaiting owner 1) | **Owner:** turning a bill off drops its unpaid overdue occurrences from Promised; matched and skipped ones stay in its history. |
 | P5-10 | An edit and earlier unpaid occurrences (Awaiting owner 6) | **Owner:** earlier unpaid occurrences keep their old amount and stay in Promised as overdue until handled (consistent with P5-7); only the current and later periods use the new values. |
 | P5-11 | Archiving an account that an active bill uses (Awaiting owner 3) | **Owner:** refused with a reason: "This account pays a regular bill. Move or turn off the bill first.", with a link to the bill. |
-| P5-12 | Credit card amount due for the payment match (Awaiting owner 4) | **Owner:** what is owed on the card at the end of the day before the due day (D − 1). Main-thread reading, please confirm: card payments made inside the payment window (D − 5 to D + 7) are not netted out of that balance, so an early payment still matches; card-paid bills due by D are added as the plan states. |
+| P5-12 | Credit card amount due for the payment match (Awaiting owner 4) | **Owner:** what is owed on the card at the end of the day before the due day (D − 1). Card payments made inside the payment window (D − 5 to D + 7) are not netted out of that balance (owner confirmed 2026-12-27), so an early payment still matches; card-paid bills due by D are added as the plan states. |
 
 ## Status after the walk-through
 
