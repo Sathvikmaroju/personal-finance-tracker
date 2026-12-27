@@ -6,19 +6,17 @@
  * "Today" is 2026-08-16 (the dataset anchor); the month start day is 1.
  */
 import { accountRepository } from '../../data/repositories/accountRepository';
-import { categoryRepository } from '../../data/repositories/categoryRepository';
 import { transactionRepository } from '../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase, SqlExecutor, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { createWriter, type Writer } from '../../data/writer';
-import type { AccountId, CategoryId, Transaction, TransactionId } from '../../domain/entities';
+import type { AccountId, CategoryId, TransactionId } from '../../domain/entities';
 import { summarize } from '../../domain/listing';
 import { baselineSpend, comparisonWindow, countQualifying, dayAlignedEnd, monthQuality, spendComparison } from '../../domain/metrics/comparison';
-import { periodFigures } from '../../domain/metrics/periodMetrics';
 import { reliabilityFacts, type ReliabilityRule } from '../../domain/metrics/reliability';
 import { paise, type Money } from '../../domain/money';
 import { elapsedDays, periodRange, type PeriodRange } from '../../domain/periods';
-import type { DrillQuery, FigureRow, MetricResult, ReportRow } from '../../domain/reports';
+import type { DrillQuery, FigureRow, ReportRow } from '../../domain/reports';
 import type { Result } from '../../domain/result';
 import { testClock } from '../../testfixtures/clock';
 import { countingExecutor } from '../../testfixtures/countingExecutor';
@@ -26,10 +24,10 @@ import { buildD02 } from '../../testfixtures/d02';
 import { loadD14 } from '../../testfixtures/d14';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset } from '../../testfixtures/load';
+import { drillRows, expectDrillsAgree as expectDrillsAgreeIn } from '../../testfixtures/reportWalk';
 import { createServices, type AppServices } from '../createServices';
 import { ReportReadUnstableError, createReportService, type ReportService } from '../reportService';
 import { createRevisionTracker } from '../revisionTracker';
-import type { TransactionPage } from '../transactionQueryService';
 
 jest.setTimeout(60000);
 
@@ -111,61 +109,8 @@ async function handMadeAugust() {
   return { lost };
 }
 
-/** Every MetricResult inside a report, wherever it sits. */
-function metricsOf(value: unknown, found: MetricResult<unknown>[] = []): MetricResult<unknown>[] {
-  if (value === null || typeof value !== 'object') return found;
-  if ('dataState' in value && 'drillQuery' in value && 'explain' in value) found.push(value as MetricResult<unknown>);
-  else for (const v of Object.values(value)) metricsOf(v, found);
-  return found;
-}
-
-const toReportRow = (t: Transaction, page: TransactionPage): ReportRow => ({
-  id: t.id,
-  kind: t.kind,
-  amount: t.amount,
-  date: t.date,
-  fromAccountId: t.fromAccountId,
-  toAccountId: t.toAccountId,
-  categoryId: t.categoryId,
-  payeeId: t.payeeId,
-  essential: t.essential,
-  backOfId: t.backOfId,
-  parentCategoryId: page.parentOf[t.id]?.categoryId ?? null,
-  parentPayeeId: null,
-});
-
-async function drillRows(reports: ReportService, q: DrillQuery): Promise<ReportRow[]> {
-  const rows: ReportRow[] = [];
-  let cursor: TransactionPage['nextCursor'] = null;
-  do {
-    const page: TransactionPage = await reports.drillDown(q, cursor ?? undefined);
-    rows.push(...page.rows.map((t) => toReportRow(t, page)));
-    cursor = page.nextCursor;
-  } while (cursor !== null);
-  return rows;
-}
-
-/** The figure equals its drill total, and the drill's rows, every page, sum to it through `periodFigures`. */
-async function expectDrillsAgree(report: unknown, reports: ReportService = s.reports): Promise<number> {
-  const accounts = await accountRepository(db).listAll();
-  const categories = await categoryRepository(db).listAll();
-  let checked = 0;
-  for (const m of metricsOf(report)) {
-    if (m.drillQuery === null) {
-      expect(m.explain).not.toBeNull(); // an exempt figure always explains itself (doc 08 §9)
-      continue;
-    }
-    const q = m.drillQuery;
-    const total = await reports.drillTotal(q);
-    expect(total.value).toBe(m.value);
-    const rows = await drillRows(reports, q);
-    const f = periodFigures(rows, accounts, categories);
-    expect(q.scope === 'spent' ? f.spent : f.received).toBe(m.value);
-    expect(total.count).toBe(rows.length);
-    checked += 1;
-  }
-  return checked;
-}
+const expectDrillsAgree = (report: unknown, reports: ReportService = s.reports): Promise<number> =>
+  expectDrillsAgreeIn(db, report, reports);
 
 const sum = (xs: readonly (Money | null)[]): number => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
 
