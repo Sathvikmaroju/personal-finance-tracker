@@ -119,8 +119,8 @@ export function SpendCalendar({ calendar, onOpen }: { calendar: CalendarModel; o
       {table ? (
         <View>
           <View style={[styles.between, { gap: space[12], paddingVertical: space[8] }]}>
-            <Text style={[caption, { color: colors.n600, fontWeight: '600' }]}>Day</Text>
-            <Text style={[caption, { color: colors.n600, fontWeight: '600' }]}>Spent</Text>
+            <Text accessibilityRole="header" style={[caption, { color: colors.n600, fontWeight: '600' }]}>Day</Text>
+            <Text accessibilityRole="header" style={[caption, { color: colors.n600, fontWeight: '600' }]}>Spent</Text>
           </View>
           {calendar.days
             .filter((d) => !d.future)
