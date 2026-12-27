@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { radiusFull } from '../theme/tokens';
+import { useNarrowLayout } from '../useNarrowLayout';
 import type { TransactionRowModel } from '../viewmodels/transactionListModel';
 import { Icon } from './Icon';
 import { PressOverlay } from './PressOverlay';
@@ -19,11 +20,28 @@ type Props = {
  * sub line (with the refund pill under it), and the signed amount on the right. Title and sub wrap to two lines; the amount never truncates (BD-15).
  * Colour is never the only signal: the sign is in the text. One spoken label covers the whole row (PC-8, BD-46).
  * Every string is already formatted by the view model, so no figure is formatted here (boundary 5).
+ * In a narrow layout the amount sits under the sub line, so the title keeps the row's width.
  * A day's rows form one card (`surface`, border, `md` radius, `divider` between rows), so each row draws its own share.
  */
 function TransactionRowView({ row, first, last, onPress }: Props) {
   const { colors, type, space, radius } = useTheme();
   const amountColor = row.tone === 'pos' ? colors.pos : row.tone === 'moved' ? colors.n600 : colors.n900;
+  const narrow = useNarrowLayout();
+  const figure = (
+    <Text
+      style={{
+        flexShrink: 0,
+        textAlign: narrow ? 'left' : 'right',
+        color: amountColor,
+        fontSize: type.bodyStrong.size,
+        lineHeight: type.bodyStrong.lineHeight,
+        fontWeight: '600',
+        fontVariant: ['tabular-nums'],
+      }}
+    >
+      {row.amount}
+    </Text>
+  );
   return (
     <View
       style={{
@@ -72,20 +90,9 @@ function TransactionRowView({ row, first, last, onPress }: Props) {
                   <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{row.badge}</Text>
                 </View>
               )}
+              {narrow ? <View testID="stacked-amount">{figure}</View> : null}
             </View>
-            <Text
-              style={{
-                flexShrink: 0,
-                textAlign: 'right',
-                color: amountColor,
-                fontSize: type.bodyStrong.size,
-                lineHeight: type.bodyStrong.lineHeight,
-                fontWeight: '600',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {row.amount}
-            </Text>
+            {narrow ? null : figure}
           </>
         )}
       </Pressable>

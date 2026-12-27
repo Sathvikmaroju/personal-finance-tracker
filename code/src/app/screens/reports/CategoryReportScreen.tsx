@@ -205,6 +205,7 @@ export function CategoryReportScreen({ navigation, route }: Props) {
         </Text>
         <Text
           testID="category-hero"
+          maxFontSizeMultiplier={1.5}
           style={[
             styles.figures,
             { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight, fontWeight: type.hero.weight },

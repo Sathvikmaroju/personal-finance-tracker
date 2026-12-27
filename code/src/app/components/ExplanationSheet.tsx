@@ -92,8 +92,10 @@ function PanelLine({ label, value, strong = false, onPress }: Omit<Line, 'id'>) 
   const layout = [styles.line, { gap: space[12], paddingVertical: space[12] }];
   const body = (
     <>
-      <Text style={[text, styles.key]}>{label}</Text>
-      <Text style={[text, styles.value]}>{value}</Text>
+      <View style={[styles.pair, { columnGap: space[12] }]}>
+        <Text style={[text, styles.key]}>{label}</Text>
+        <Text style={[text, styles.value]}>{value}</Text>
+      </View>
       {onPress ? <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} /> : null}
     </>
   );
@@ -231,6 +233,7 @@ export function ExplanationSheet({ visible, id, panel, onClose, onRetry, ...rest
 const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   target: { minHeight: 48 },
-  key: { flex: 1, minWidth: 0 },
-  value: { flexShrink: 0, fontVariant: ['tabular-nums'] },
+  pair: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  key: { flexGrow: 1, flexShrink: 1 },
+  value: { marginLeft: 'auto', flexShrink: 1, fontVariant: ['tabular-nums'] },
 });

@@ -10,7 +10,7 @@ const FAB_CLEARANCE = 56 + 16;
 /** Brief §2.4: content sits in a centred column of at most 560 dp on a tablet. */
 const MAX_WIDTH = 560;
 
-/** The scrolling body of a settings list screen (prototype 253: 16 dp padding, 22 dp between sections). */
+/** The scrolling body of a settings list screen (prototype 253: 16 dp padding, 22 dp between sections, snapped to 24 (brief §2.3)). */
 export function ScreenBody({ children }: { children: ReactNode }) {
   const { colors, space } = useTheme();
   return (
@@ -19,7 +19,7 @@ export function ScreenBody({ children }: { children: ReactNode }) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.column,
-          { padding: space[16], paddingBottom: space[16] + FAB_CLEARANCE, gap: 22 },
+          { padding: space[16], paddingBottom: space[16] + FAB_CLEARANCE, gap: space[24] },
         ]}
       >
         {children}
@@ -36,12 +36,12 @@ export function Intro({ children }: { children: string }) {
 
 /**
  * A section heading with an optional aside (prototype 275-276, PC-12): 13 sp / 600, uppercase, 0.04 em tracking,
- * `n600`; the aside in `n500`. Followed by the section's content at a 10 dp gap (prototype 270).
+ * `n600`; the aside in `n500`. Followed by the section's content at the prototype's 10 dp gap (270), snapped to 12.
  */
 export function Section({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  const { colors, type } = useTheme();
+  const { colors, type, space } = useTheme();
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: space[12] }}>
       <View style={styles.headingRow}>
         <Text
           accessibilityRole="header"

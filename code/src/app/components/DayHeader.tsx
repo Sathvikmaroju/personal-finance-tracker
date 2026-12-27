@@ -6,10 +6,10 @@ import { useTheme } from '../theme/ThemeProvider';
 export const DayHeader = memo(function DayHeader({ label, total, paddingTop }: { label: string; total?: string; paddingTop?: number }) {
   const { colors, type, space } = useTheme();
   return (
-    <View style={[styles.dayHead, { paddingHorizontal: space[16], paddingTop: paddingTop ?? space[16], paddingBottom: 6 }]}>
+    <View style={[styles.dayHead, { paddingHorizontal: space[16], paddingTop: paddingTop ?? space[16], paddingBottom: 6, gap: space[12] }]}>
       <Text
         accessibilityRole="header"
-        style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight, fontWeight: '600' }}
+        style={{ flexShrink: 1, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight, fontWeight: '600' }}
       >
         {label}
       </Text>

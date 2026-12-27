@@ -75,7 +75,10 @@ export function SpendCalendar({ calendar, onOpen }: { calendar: CalendarModel; o
                     {d.step >= 0 ? (
                       <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.acc600, opacity: STEP_OPACITY[mode][d.step] }]} />
                     ) : null}
-                    <Text style={[micro, styles.dayText, { color: d.future ? colors.n500 : colors.n900, fontWeight: on ? '600' : '400' }]}>
+                    <Text
+                      maxFontSizeMultiplier={1.4}
+                      style={[micro, styles.dayText, { color: d.future ? colors.n500 : colors.n900, fontWeight: on ? '600' : '400' }]}
+                    >
                       {d.text}
                     </Text>
                   </View>

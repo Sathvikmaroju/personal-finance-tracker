@@ -1,6 +1,6 @@
 /// <reference types="node" />
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Dimensions } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { ReportReadUnstableError } from '../../../../application/reportService';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
@@ -534,6 +534,29 @@ describe('RenameCategorySheet (S-47)', () => {
   });
 });
 
+/** The live region that announces `node`: its own or the nearest ancestor's. */
+function liveRegionOf(node: ReturnType<typeof screen.getByText> | null): unknown {
+  let at = node;
+  while (at !== null && at.props.accessibilityLiveRegion === undefined) at = at.parent;
+  return at?.props.accessibilityLiveRegion;
+}
+
+describe('icon grid width', () => {
+  const original = Dimensions.get('window');
+  afterEach(() => Dimensions.set({ window: original }));
+
+  // FX-23: six tiles across leave about 41 dp each at 320 dp, so the grid takes fewer columns there.
+  it.each([
+    [320, [4, 4, 4]],
+    [360, [6, 6]],
+  ])('at %s dp wide the rows hold %j tiles', async (width, expected) => {
+    Dimensions.set({ window: { ...original, width, fontScale: 1 } });
+    await renderEditor();
+    const rows = screen.getAllByTestId('icon-row');
+    expect(rows.map((row) => within(row).getAllByRole('radio').length)).toEqual(expected);
+  });
+});
+
 describe('failures', () => {
   const FAILED_WRITE = 'This could not be saved. Nothing was changed';
   const rejecting = (): Promise<never> => Promise.reject(new Error('disk gone'));
@@ -545,6 +568,7 @@ describe('failures', () => {
     await renderList();
     expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
     expect(screen.queryByText(/disk gone/)).toBeNull();
+    expect(liveRegionOf(screen.getByText('This could not be loaded. Try again.'))).toBe('assertive');
     fail = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: /^Food & Groceries,/ })).toBeOnTheScreen();
@@ -557,6 +581,7 @@ describe('failures', () => {
     services = { ...services, categories: { ...real, list: (f) => (fail ? rejecting() : real.list(f)) } };
     await renderEditor(shopping.id);
     expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
+    expect(liveRegionOf(screen.getByText('This could not be loaded. Try again.'))).toBe('assertive');
     fail = false;
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: /^Shopping,/ })).toBeOnTheScreen();

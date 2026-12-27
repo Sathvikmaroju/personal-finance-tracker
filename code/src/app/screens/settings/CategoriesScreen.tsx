@@ -79,7 +79,9 @@ export function CategoriesScreen({ navigation }: Props) {
   if (failed) {
     return (
       <ScreenBody>
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
+        <View accessibilityLiveRegion="assertive">
+          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
+        </View>
       </ScreenBody>
     );
   }

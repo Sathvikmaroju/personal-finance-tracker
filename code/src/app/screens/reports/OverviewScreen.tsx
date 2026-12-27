@@ -172,6 +172,7 @@ export function OverviewScreen({ route, navigation }: Props) {
         <View style={{ gap: space[4] }}>
           <Text style={caption}>{model.hero.label}</Text>
           <Text
+            maxFontSizeMultiplier={1.5}
             style={[
               styles.hero,
               { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight },

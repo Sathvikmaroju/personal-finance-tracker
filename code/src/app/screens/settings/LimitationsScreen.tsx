@@ -62,7 +62,9 @@ export function LimitationsScreen({ navigation }: Props) {
   if (failed) {
     return (
       <ScreenBody>
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+        <View accessibilityLiveRegion="assertive">
+          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+        </View>
       </ScreenBody>
     );
   }

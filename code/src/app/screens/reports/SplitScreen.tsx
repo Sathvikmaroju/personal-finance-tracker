@@ -79,7 +79,10 @@ export function SplitScreen({ route, navigation }: Props) {
     <ScreenBody>
       <View style={{ gap: space[4] }}>
         <Text style={caption}>{model.hero.label}</Text>
-        <Text style={[styles.hero, { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight }]}>
+        <Text
+          maxFontSizeMultiplier={1.5}
+          style={[styles.hero, { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight }]}
+        >
           {model.hero.value}
         </Text>
         <Text style={note}>{model.hero.note}</Text>

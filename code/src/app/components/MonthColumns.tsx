@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { PressOverlay } from './PressOverlay';
 
@@ -36,6 +36,7 @@ type Props = {
 export function MonthColumns({ columns, caption, onSelect }: Props) {
   const { colors, type, space, radius } = useTheme();
   const [tableOpen, setTableOpen] = useState(false);
+  const strip = useRef<ScrollViewInstance>(null);
   const small = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight } as const;
   const figures = [small, styles.figures];
 
@@ -51,7 +52,15 @@ export function MonthColumns({ columns, caption, onSelect }: Props) {
         gap: space[12],
       }}
     >
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+      <ScrollView
+        ref={strip}
+        testID="month-columns-strip"
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.strip}
+        // The newest month is last: a strip that scrolls opens on it, not on the oldest.
+        onContentSizeChange={() => strip.current?.scrollToEnd({ animated: false })}
+      >
         {columns.map((c) => (
           <Pressable
             key={c.month}
@@ -132,8 +141,8 @@ export function MonthColumns({ columns, caption, onSelect }: Props) {
 
 const styles = StyleSheet.create({
   strip: { flexGrow: 1 },
-  column: { flex: 1, minWidth: 48, minHeight: AREA_HEIGHT + 20, justifyContent: 'flex-end', alignItems: 'center' },
-  bar: { width: '100%', borderTopLeftRadius: 5, borderTopRightRadius: 5 },
+  column: { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: 48, minHeight: AREA_HEIGHT + 20, justifyContent: 'flex-end', alignItems: 'center' },
+  bar: { alignSelf: 'stretch', borderTopLeftRadius: 5, borderTopRightRadius: 5 },
   shown: { fontWeight: '600' },
   figures: { fontVariant: ['tabular-nums'] },
   toggle: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },

@@ -1,6 +1,7 @@
 import { Children, Fragment, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import { useNarrowLayout } from '../useNarrowLayout';
 import { Icon } from './Icon';
 import { PressOverlay } from './PressOverlay';
 
@@ -60,6 +61,7 @@ type RowProps = {
 /**
  * One row of a `RowGroup` (C-11 and the rows of every list screen): icon, title with an optional sub line, amount,
  * then a chevron or a trailing control. Titles and subs wrap; the amount never truncates (BD-15, doc 19 §2).
+ * In a narrow layout the amount sits under the sub line, so the name keeps the row's width.
  */
 export function Row({
   title,
@@ -79,6 +81,23 @@ export function Row({
 }: RowProps) {
   const { colors, type, space } = useTheme();
   const label = accessibilityLabel ?? [title, sub, amountLabel ?? amount].filter(Boolean).join(', ');
+  const narrow = useNarrowLayout();
+  const figure =
+    amount !== undefined ? (
+      <Text
+        style={{
+          flexShrink: 0,
+          textAlign: narrow ? 'left' : 'right',
+          color: amountColor ?? colors.n900,
+          fontSize: type.bodyStrong.size,
+          lineHeight: type.bodyStrong.lineHeight,
+          fontWeight: '600',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {amount}
+      </Text>
+    ) : null;
 
   const content = (pressed: boolean) => (
     <>
@@ -102,22 +121,9 @@ export function Row({
         {sub !== undefined ? (
           <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
         ) : null}
+        {narrow && figure !== null ? <View testID="stacked-amount">{figure}</View> : null}
       </View>
-      {amount !== undefined ? (
-        <Text
-          style={{
-            flexShrink: 0,
-            textAlign: 'right',
-            color: amountColor ?? colors.n900,
-            fontSize: type.bodyStrong.size,
-            lineHeight: type.bodyStrong.lineHeight,
-            fontWeight: '600',
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {amount}
-        </Text>
-      ) : null}
+      {narrow ? null : figure}
       {trailing ?? (chevron ? <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} /> : null)}
     </>
   );

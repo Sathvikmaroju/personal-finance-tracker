@@ -146,7 +146,10 @@ export function WhereItGoesScreen({ route, navigation }: Props) {
     <>
       <Text style={caption}>{model.hero.label}</Text>
       <View style={[styles.heroLine, { gap: space[8] }]}>
-        <Text style={[styles.hero, { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight }]}>
+        <Text
+          maxFontSizeMultiplier={1.5}
+          style={[styles.hero, { color: colors.n900, fontSize: type.hero.size, lineHeight: type.hero.lineHeight }]}
+        >
           {model.hero.value}
         </Text>
         {model.hero.explains ? <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} /> : null}

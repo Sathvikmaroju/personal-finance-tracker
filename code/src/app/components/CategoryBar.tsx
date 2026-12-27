@@ -121,10 +121,10 @@ export function CategoryBar({
 
 const styles = StyleSheet.create({
   row: { minHeight: 48, justifyContent: 'center' },
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  grow: { flex: 1, minWidth: 0 },
-  amount: { flexShrink: 0, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  aside: { flexShrink: 0, fontWeight: '500' },
+  line: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline' },
+  grow: { flexGrow: 1, flexShrink: 1 },
+  amount: { marginLeft: 'auto', flexShrink: 0, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  aside: { marginLeft: 'auto', flexShrink: 0, fontWeight: '500' },
   track: { height: TRACK_HEIGHT, borderRadius: radiusFull, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radiusFull, overflow: 'hidden' },
 });

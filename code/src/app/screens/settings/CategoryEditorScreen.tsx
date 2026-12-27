@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { CategoryWithUsage } from '../../../application/categoryService';
 import type { CategoryId, CategoryKind } from '../../../domain/entities';
 import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
@@ -34,6 +34,8 @@ type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
 /** The prototype's 12 pickable icons (2876 `icons`): the first 12 keys, `food` to `other`. */
 const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
 const ICON_COLUMNS = 6;
+/** Fewer columns where six tiles would be under 48 dp wide (FX-23). Four also divides the twelve icons. */
+const NARROW_ICON_COLUMNS = 4;
 
 /**
  * Accessible name of an icon tile: the name of the default category that uses the glyph (BD-20, `defaultCategories`).
@@ -49,15 +51,19 @@ const KIND_OPTIONS = [
   { key: 'in', label: 'Money in', sub: 'Something you receive' },
 ] as const;
 
-/** Prototype 535-536 / 4115: a 6-column grid of 52 dp tiles; the chosen one takes `acc100` fill and an `acc600` border. */
+/** Prototype 535-536 / 4115: a 6-column grid of 52 dp tiles (4 when narrow); the chosen one takes `acc100` fill and an `acc600` border. */
 function IconGrid({ value, onPick }: { value: string; onPick: (icon: IconKey) => void }) {
   const { colors, radius, space } = useTheme();
+  const { width } = useWindowDimensions();
+  // The window less the screen's side padding; on a tablet the column is wide enough for six either way.
+  const sixFit = width - 2 * space[16] >= ICON_COLUMNS * space[48] + (ICON_COLUMNS - 1) * space[8];
+  const columns = sixFit ? ICON_COLUMNS : NARROW_ICON_COLUMNS;
   const rows: IconKey[][] = [];
-  for (let i = 0; i < PICKABLE_ICONS.length; i += ICON_COLUMNS) rows.push(PICKABLE_ICONS.slice(i, i + ICON_COLUMNS));
+  for (let i = 0; i < PICKABLE_ICONS.length; i += columns) rows.push(PICKABLE_ICONS.slice(i, i + columns));
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel="Icon" style={{ gap: space[8] }}>
       {rows.map((cells, r) => (
-        <View key={r} style={[styles.iconRow, { gap: space[8] }]}>
+        <View key={r} testID="icon-row" style={[styles.iconRow, { gap: space[8] }]}>
           {cells.map((key) => {
             const selected = key === value;
             return (
@@ -268,7 +274,9 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
   if (failed) {
     return (
       <ScreenBody>
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
+        <View accessibilityLiveRegion="assertive">
+          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
+        </View>
       </ScreenBody>
     );
   }

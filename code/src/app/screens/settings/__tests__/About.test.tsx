@@ -92,6 +92,13 @@ describe('AboutScreen', () => {
   });
 });
 
+/** The live region that announces `node`: its own or the nearest ancestor's. */
+function liveRegionOf(node: ReturnType<typeof screen.getByText> | null): unknown {
+  let at = node;
+  while (at !== null && at.props.accessibilityLiveRegion === undefined) at = at.parent;
+  return at?.props.accessibilityLiveRegion;
+}
+
 describe('LimitationsScreen', () => {
   const rows = (toGo: number) => [
     'One currency, Rupees only',
@@ -132,6 +139,7 @@ describe('LimitationsScreen', () => {
     await renderIn(<LimitationsScreen {...props('Limitations')} />);
     expect(await screen.findByText(LOAD_FAILED)).toBeTruthy();
     expect(screen.queryByText(/disk/)).toBeNull();
+    expect(liveRegionOf(screen.getByText(LOAD_FAILED))).toBe('assertive');
     read.mockResolvedValue(2);
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(SEASONS)).toBeTruthy();

@@ -162,6 +162,7 @@ export function HomeScreen({ navigation }: Props) {
               <>
                 <PressOverlay pressed={pressed} radius={radius.md} />
                 <Text
+                  maxFontSizeMultiplier={1.5}
                   style={{
                     color: colors.n900,
                     fontSize: type.display.size,
