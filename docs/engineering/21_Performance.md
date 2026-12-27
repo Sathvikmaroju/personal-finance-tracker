@@ -59,7 +59,7 @@ Most users will never exceed 10,000. The 50k and 100k figures exist to prove the
 **Optimise now**
 - **Add flow.** Pre-warm the sheet, pre-load the category grid and default account at app start, keep the keypad in memory. Save writes one small transaction and returns; recomputation is asynchronous and the UI updates on its event.
 - **Monthly rollups** (doc 15 §5). Mandatory above 10k transactions; they turn R-04 and R-05 from full-table scans into small reads.
-- **List virtualisation.** Paged at 50 rows from the start — retrofitting this is far more expensive than building it in.
+- **List virtualisation.** Paged at 50 rows (amended 2026-12-27 per design doc 32 BD-69: plus the rest of the 50th row's day) from the start — retrofitting this is far more expensive than building it in.
 - **Indexes.** All of doc 03's indexes exist from the first release; they cost little and are painful to add under load.
 
 **Do not optimise yet**

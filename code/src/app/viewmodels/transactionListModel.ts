@@ -144,8 +144,8 @@ export type ListItem = SummaryItem | DayItem | RowItem;
 
 /**
  * The flat list: day items each followed by its rows, newest day first. The rows arrive in display order (the service
- * keeps it), so a day is a run of adjacent rows. The totals come from the domain over every loaded row, so a day that
- * continues on the next page keeps one header with the right total.
+ * keeps it), so a day is a run of adjacent rows. The totals come from the domain over every loaded row; a page never
+ * ends inside a day (`pageOf`), so each total is the whole day's.
  */
 export function buildListItems(rows: readonly Transaction[], ctx: RowContext): (DayItem | RowItem)[] {
   const spent = new Map(groupByDay(rows).map((d) => [d.date, d.spent] as const));

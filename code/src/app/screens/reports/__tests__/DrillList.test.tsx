@@ -106,9 +106,9 @@ const model = (id: string): { title: string; badge?: string } =>
 const endReached = () => fireEvent(screen.getByTestId('drill-list'), 'endReached');
 const withReports = (s: AppServices, patch: Partial<AppServices['reports']>): AppServices => ({ ...s, reports: { ...s.reports, ...patch } });
 
-/** 120 purchases in August, ₹1 to ₹120, over eight days. */
+/** 120 purchases in August, ₹1 to ₹120, ten a day over twelve days, so a page of 50 ends where a day ends. */
 async function seed120(w: World): Promise<void> {
-  for (let i = 1; i <= 120; i += 1) await spend(w, i, `2026-08-${String((i % 8) + 1).padStart(2, '0')}`);
+  for (let i = 1; i <= 120; i += 1) await spend(w, i, `2026-08-${String((i % 12) + 1).padStart(2, '0')}`);
 }
 
 describe('DrillListScreen (brief §5.7)', () => {
@@ -223,7 +223,8 @@ describe('DrillListScreen (brief §5.7)', () => {
     await endReached();
     expect(drillDown).toHaveBeenCalledTimes(1);
     await act(async () => release());
-    await waitFor(() => expect(rows()).toHaveLength(50));
+    // Page 1 again: today's new row, then the five whole days that reach 50.
+    await waitFor(() => expect(rows()).toHaveLength(51));
   });
 
   it('a page still on its way when a reload starts is dropped, and Load more works after', async () => {
@@ -245,11 +246,12 @@ describe('DrillListScreen (brief §5.7)', () => {
     });
     expect(await screen.findByText(/^121 transactions/)).toBeOnTheScreen();
     await act(async () => release());
-    expect(rows()).toHaveLength(50);
-    expect(new Set(rows().map((r) => r.key)).size).toBe(50);
+    // The reloaded page 1 only (today's row and five whole days): the stale page is not appended.
+    expect(rows()).toHaveLength(51);
+    expect(new Set(rows().map((r) => r.key)).size).toBe(51);
     await fireEvent.press(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(rows()).toHaveLength(100));
-    expect(new Set(rows().map((r) => r.key)).size).toBe(100);
+    await waitFor(() => expect(rows()).toHaveLength(101));
+    expect(new Set(rows().map((r) => r.key)).size).toBe(101);
   });
 
   it('an end-reached between a page arriving and the re-render asks for the following page, not the same one', async () => {

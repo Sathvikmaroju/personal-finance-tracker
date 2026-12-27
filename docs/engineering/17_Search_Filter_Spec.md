@@ -100,4 +100,4 @@ The filter chips are visible after a drill-down, so the user can always see — 
 | Sort a filtered set | <10 ms | <30 ms | <80 ms | <150 ms |
 | First page render | <100 ms | <120 ms | <180 ms | <250 ms |
 
-Supported by `idx_tx_date`, `idx_tx_category_date`, `idx_tx_account_date`, `idx_tx_payee`, and `idx_tx_kind_date` (doc 03). Lists are virtualised and paged at 50 rows. Above 50k transactions, text search runs against an in-memory payee index built at startup rather than scanning notes on every keystroke; note search remains a filtered scan over the already-narrowed set.
+Supported by `idx_tx_date`, `idx_tx_category_date`, `idx_tx_account_date`, `idx_tx_payee`, and `idx_tx_kind_date` (doc 03). Lists are virtualised and paged at 50 rows (amended 2026-12-27 per design doc 32 BD-69: plus the rest of the 50th row's day, so no day is split). Above 50k transactions, text search runs against an in-memory payee index built at startup rather than scanning notes on every keystroke; note search remains a filtered scan over the already-narrowed set.

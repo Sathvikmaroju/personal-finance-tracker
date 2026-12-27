@@ -76,6 +76,9 @@ const loadedRows = () => loadedItems().filter((i) => i.type === 'row');
 beforeEach(() => mockOpenAdd.mockClear());
 
 describe('TransactionsScreen over D-02 (doc 23)', () => {
+  // All time: the 50th row's day holds one more row, so page 1 has 51; page 2 then ends on a day boundary at its 50th.
+  const FIRST_PAGE = 51;
+  const TWO_PAGES = 101;
   const spec = buildD02();
   let loaded: LoadedDataset;
   beforeAll(async () => {
@@ -85,11 +88,11 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
     await loaded.db.close();
   });
 
-  it('shows 50 rows first, loads 50 more at the end of the list, and keeps stable keys', async () => {
+  it('shows 50 rows and the rest of their last day, loads the next page at the end of the list, and keeps stable keys', async () => {
     await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });
-    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    await waitFor(() => expect(loadedRows()).toHaveLength(FIRST_PAGE));
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
-    await waitFor(() => expect(loadedRows()).toHaveLength(100));
+    await waitFor(() => expect(loadedRows()).toHaveLength(TWO_PAGES));
     const keys = loadedItems().map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -98,7 +101,7 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
     const withBalances = jest.spyOn(loaded.services.accounts, 'listWithBalances');
     const names = jest.spyOn(loaded.services.accounts, 'listUser');
     await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });
-    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    await waitFor(() => expect(loadedRows()).toHaveLength(FIRST_PAGE));
     expect(withBalances).not.toHaveBeenCalled();
     expect(names).toHaveBeenCalledWith(true);
     withBalances.mockRestore();
@@ -108,7 +111,7 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
   it('does not ask for a page twice while one is on its way', async () => {
     const list = jest.spyOn(loaded.services.transactionQuery, 'list');
     await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });
-    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    await waitFor(() => expect(loadedRows()).toHaveLength(FIRST_PAGE));
     list.mockClear();
     const view = screen.getByTestId('transaction-list');
     // Two end-of-list signals in one frame, as a fast fling gives.
@@ -116,7 +119,7 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
       view.props.onEndReached();
       view.props.onEndReached();
     });
-    await waitFor(() => expect(loadedRows()).toHaveLength(100));
+    await waitFor(() => expect(loadedRows()).toHaveLength(TWO_PAGES));
     expect(list).toHaveBeenCalledTimes(1);
     list.mockRestore();
   });
@@ -128,7 +131,7 @@ describe('TransactionsScreen over D-02 (doc 23)', () => {
     await renderScreen(loaded.services, { params: { filter: { period: 'all' } } });
     expect(await screen.findByText(summaryLine(expected))).toBeOnTheScreen();
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
-    await waitFor(() => expect(loadedRows()).toHaveLength(100));
+    await waitFor(() => expect(loadedRows()).toHaveLength(TWO_PAGES));
     expect(summary).toHaveBeenCalledTimes(1);
     summary.mockRestore();
   });
@@ -280,20 +283,20 @@ describe('TransactionsScreen states', () => {
     const real = s.transactionQuery.list.bind(s.transactionQuery);
     const list = jest.spyOn(s.transactionQuery, 'list');
     await renderScreen(s, { params: { filter: { period: 'all' } } });
-    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    await waitFor(() => expect(loadedRows()).toHaveLength(51));
     list.mockRejectedValueOnce(new Error('disk'));
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
     expect(await screen.findByText('More transactions could not be loaded.')).toBeOnTheScreen();
-    expect(loadedRows()).toHaveLength(50);
+    expect(loadedRows()).toHaveLength(51);
     // The list is still at its end: it must not ask again by itself while the failure stands.
     list.mockClear();
     list.mockImplementation(real);
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
     expect(list).not.toHaveBeenCalled();
-    expect(loadedRows()).toHaveLength(50);
+    expect(loadedRows()).toHaveLength(51);
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(loadedRows()).toHaveLength(100));
+    await waitFor(() => expect(loadedRows()).toHaveLength(101));
     expect(screen.queryByText('More transactions could not be loaded.')).toBeNull();
     await loaded.db.close();
   });
@@ -312,12 +315,32 @@ describe('TransactionsScreen states', () => {
     for (let i = 0; i < 55; i += 1) await spend('2026-08-10');
 
     await renderScreen(s, { params: { filter: { period: 'all' } } });
-    await waitFor(() => expect(loadedRows()).toHaveLength(50));
+    // All 55 rows of 10 Aug come on page 1.
+    await waitFor(() => expect(loadedRows()).toHaveLength(55));
     await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
     await waitFor(() => expect(loadedRows()).toHaveLength(57));
     const model = (id: string) => (loadedRows().find((i) => i.key === `tx:${id}`) as unknown as { row: { title: string; badge?: string } }).row;
     expect(model('back-old').title).toBe('Udupi Cafe');
     expect(model(parentId).badge).toBe('Came back in part');
+  });
+
+  it('F1: the day header total is exact when one day holds more rows than a page', async () => {
+    const s = unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('tx-day-total') }));
+    const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(5000000) }));
+    const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
+    const spend = async (rupees: number, date: string) =>
+      unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(rupees * 100), date, accountId: bank, categoryId: food.id }));
+    for (let i = 0; i < 56; i += 1) await spend(1, '2026-08-16');
+    for (let i = 0; i < 11; i += 1) await spend(10, '2026-08-10');
+
+    await renderScreen(s);
+    // No "Load more" yet: the first page already says what the whole day spent.
+    await waitFor(() => expect(loadedRows()).toHaveLength(56));
+    expect(loadedItems().filter((i) => i.type === 'day')).toEqual([{ type: 'day', key: 'day:2026-08-16', label: 'Today', total: '₹56' }]);
+    expect(screen.getByText('₹56')).toBeOnTheScreen();
+    await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
+    await waitFor(() => expect(loadedRows()).toHaveLength(67));
+    expect(loadedItems().filter((i) => i.type === 'day').map((i) => (i as unknown as { total: string }).total)).toEqual(['₹56', '₹110']);
   });
 
   describe('returning to the screen', () => {

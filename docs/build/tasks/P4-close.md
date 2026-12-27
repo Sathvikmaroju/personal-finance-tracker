@@ -58,3 +58,9 @@
 - Toast bottom = FAB bottom offset + FAB size + space[8] (+ inset), shared constants in navigation/TabBarHeight.tsx: 88 → 138 at rest (BD-67). New `domain/validation/editRules.ts` `canDuplicate` (service and screen share it). Move "To" preselects the first active account that is not From (BD-68).
 - RED: 9 failed (toast "Expected 138, Received 88", "192/142"; To "Expected bank, Received null"; Duplicate rendered on money-back, start and correction rows). Worktree check exit 0, 2736 passed.
 - Review LOWs deferred to Phase 5's first task (archived-account Duplicate; From equal to the preselected To).
+
+## Browser fix F1 (worker, sonnet, high) · combined reviewer: APPROVE
+
+- A page holds 50 rows plus the rest of the 50th row's day (BD-69); `pageOf` reads 51 rows, then 500 per statement only if the day runs on (a 2,000-row day = 5 statements). Serves the Transactions list, search, drill lists and the category screen. No perf pin changed.
+- RED on the old source: 4 failed (a 600-row day: expected 600, received 50; screen: expected 56 rows, received 50; two day-group diffs). Worktree check exit 0, 2735 passed.
+- Review: no test loosened; about 20 expectations changed because of the whole-day rule (51/101/55 counts; fixtures ending a day at row 50). Main thread restored the mixed time/created_at walk so the first page breaks mid-day (12 a day, pages [60, 60]) and added an upper bound to the deep-cursor test (56/56 pass). Docs 17, 21, the phase-2 brief and BD-64's reason amended per BD-69.

@@ -59,7 +59,7 @@ import {
 import type { Clock, IsoDate } from '../domain/time';
 import type { BalanceCheckService } from './balanceCheckService';
 import type { RevisionTracker } from './revisionTracker';
-import { PAGE_SIZE, pageOf, type TransactionPage } from './transactionQueryService';
+import { pageOf, type TransactionPage } from './transactionQueryService';
 
 export interface HomeReport {
   spent: MetricResult;
@@ -501,7 +501,7 @@ export function createReportService(
             spent: okMetric(columnTotals[i]!, c.range, spentDrill(c.range, [categoryId])),
             widthRatio: columnWidths[i]!,
           })),
-          rows: await pageOf(repo, await repo.queryPage(pageFilter(query, ctx.hide), PAGE_SIZE + 1)),
+          rows: await pageOf(repo, pageFilter(query, ctx.hide)),
         };
       }),
 
@@ -569,7 +569,7 @@ export function createReportService(
 
     async drillDown(query, cursor) {
       const hide = hiddenOf(await accountRepository(db).listAll());
-      return pageOf(repo, await repo.queryPage(pageFilter(query, hide), PAGE_SIZE + 1, cursor));
+      return pageOf(repo, pageFilter(query, hide), cursor);
     },
 
     drillTotal: (query) =>

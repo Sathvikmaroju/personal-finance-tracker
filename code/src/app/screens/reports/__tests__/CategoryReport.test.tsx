@@ -129,7 +129,7 @@ describe('CategoryReportScreen (S-32)', () => {
 
   it('pages with "Load more": all 60 rows sum to the hero', async () => {
     const w = await world();
-    for (let i = 0; i < 60; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 16) + 1).padStart(2, '0')}`, 10 + i);
+    for (let i = 0; i < 60; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 6) + 1).padStart(2, '0')}`, 10 + i);
     await renderScreen(w.services, w.category);
     expect(await screen.findByRole('header', { name: '60 transactions' })).toBeOnTheScreen();
     expect(rowButtons()).toHaveLength(50);
@@ -140,7 +140,8 @@ describe('CategoryReportScreen (S-32)', () => {
 
   it('a failed page keeps the rows and Retry loads it', async () => {
     const w = await world();
-    for (let i = 0; i < 51; i += 1) await spend(w.services, w.account, w.category, '2026-08-02', 10);
+    for (let i = 0; i < 50; i += 1) await spend(w.services, w.account, w.category, '2026-08-02', 10);
+    await spend(w.services, w.account, w.category, '2026-08-01', 10);
     const drillDown = jest.fn(w.services.reports.drillDown).mockRejectedValueOnce(new Error('gone'));
     await renderScreen({ ...w.services, reports: { ...w.services.reports, drillDown } }, w.category);
     await fireEvent.press(await screen.findByRole('button', { name: 'Load more' }));
@@ -298,7 +299,8 @@ describe('CategoryReportScreen (S-32)', () => {
 
   it('ignores "Load more" while a reload is in flight: no stale page is appended', async () => {
     const w = await world();
-    for (let i = 0; i < 51; i += 1) await spend(w.services, w.account, w.category, '2026-08-02', 10 + i);
+    for (let i = 0; i < 50; i += 1) await spend(w.services, w.account, w.category, '2026-08-02', 10 + i);
+    await spend(w.services, w.account, w.category, '2026-08-01', 60);
     const older = (await w.services.reports.category('this', w.category))!;
     await spend(w.services, w.account, w.category, '2026-08-16', 500);
     const newer = (await w.services.reports.category('this', w.category))!;
@@ -323,8 +325,9 @@ describe('CategoryReportScreen (S-32)', () => {
     await act(async () => resolvePage?.(stale));
     expect(drillDown).not.toHaveBeenCalled();
     const labels = rowButtons().map((b) => b.props.accessibilityLabel as string);
-    expect(labels).toHaveLength(50);
-    expect(new Set(labels).size).toBe(50);
+    // The reloaded page 1: today's row and the whole of 2 Aug.
+    expect(labels).toHaveLength(51);
+    expect(new Set(labels).size).toBe(51);
   });
 
   it('a day header shows its date only, no total', async () => {

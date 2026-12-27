@@ -76,13 +76,24 @@ describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
     expect((await q().list({})).rows.length).toBe(spec.transactions.filter((t) => inMonth(t, '2026-08')).length);
   });
 
-  test('All time pages hold 50 at most, with no duplicate and no gap, newest first', async () => {
+  /** 50 rows, then only the rest of the 50th row's day (F1); the next page starts on an older day. */
+  function expectWholeDayPages(pages: TransactionPage[]) {
+    pages.forEach((p, i) => {
+      const next = pages[i + 1];
+      if (next === undefined) return;
+      expect(p.rows.length).toBeGreaterThanOrEqual(50);
+      expect(next.rows[0].date < p.rows[p.rows.length - 1].date).toBe(true);
+    });
+    for (const p of pages) expect(p.rows.slice(49).filter((r) => r.date !== p.rows[49]?.date)).toEqual([]);
+  }
+
+  test('All time pages hold 50 and the rest of the last day, with no duplicate and no gap, newest first', async () => {
     const pages = await allPages({ period: 'all' });
     const rows = pages.flatMap((p) => p.rows);
     expect(rows).toHaveLength(spec.manifest.transactionCount);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
-    expect(pages.every((p) => p.rows.length <= 50)).toBe(true);
-    expect(pages.slice(0, -1).every((p) => p.rows.length === 50)).toBe(true);
+    expect(pages.length).toBeGreaterThan(1);
+    expectWholeDayPages(pages);
     expect(rows.some((r) => r.kind === 'start')).toBe(false);
     for (let i = 1; i < rows.length; i++) {
       const a = rows[i - 1];
@@ -198,7 +209,7 @@ describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
     expect(page.count).toBe(expected.length);
   });
 
-  test('a search pages like any list: 50 at most, no duplicate, no gap', async () => {
+  test('a search pages like any list: whole days, no duplicate, no gap', async () => {
     const pages = await allPages({ period: 'all', query: '00' });
     const rows = pages.flatMap((p) => p.rows);
     const expected = spec.transactions.filter(
@@ -209,7 +220,7 @@ describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
     );
     expect(rows).toHaveLength(expected.length);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
-    expect(pages.every((p) => p.rows.length <= 50)).toBe(true);
+    expectWholeDayPages(pages);
   });
 
   test('quickCategories ranks the last 90 days by use (BD-47 quick grid), 7 at most', async () => {
@@ -245,7 +256,10 @@ describe('TransactionQueryService over D-02 (doc 23 manifest)', () => {
     // And the page itself continues exactly where the cursor says.
     const next = await loaded.services.transactionQuery.list({ period: 'all' }, cursorOf(deep));
     const flat = all.flatMap((p) => p.rows).map((r) => r.id);
-    expect(next.rows.map((r) => r.id)).toEqual(flat.slice(flat.indexOf(deep.id) + 1, flat.indexOf(deep.id) + 51));
+    expect(next.rows.length).toBeGreaterThanOrEqual(50);
+    // Upper bound: past row 50 the page only finishes the 50th row's day.
+    expect(next.rows.slice(49).every((r) => r.date === next.rows[49]!.date)).toBe(true);
+    expect(next.rows.map((r) => r.id)).toEqual(flat.slice(flat.indexOf(deep.id) + 1, flat.indexOf(deep.id) + 1 + next.rows.length));
   });
 });
 
@@ -284,12 +298,14 @@ describe('TransactionQueryService on a small database', () => {
       }),
     );
 
-  test('120 rows page as 50, 50, 20 with no duplicate or gap, in date, time, created_at, id order', async () => {
+  test('120 rows page as 60, 60 (whole days) with no duplicate or gap, in date, time, created_at, id order', async () => {
     const bank = await account('Bank', 'bank', 100000);
     const made: { id: string; date: string; time: string | null; createdAt: string }[] = [];
     for (let i = 0; i < 120; i++) {
       // Time ties inside a day, and later created_at within some ties.
       clock.set(`2026-08-16T12:${String(i % 3).padStart(2, '0')}:${String(i % 50).padStart(2, '0')}+05:30`);
+      // Twelve a day on ten days, so the 50th row falls inside a day and the page reads on to that day's end,
+      // crossing the time and created_at ties mid-day.
       const date = `2026-08-${String(1 + (i % 10)).padStart(2, '0')}`;
       const time = i % 4 === 0 ? undefined : `0${i % 3}:00`;
       const id = await spend(bank, 1 + i, { date, ...(time === undefined ? {} : { time }) });
@@ -304,13 +320,55 @@ describe('TransactionQueryService on a small database', () => {
       seen.push(...page.rows.map((r) => r.id));
       cursor = page.nextCursor;
     } while (cursor !== null);
-    expect(sizes).toEqual([50, 50, 20]);
+    expect(sizes).toEqual([60, 60]);
     expect(new Set(seen).size).toBe(120);
     const cmp = (a: string, b: string) => (a === b ? 0 : a > b ? -1 : 1);
     const expected = [...made]
       .sort((a, b) => cmp(a.date, b.date) || cmp(a.time ?? '', b.time ?? '') || cmp(a.createdAt, b.createdAt) || cmp(a.id, b.id))
       .map((m) => m.id);
     expect(seen).toEqual(expected);
+  });
+
+  /** Every page of one filter. */
+  async function walk(filter: Parameters<AppServices['transactionQuery']['list']>[0]): Promise<TransactionPage[]> {
+    const pages: TransactionPage[] = [];
+    let cursor: TransactionPage['nextCursor'] = null;
+    do {
+      const page: TransactionPage = await s.transactionQuery.list(filter, cursor ?? undefined);
+      pages.push(page);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return pages;
+  }
+
+  test.each([
+    ['the plain list', {}],
+    ['a search', { query: 'Food' }],
+  ])('F1: %s never ends a page inside a day, so each day total is the whole day', async (_name, extra) => {
+    const bank = await account('Bank', 'bank', 100000);
+    for (let i = 0; i < 3; i++) await spend(bank, 100, { date: '2026-08-16' });
+    for (let i = 0; i < 56; i++) await spend(bank, 1, { date: '2026-08-15' });
+    for (let i = 0; i < 8; i++) await spend(bank, 10, { date: '2026-08-10' });
+    const pages = await walk({ period: 'this', ...extra });
+    // The first page holds all of the 56-row day, past its 50 rows.
+    expect(pages.map((p) => p.rows.length)).toEqual([59, 8]);
+    expect(pages[0].days.map((d) => [d.date, d.rows.length, d.spent])).toEqual([
+      ['2026-08-16', 3, paise(30000)],
+      ['2026-08-15', 56, paise(5600)],
+    ]);
+    expect(pages[1].days.map((d) => [d.date, d.spent])).toEqual([['2026-08-10', paise(8000)]]);
+    expect(new Set(pages.flatMap((p) => p.rows.map((r) => r.id))).size).toBe(67);
+  });
+
+  test('F1: a day of many statements comes whole, and a day that ends the list leaves no next cursor', async () => {
+    const bank = await account('Bank', 'bank', 100000);
+    const one = unwrap(await s.transactions.get(await spend(bank, 1)));
+    for (let i = 1; i < 600; i++) await transactionRepository(db).insert({ ...one, id: `bulk-${String(i).padStart(3, '0')}` });
+    const page = await s.transactionQuery.list({ period: 'this' });
+    expect(page.rows).toHaveLength(600);
+    expect(new Set(page.rows.map((r) => r.id)).size).toBe(600);
+    expect(page.days.map((d) => d.spent)).toEqual([paise(60000)]);
+    expect(page.nextCursor).toBeNull();
   });
 
   test('a page that ends exactly at the last row has no next cursor', async () => {

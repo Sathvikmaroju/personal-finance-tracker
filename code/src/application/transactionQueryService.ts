@@ -3,12 +3,12 @@
  * Read side of the Transactions list and the add sheet's pre-warm reads. No SQL here (it lives in the repository) and no
  * money arithmetic (every total comes from `summarize` and `groupByDay` in the domain).
  *
- * Paging: the repository filters period, kind, account, category and payee in SQL and returns 50 rows at most per
- * statement, by keyset cursor, so a page costs the same at any depth. Text and digit search run in the domain over the
- * rows the SQL filters leave (doc 21: a scan is fine below 10k): `list` reads them in chunks from the cursor and stops
- * at the 51st match. A `back` row is filtered by its purchase's category, and searched by its purchase's category and
- * payee (doc 04 §4), which the page statement joins in; its own category stays null. The totals are a separate call,
- * `summary(filter)`, that scans the whole filtered set once; the caller keeps the answer for as long as the filter is
+ * Paging: the repository filters period, kind, account, category and payee in SQL and reads by keyset cursor, so a page
+ * costs the same at any depth. A page holds 50 rows and the rest of the last day (`pageOf`). Text and digit search run
+ * in the domain over the rows the SQL filters leave (doc 21: a scan is fine below 10k): `list` reads them in chunks from
+ * the cursor and stops at the first match past the page. A `back` row is filtered by its purchase's category, and
+ * searched by its purchase's category and payee (doc 04 §4), which the page statement joins in; its own category stays null.
+ * The totals are a separate call, `summary(filter)`, that scans the whole filtered set once; the caller keeps the answer for as long as the filter is
  * the same (doc 17 §3), so scrolling never re-scans.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
@@ -78,7 +78,7 @@ export interface TransactionFilter {
 }
 
 export interface TransactionPage {
-  /** 50 at most, in display order. */
+  /** `PAGE_SIZE` in display order, more when the last row's day has more: the page holds every day it shows in full. */
   rows: Transaction[];
   /** Pass it back to `list` for the next page; null on the last page. */
   nextCursor: TransactionCursor | null;
@@ -163,12 +163,40 @@ async function refundsOf(repo: TransactionRepository, rows: readonly Transaction
   return refunds;
 }
 
+/** The index in `found` where the next page starts: the first entry past `PAGE_SIZE` on another day; -1 when none is read yet. */
+function nextPageStart(found: readonly TransactionListEntry[]): number {
+  if (found.length <= PAGE_SIZE) return -1;
+  const lastDay = found[PAGE_SIZE - 1].transaction.date;
+  return found.findIndex((e, i) => i >= PAGE_SIZE && e.transaction.date !== lastDay);
+}
+
 /**
- * A page from up to `PAGE_SIZE + 1` fetched entries in display order: the extra entry only says that another page
- * follows. The Transactions list and the report drill (`ReportService.drillDown`) share it.
+ * One page of `filter` from after `cursor`, in display order: `PAGE_SIZE` rows, then the rest of the last one's day.
+ * A page never ends inside a day, so the total on a day header is the whole day's. The first statement reads one row
+ * past the page, to see whether the day ends there; a longer day, or a search, reads on in `SCAN_CHUNK` rows. The
+ * Transactions list and the report drill (`ReportService.drillDown`) share it.
  */
-export async function pageOf(repo: TransactionRepository, fetched: readonly TransactionListEntry[]): Promise<TransactionPage> {
-  const entries = fetched.slice(0, PAGE_SIZE);
+export async function pageOf(
+  repo: TransactionRepository,
+  filter: TransactionPageFilter,
+  cursor?: TransactionCursor,
+  matches: EntryTest | null = null,
+): Promise<TransactionPage> {
+  const found: TransactionListEntry[] = [];
+  let at = cursor;
+  let limit = matches === null ? PAGE_SIZE + 1 : SCAN_CHUNK;
+  for (;;) {
+    const chunk = await repo.queryPage(filter, limit, at);
+    for (const e of chunk) if (matches === null || matches(e)) found.push(e);
+    const next = nextPageStart(found);
+    if (next !== -1) return buildPage(repo, found.slice(0, next), true);
+    if (chunk.length < limit) return buildPage(repo, found, false);
+    at = cursorOf(chunk[chunk.length - 1].transaction);
+    limit = SCAN_CHUNK;
+  }
+}
+
+async function buildPage(repo: TransactionRepository, entries: readonly TransactionListEntry[], more: boolean): Promise<TransactionPage> {
   const rows = entries.map((e) => e.transaction);
   const payeeNames: Record<TransactionId, string> = {};
   const parentOf: TransactionPage['parentOf'] = {};
@@ -180,7 +208,7 @@ export async function pageOf(repo: TransactionRepository, fetched: readonly Tran
   // `groupByDay` orders a day by time then id; the rows keep the display order (created_at before id), so each day
   // takes its rows from the page as they stand.
   const days = groupByDay(rows).map((d) => ({ ...d, rows: rows.filter((r) => r.date === d.date) }));
-  const nextCursor = fetched.length > PAGE_SIZE ? cursorOf(rows[rows.length - 1]) : null;
+  const nextCursor = more ? cursorOf(rows[rows.length - 1]) : null;
   return { rows, nextCursor, days, payeeNames, parentOf, refunds };
 }
 
@@ -222,22 +250,14 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
     return { sql, accounts, matches: query === undefined ? null : await searchTest(query, accounts, prefs) };
   }
 
-  /**
-   * The rows after `after` that pass `matches` (every row when null), in display order, read in chunks by keyset
-   * cursor. Stops once `need` rows are found; without `need` it reads to the end.
-   */
-  async function scan(
-    sql: TransactionPageFilter,
-    matches: EntryTest | null,
-    after?: TransactionCursor,
-    need = Infinity,
-  ): Promise<TransactionListEntry[]> {
+  /** Every row that passes `matches` (every row when null), in display order, read in chunks by keyset cursor. */
+  async function scan(sql: TransactionPageFilter, matches: EntryTest | null): Promise<TransactionListEntry[]> {
     const found: TransactionListEntry[] = [];
-    let at = after;
+    let at: TransactionCursor | undefined;
     for (;;) {
       const chunk = await repo.queryPage(sql, SCAN_CHUNK, at);
       for (const e of chunk) if (matches === null || matches(e)) found.push(e);
-      if (found.length >= need || chunk.length < SCAN_CHUNK) return found;
+      if (chunk.length < SCAN_CHUNK) return found;
       at = cursorOf(chunk[chunk.length - 1].transaction);
     }
   }
@@ -245,9 +265,7 @@ export function createTransactionQueryService(deps: { db: SqlExecutor; clock: Cl
   return {
     async list(filter, cursor) {
       const { sql, matches } = await resolve(filter);
-      // One row past the page tells whether another page follows.
-      const fetched = matches === null ? await repo.queryPage(sql, PAGE_SIZE + 1, cursor) : await scan(sql, matches, cursor, PAGE_SIZE + 1);
-      return pageOf(repo, fetched);
+      return pageOf(repo, sql, cursor, matches);
     },
 
     async summary(filter) {

@@ -404,7 +404,7 @@ Row layout (197-206): min height 64, padding 10 × 14 (snap 12 × 16), 36 dp ico
 |---|---|
 | First use | Empty text and "Record something" opens the add sheet. |
 | Filtered empty | The filtered text; "Clear filters" resets. |
-| Loading | Skeleton of the row layout after 300 ms; pages of 50, `onEndReached` loads the next (doc 21 §3). |
+| Loading | Skeleton of the row layout after 300 ms; pages of 50 plus the rest of the 50th row's day (BD-69), `onEndReached` loads the next (doc 21 §3). |
 | Masked | Received into a private account: `₹•••••`, label "Amount hidden", no digit in the label; day totals and summary stay exact (D-05e). |
 | Long text | Title and sub wrap to two lines; the amount never truncates (BD-15, doc 19 §2). |
 | Archived account rows | Included only with "Include archived". |
