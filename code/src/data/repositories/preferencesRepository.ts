@@ -1,6 +1,6 @@
 import type { RowSnapshot } from '../../domain/changeSet';
 import type { Palette, Preferences, Theme } from '../../domain/entities';
-import { paise } from '../../domain/money';
+import { paise, type Money } from '../../domain/money';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
 import { boolFromInt } from './accountRepository';
 import { RowDecodeError } from './rowDecodeError';
@@ -55,6 +55,11 @@ export function withOnboardingDone(before: RowSnapshot): RowSnapshot {
   return { ...before, onboarding_done: 1 };
 }
 
+/** The stored row as the Writer's snapshot of it, with `buffer_paise` set. */
+export function withBufferPaise(before: RowSnapshot, buffer: Money): RowSnapshot {
+  return { ...before, buffer_paise: buffer };
+}
+
 export interface PreferencesRepository {
   /** A missing row is a corrupt database: it throws a plain Error. */
   get(): Promise<Preferences>;
@@ -62,11 +67,13 @@ export interface PreferencesRepository {
   setHideAll(on: boolean): Promise<void>;
   /** Call inside the write transaction (Writer). */
   setOnboardingDone(): Promise<void>;
+  /** Call inside the write transaction (Writer). */
+  setBufferPaise(buffer: Money): Promise<void>;
 }
 
 export function preferencesRepository(ex: SqlExecutor): PreferencesRepository {
-  async function updateOne(column: 'hide_all' | 'onboarding_done', value: 0 | 1): Promise<void> {
-    // `column` is one of two literals; an identifier cannot be a bound parameter.
+  async function updateOne(column: 'hide_all' | 'onboarding_done' | 'buffer_paise', value: number): Promise<void> {
+    // `column` is one of three literals; an identifier cannot be a bound parameter.
     const { changes } = await ex.run(`UPDATE preferences SET ${column} = ? WHERE id = 1`, [value]);
     if (changes !== 1) throw new Error('preferences row is missing');
   }
@@ -78,5 +85,6 @@ export function preferencesRepository(ex: SqlExecutor): PreferencesRepository {
     },
     setHideAll: (on) => updateOne('hide_all', on ? 1 : 0),
     setOnboardingDone: () => updateOne('onboarding_done', 1),
+    setBufferPaise: (buffer) => updateOne('buffer_paise', buffer),
   };
 }

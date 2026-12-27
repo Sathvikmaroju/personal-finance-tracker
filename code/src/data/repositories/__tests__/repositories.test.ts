@@ -13,7 +13,7 @@ import { categoryRepository } from '../categoryRepository';
 import { diagnosticsRepository } from '../diagnosticsRepository';
 import { metaRepository } from '../metaRepository';
 import { RowDecodeError } from '../rowDecodeError';
-import { preferencesRepository } from '../preferencesRepository';
+import { preferencesRepository, withBufferPaise } from '../preferencesRepository';
 import { mapTransactionRow, transactionRepository } from '../transactionRepository';
 
 const AT = '2026-08-16T12:00:00+05:30';
@@ -729,6 +729,18 @@ describe('preferencesRepository (BD-34)', () => {
   test('reads the stored buffer as Money', async () => {
     await db.run('UPDATE preferences SET buffer_paise = 200000 WHERE id = 1');
     expect((await preferencesRepository(db).get()).bufferPaise).toBe(200000);
+  });
+
+  test('setBufferPaise writes the buffer and reads back', async () => {
+    const repo = preferencesRepository(db);
+    await repo.setBufferPaise(paise(500000));
+    expect((await repo.get()).bufferPaise).toBe(500000);
+    await repo.setBufferPaise(paise(0));
+    expect((await repo.get()).bufferPaise).toBe(0);
+  });
+
+  test('withBufferPaise is the stored row with the buffer set', () => {
+    expect(withBufferPaise({ id: 1, hide_all: 0, buffer_paise: 0 }, paise(100000))).toEqual({ id: 1, hide_all: 0, buffer_paise: 100000 });
   });
 
   test('setHideAll and setOnboardingDone write one row each and read back', async () => {
