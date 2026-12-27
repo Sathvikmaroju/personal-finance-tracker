@@ -17,6 +17,7 @@ import type { ReportRoutes } from '../../navigation/routes';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildCategoryReportModel, COLUMNS_CAPTION, LOAD_MORE, MORE_FAILED } from '../../viewmodels/categoryReportModel';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 import { buildListItems, type RowContext } from '../../viewmodels/transactionListModel';
 
@@ -42,7 +43,8 @@ type More = 'idle' | 'loading' | 'error';
 
 /**
  * S-32: one category in one month, its six month columns and the transactions that add up to the figure. It reads again
- * on every focus and after a write, back at the first page. A column opens that month as a new screen, so Back returns
+ * after a write, and on focus only when the data or the date changed, back at the first page; a return with no change
+ * keeps the pages and the scroll position. A column opens that month as a new screen, so Back returns
  * to this one (PC4-19). A failed read shows Error with Retry and drops the old figure; a category that is gone (merged or
  * deleted) goes back instead. Nothing here throws.
  */
@@ -64,8 +66,8 @@ export function CategoryReportScreen({ navigation, route }: Props) {
   const cursorRef = useRef<TransactionCursor | null>(null);
   const { fontScale } = useWindowDimensions();
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
+  const load = useCallback(async (isLatest: () => boolean) => {
+    ++generation.current;
     paging.current = false;
     loading.current = true;
     try {
@@ -75,13 +77,13 @@ export function CategoryReportScreen({ navigation, route }: Props) {
         accounts.listUser(true),
         preferences.get(),
       ]);
-      if (mine !== generation.current) return;
+      if (!isLatest()) return false;
       const byId = new Map<string, Category>(categoryList.map((c) => [c.id, c] as const));
       const category = byId.get(categoryId);
       if (report === null || category === undefined) {
         // Merged or deleted while open: Retry could never succeed.
         navigation.goBack();
-        return;
+        return false;
       }
       cursorRef.current = report.rows.nextCursor;
       setData({
@@ -99,23 +101,22 @@ export function CategoryReportScreen({ navigation, route }: Props) {
       });
       setMore('idle');
       setLoadFailed(false);
+      return true;
     } catch {
       // An unstable read or a storage failure: plain words and Retry, never the cause (doc 20 §3).
-      if (mine !== generation.current) return;
+      if (!isLatest()) return false;
       cursorRef.current = null;
       setData(null);
       setLoadFailed(true);
+      return false;
     } finally {
-      if (mine === generation.current) loading.current = false;
+      if (isLatest()) loading.current = false;
     }
   }, [reports, categories, accounts, preferences, clock, navigation, monthKey, categoryId]);
 
-  useEffect(() => {
-    void load();
-    return navigation.addListener('focus', () => void load());
-  }, [load, navigation]);
-
-  useReloadOnWrite(navigation, () => void load());
+  // A return with nothing new keeps the loaded pages and the scroll.
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   const name = data?.categoryName;
   useEffect(() => {
@@ -188,7 +189,7 @@ export function CategoryReportScreen({ navigation, route }: Props) {
     return (
       <ScreenBody>
         <View accessibilityLiveRegion="assertive">
-          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
         </View>
       </ScreenBody>
     );

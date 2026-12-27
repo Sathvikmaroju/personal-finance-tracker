@@ -14,6 +14,7 @@ import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { AddSheetHost } from '../../add/AddSheetHost';
 import { OutsideScreen } from '../OutsideScreen';
 
+import { SKELETON_DELAY_MS } from '../../../viewmodels/screenState';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -185,5 +186,19 @@ describe('OutsideScreen (EX-06, P1-34)', () => {
     expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('₹5,000 put in')).toBeOnTheScreen();
+  });
+});
+
+describe('OutsideScreen while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    const real = await realServices();
+    jest.useFakeTimers();
+    await renderScreen({ ...real, transactionQuery: { ...real.transactionQuery, outsideLabels: () => new Promise<never>(() => {}) } });
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 });

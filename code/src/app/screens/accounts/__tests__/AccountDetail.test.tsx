@@ -15,6 +15,7 @@ import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { ARCHIVED_BANNER } from '../../../viewmodels/accountDetailModel';
 import { AccountDetailScreen } from '../AccountDetailScreen';
 
+import { SKELETON_DELAY_MS } from '../../../viewmodels/screenState';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -413,5 +414,19 @@ describe('AccountDetailScreen: the balance check (Phase 3 Task 22; prototype 380
     expect(screen.getByText(ARCHIVED_BANNER)).toBeOnTheScreen();
     expect(queryButton('Check this balance')).toBeNull();
     expect(queryButton('Undo this fix')).toBeNull();
+  });
+});
+
+describe('AccountDetailScreen while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    const real = await realServices();
+    jest.useFakeTimers();
+    await renderScreen({ ...real, accounts: { ...real.accounts, listWithBalances: () => new Promise<never>(() => {}) } }, 'any-account');
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 });

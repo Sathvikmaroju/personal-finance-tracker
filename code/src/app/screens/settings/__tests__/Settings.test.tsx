@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
@@ -13,6 +13,7 @@ import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { SettingsScreen } from '../SettingsScreen';
 import { LOAD_FAILED } from '../../../components/ScreenParts';
 
+import { SKELETON_DELAY_MS } from '../../../viewmodels/screenState';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -155,5 +156,18 @@ describe('SettingsScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByText(LOAD_FAILED)).toBeNull());
     await screen.findByText(/accounts$/);
+  });
+});
+
+describe('SettingsScreen while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    jest.useFakeTimers();
+    await renderScreen({ ...services, accounts: { ...services.accounts, listActive: () => new Promise<never>(() => {}) } });
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 });

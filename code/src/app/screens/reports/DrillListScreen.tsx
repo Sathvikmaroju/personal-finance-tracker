@@ -14,6 +14,7 @@ import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { appendPage, buildDrillHeader } from '../../viewmodels/drillListModel';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 import { buildListItems, emptyCopy } from '../../viewmodels/transactionListModel';
 import { useAddSheet } from '../add/AddSheetHost';
@@ -53,7 +54,7 @@ const WINDOW = 7;
  * away, so a return keeps the loaded pages. A failed read shows Error with Retry and drops the old figure.
  */
 export function DrillListScreen({ navigation, route }: Props) {
-  const { reports, transactionQuery, accounts, categories, preferences, clock } = useServices();
+  const { reports, accounts, categories, preferences, clock } = useServices();
   const { open: openAddSheet } = useAddSheet();
   const { colors, type, space } = useTheme();
   const bottomClearance = useBottomClearance();
@@ -71,19 +72,14 @@ export function DrillListScreen({ navigation, route }: Props) {
   const pageFailed = useRef(false);
   /** The next page's cursor. A ref, so a signal before the re-render never reuses the old one. */
   const cursorRef = useRef<TransactionCursor | null>(null);
-  /** The `canonical_version` the loaded rows were read at: a focus reads again only when it has moved. */
-  const loadedVersion = useRef<number | null>(null);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
+  const load = useCallback(async (isLatest: () => boolean) => {
+    ++generation.current;
     loading.current = true;
     paging.current = false;
     pageFailed.current = false;
     setMore('idle');
     try {
-      // Read before the data, so a write that lands mid-load leaves the stored version behind and the next focus reloads.
-      const version = await transactionQuery.dataVersion();
-      if (mine !== generation.current) return;
       const [total, page, accountList, categoryList, prefs] = await Promise.all([
         reports.drillTotal(query),
         reports.drillDown(query),
@@ -91,8 +87,7 @@ export function DrillListScreen({ navigation, route }: Props) {
         categories.list({ includeSystem: true }),
         preferences.get(),
       ]);
-      if (mine !== generation.current) return;
-      loadedVersion.current = version;
+      if (!isLatest()) return false;
       cursorRef.current = page.nextCursor;
       setData({
         total,
@@ -109,34 +104,21 @@ export function DrillListScreen({ navigation, route }: Props) {
         hasMore: page.nextCursor !== null,
       });
       setLoadFailed(false);
+      return true;
     } catch {
       // An unstable read or a storage failure: plain words and Retry, never the cause (doc 20 §3).
-      if (mine !== generation.current) return;
-      loadedVersion.current = null;
+      if (!isLatest()) return false;
       cursorRef.current = null;
       setData(null);
       setLoadFailed(true);
+      return false;
     } finally {
-      if (mine === generation.current) loading.current = false;
+      if (isLatest()) loading.current = false;
     }
-  }, [reports, transactionQuery, accounts, categories, preferences, clock, query]);
+  }, [reports, accounts, categories, preferences, clock, query]);
 
-  useEffect(() => {
-    void load();
-    // The first mount fires focus too: a load under way is not doubled.
-    return navigation.addListener('focus', () => {
-      if (loading.current) return;
-      void (async () => {
-        try {
-          if ((await transactionQuery.dataVersion()) !== loadedVersion.current) await load();
-        } catch {
-          // The version could not be read: the rows on screen stay.
-        }
-      })();
-    });
-  }, [load, navigation, transactionQuery]);
-
-  useReloadOnWrite(navigation, () => void load());
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   useEffect(() => {
     navigation.setOptions({ title });
@@ -187,7 +169,7 @@ export function DrillListScreen({ navigation, route }: Props) {
   if (loadFailed) {
     return (
       <View style={[styles.fill, { backgroundColor: colors.bg }]} accessibilityLiveRegion="assertive">
-        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+        <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
       </View>
     );
   }

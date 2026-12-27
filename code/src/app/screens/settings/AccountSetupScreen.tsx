@@ -6,6 +6,7 @@ import { storageError } from '../../../domain/errors';
 import { accountIconForSubtype } from '../../../domain/icons';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
 import type { SettingsStackParamList } from '../../navigation/routes';
@@ -66,7 +67,7 @@ export function AccountSetupScreen({ navigation }: Props) {
       </ScreenBody>
     );
   }
-  if (rows === null) return <ScreenBody>{null}</ScreenBody>;
+  if (rows === null) return <LoadingSkeleton bars={[['100%', 56], ['100%', 56], ['100%', 56]]} />;
 
   const active = rows.filter((a) => !a.isArchived);
   const archived = rows.filter((a) => a.isArchived);

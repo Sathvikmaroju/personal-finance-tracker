@@ -5,6 +5,7 @@ import { storageError } from '../../../domain/errors';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { useToast } from '../../components/ToastHost';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList } from '../../navigation/routes';
@@ -146,7 +147,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
       </View>
     );
   }
-  if (model === null) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (model === null) return <LoadingSkeleton bars={[['30%', 18], ['55%', 42], ['100%', 48], ['100%', 64], ['100%', 64]]} />;
 
   const { undoCheckId } = model;
 

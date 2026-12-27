@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { SYSTEM_IDS } from '../../../domain/entities';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { LOAD_FAILED, Section } from '../../components/ScreenParts';
 import type { HomeStackParamList } from '../../navigation/routes';
@@ -60,7 +61,7 @@ export function OutsideScreen({ navigation }: Props) {
       </View>
     );
   }
-  if (sections === null) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (sections === null) return <LoadingSkeleton bars={[['55%', 18], ['100%', 112], ['100%', 48]]} />;
 
   const note = { color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight };
 

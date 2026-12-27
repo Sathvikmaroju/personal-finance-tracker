@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
@@ -17,6 +17,7 @@ import { AddSheetHost } from '../../add/AddSheetHost';
 import { AccountSetupScreen } from '../../settings/AccountSetupScreen';
 import { AccountEditorScreen } from '../AccountEditorScreen';
 
+import { SKELETON_DELAY_MS } from '../../../viewmodels/screenState';
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -663,5 +664,33 @@ describe('AccountSetupScreen (S-13, D-14, BD-07)', () => {
     await renderSetup();
     await press(/^Bring this account back/);
     expect(await screen.findByText('That name is taken')).toBeOnTheScreen();
+  });
+});
+
+describe('AccountSetupScreen while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    services = { ...services, accounts: { ...services.accounts, listUser: () => new Promise<never>(() => {}) } };
+    jest.useFakeTimers();
+    await renderSetup();
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
+  });
+});
+
+describe('AccountEditor, edit, while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    services = { ...services, accounts: { ...services.accounts, listUser: () => new Promise<never>(() => {}) } };
+    jest.useFakeTimers();
+    await renderEditor('any-account');
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 });

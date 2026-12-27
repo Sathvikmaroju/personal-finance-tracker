@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Text } from 'react-native';
 import type { AccountId } from '../../../domain/entities';
 import { EmptyState } from '../../components/EmptyState';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import type { SettingsStackParamList } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
@@ -53,7 +54,7 @@ export function SettingsScreen({ navigation }: Props) {
       </ScreenBody>
     );
   }
-  if (counts === null) return <ScreenBody>{null}</ScreenBody>;
+  if (counts === null) return <LoadingSkeleton bars={[['30%', 18], ['100%', 168], ['20%', 18], ['100%', 112]]} />;
 
   return (
     <ScreenBody>

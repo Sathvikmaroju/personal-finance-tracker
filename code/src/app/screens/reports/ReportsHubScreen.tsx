@@ -1,5 +1,5 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Banner } from '../../components/Banner';
 import { EmptyState } from '../../components/EmptyState';
@@ -20,6 +20,7 @@ import {
   HUB_SECTION,
   type HubModel,
 } from '../../viewmodels/reportsHubModel';
+import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
 
 /** Route `ReportsHub` (S-15), the Reports tab root. */
@@ -28,38 +29,33 @@ type Props = {
 };
 
 /**
- * S-15 Reports hub: the intro, the reliability slot, the "fill in" banner and the Overview row. It reads again on every
- * focus and after a write. A failed read shows Error with Retry and drops the old figure. Nothing here throws.
+ * S-15 Reports hub: the intro, the reliability slot, the "fill in" banner and the Overview row. It reads again after a
+ * write, and on a focus only when there is a reason (`useReloadOnFocus`). A failed read shows Error with Retry and drops the old figure. Nothing here throws.
  */
 export function ReportsHubScreen({ navigation }: Props) {
   const { reports } = useServices();
   const [model, setModel] = useState<HubModel | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
-  /** A newer load makes every older answer stale, a late failure included. */
-  const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
+  const load = useCallback(async (isLatest: () => boolean) => {
     try {
       const report = await reports.hub();
-      if (mine !== generation.current) return;
+      if (!isLatest()) return false;
       setModel(buildHubModel(report));
       setLoadFailed(false);
+      return true;
     } catch {
       // An unstable read or a storage failure: plain words and Retry, never the cause (doc 20 §3).
-      if (mine !== generation.current) return;
+      if (!isLatest()) return false;
       setModel(null);
       setLoadFailed(true);
+      return false;
     }
   }, [reports]);
 
-  useEffect(() => {
-    void load();
-    return navigation.addListener('focus', () => void load());
-  }, [load, navigation]);
-
-  useReloadOnWrite(navigation, () => void load());
+  const reload = useReloadOnFocus(navigation, load);
+  useReloadOnWrite(navigation, () => void reload());
 
   const waiting = model === null && !loadFailed;
   useEffect(() => {
@@ -75,7 +71,7 @@ export function ReportsHubScreen({ navigation }: Props) {
     return (
       <ScreenBody>
         <View accessibilityLiveRegion="assertive">
-          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />
+          <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void reload()} />
         </View>
       </ScreenBody>
     );

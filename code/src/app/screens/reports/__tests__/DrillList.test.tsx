@@ -435,4 +435,16 @@ describe('DrillListScreen (brief §5.7)', () => {
     expect(screen.queryByLabelText('Loading')).toBeNull();
     expect(await screen.findByLabelText('Loading')).toBeOnTheScreen();
   });
+
+  it('opening reads the report once, and returning with no write reads nothing', async () => {
+    const w = await world();
+    await spend(w, 300);
+    const drillTotal = jest.fn(w.services.reports.drillTotal);
+    const { navigation } = await renderDrill(withReports(w.services, { drillTotal }));
+    // React Navigation also fires focus on the first mount.
+    await act(async () => navigation.focus());
+    await screen.findByText('1 transaction · ₹300 spent');
+    await act(async () => navigation.focus());
+    expect(drillTotal).toHaveBeenCalledTimes(1);
+  });
 });

@@ -216,8 +216,10 @@ describe('ReportsHubScreen (S-15)', () => {
       .fn<Promise<HubReport>, []>()
       .mockImplementationOnce(() => new Promise((resolve) => (resolveOlder = resolve)))
       .mockResolvedValue(newer);
-    const { navigation } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
-    await act(async () => navigation.focus());
+    const { app } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
+    await act(async () => {
+      await spend(app(), at, '2026-08-16', 1);
+    });
     expect(await rowNamed('₹400')).toBeOnTheScreen();
     await act(async () => resolveOlder(older));
     expect(screen.getByRole('button', { name: 'Overview, ₹400 spent so far' })).toBeOnTheScreen();
@@ -225,14 +227,17 @@ describe('ReportsHubScreen (S-15)', () => {
 
   it('an older load that fails last leaves the newer figures on screen', async () => {
     const w = await world();
+    const at = await seed(w.services);
     const newer = await w.services.reports.hub();
     let rejectOlder!: (e: Error) => void;
     const hub = jest
       .fn<Promise<HubReport>, []>()
       .mockImplementationOnce(() => new Promise((_resolve, reject) => (rejectOlder = reject)))
       .mockResolvedValue(newer);
-    const { navigation } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
-    await act(async () => navigation.focus());
+    const { app } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
+    await act(async () => {
+      await spend(app(), at, '2026-08-16', 1);
+    });
     await rowNamed('₹0');
     await act(async () => rejectOlder(new Error('late')));
     expect(screen.queryByText(FAILED)).toBeNull();
@@ -256,11 +261,14 @@ describe('ReportsHubScreen (S-15)', () => {
 
   it('a failed reload drops the stale figure', async () => {
     const w = await world();
+    const at = await seed(w.services);
     const report = await w.services.reports.hub();
     const hub = jest.fn<Promise<HubReport>, []>().mockResolvedValueOnce(report).mockRejectedValue(new Error('gone'));
-    const { navigation } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
+    const { app } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
     await rowNamed('₹0');
-    await act(async () => navigation.focus());
+    await act(async () => {
+      await spend(app(), at, '2026-08-16', 1);
+    });
     expect(await screen.findByText(FAILED)).toBeOnTheScreen();
     expect(screen.queryByText('₹0 spent so far')).toBeNull();
   });
@@ -271,5 +279,16 @@ describe('ReportsHubScreen (S-15)', () => {
     await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
     expect(screen.queryByLabelText('Loading')).toBeNull();
     expect(await screen.findByLabelText('Loading')).toBeOnTheScreen();
+  });
+
+  it('opening reads the report once, and returning with no write reads nothing', async () => {
+    const w = await world();
+    const hub = jest.fn(w.services.reports.hub);
+    const { navigation } = await renderHub({ ...w.services, reports: { ...w.services.reports, hub } });
+    // React Navigation also fires focus on the first mount.
+    await act(async () => navigation.focus());
+    await rowNamed('₹0');
+    await act(async () => navigation.focus());
+    expect(hub).toHaveBeenCalledTimes(1);
   });
 });

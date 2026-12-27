@@ -251,8 +251,10 @@ describe('CategoryReportScreen (S-32)', () => {
       .fn<Promise<CategoryReport | null>, []>()
       .mockImplementationOnce(() => new Promise((resolve, reject) => Object.assign(settle, { resolve, reject })))
       .mockResolvedValue(newer);
-    const { navigation } = await renderScreen({ ...w.services, reports: { ...w.services.reports, category } }, w.category);
-    await act(async () => navigation.focus());
+    const { app } = await renderScreen({ ...w.services, reports: { ...w.services.reports, category } }, w.category);
+    await act(async () => {
+      await spend(app(), w.account, w.category, '2026-08-16', 1);
+    });
     await screen.findByRole('header', { name: '1 transaction' });
     await act(async () => finish(settle, older));
     expect(screen.getByRole('header', { name: '1 transaction' })).toBeOnTheScreen();
@@ -277,9 +279,11 @@ describe('CategoryReportScreen (S-32)', () => {
     const w = await world();
     const report = await w.services.reports.category('this', w.category);
     const category = jest.fn<Promise<CategoryReport | null>, []>().mockResolvedValueOnce(report).mockRejectedValue(new Error('gone'));
-    const { navigation } = await renderScreen({ ...w.services, reports: { ...w.services.reports, category } }, w.category);
+    const { app } = await renderScreen({ ...w.services, reports: { ...w.services.reports, category } }, w.category);
     await screen.findByTestId('category-hero');
-    await act(async () => navigation.focus());
+    await act(async () => {
+      await spend(app(), w.account, w.category, '2026-08-16', 1);
+    });
     expect(await screen.findByText(FAILED)).toBeOnTheScreen();
     expect(screen.queryByTestId('category-hero')).toBeNull();
   });
@@ -306,12 +310,14 @@ describe('CategoryReportScreen (S-32)', () => {
       .mockResolvedValueOnce(older)
       .mockImplementationOnce(() => new Promise((resolve) => (resolveReload = resolve)));
     const drillDown = jest.fn(() => new Promise<typeof stale>((resolve) => (resolvePage = resolve)));
-    const { navigation } = await renderScreen(
+    const { app } = await renderScreen(
       { ...w.services, reports: { ...w.services.reports, category, drillDown } },
       w.category,
     );
     const button = await screen.findByRole('button', { name: 'Load more' });
-    await act(async () => navigation.focus());
+    await act(async () => {
+      await spend(app(), w.account, w.category, '2026-08-16', 1);
+    });
     await fireEvent.press(button);
     await act(async () => resolveReload(newer));
     await act(async () => resolvePage?.(stale));
@@ -369,5 +375,16 @@ describe('CategoryReportScreen (S-32)', () => {
     await act(async () => {});
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(FAILED)).toBeNull();
+  });
+
+  it('opening reads the report once, and returning with no write reads nothing', async () => {
+    const w = await world();
+    const category = jest.fn(w.services.reports.category);
+    const { navigation } = await renderScreen({ ...w.services, reports: { ...w.services.reports, category } }, w.category);
+    // React Navigation also fires focus on the first mount.
+    await act(async () => navigation.focus());
+    await screen.findByRole('header', { name: '0 transactions' });
+    await act(async () => navigation.focus());
+    expect(category).toHaveBeenCalledTimes(1);
   });
 });

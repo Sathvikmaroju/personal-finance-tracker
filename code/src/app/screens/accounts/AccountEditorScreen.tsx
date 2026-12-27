@@ -10,6 +10,7 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DueDayPicker } from '../../components/DueDayPicker';
 import { EmptyState } from '../../components/EmptyState';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { OptionList } from '../../components/OptionList';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
@@ -289,7 +290,7 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
       </ScreenBody>
     );
   }
-  if (loaded === undefined) return <ScreenBody>{null}</ScreenBody>;
+  if (loaded === undefined) return <LoadingSkeleton bars={[['30%', 18], ['100%', 56], ['30%', 18], ['100%', 56], ['100%', 48]]} />;
   if (loaded === null) {
     return (
       <ScreenBody>
