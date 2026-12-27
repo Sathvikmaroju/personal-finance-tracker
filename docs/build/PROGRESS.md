@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 5 (Planning)
-- **Task:** Group B (Tasks 4, 6, 7)
-- **Status:** [~] Phase 5 T01-T03 committed
+- **Task:** Group C (Tasks 5, 8, 10)
+- **Status:** [~] Phase 5 T01-T04, T06, T07 committed
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -42,10 +42,10 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T01 Carried Phase 4 fixes
 - [x] T02 Phase 5 contracts, estimate flag, route types and scan list
 - [x] T03 Undo snapshots for occurrences and price history
-- [ ] T04 Schedule, amounts and bill validation
+- [x] T04 Schedule, amounts and bill validation
 - [ ] T05 Matching, card dues and INV-08
-- [ ] T06 Limits and per-category typical
-- [ ] T07 Bill, limit and buffer repositories
+- [x] T06 Limits and per-category typical
+- [x] T07 Bill, limit and buffer repositories
 - [ ] T08 Promised and Left to spend
 - [ ] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
 - [ ] T10 Phase 5 UI brief addendum (decide phase) and gate G5
@@ -159,6 +159,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 2915 passed, perf 25 (after P5-T07).
+- 2026-12-27: `npm run check` → exit 0, 2896 passed, perf 25 (after P5-T04).
+- 2026-12-27: `npm run check` → exit 0, 2839 passed, perf 25 (after P5-T06; BD-33 trigger line under load: save p95 166 ms, quiet re-measure due at the close).
 - 2026-12-27: `npm run check` → exit 0, 2804 passed, perf 25 (after P5-T02).
 - 2026-12-27: `npm run check` → exit 0, 2752 passed, perf 25 (after P5-T03).
 - 2026-12-27: `npm run check` → exit 0, 2746 passed, perf 25 (after P5-T01).
