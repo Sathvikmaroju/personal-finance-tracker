@@ -162,17 +162,24 @@ describe('account picker (S-03, C-06, BD-48)', () => {
     expect(await screen.findByLabelText('To, Cash')).toBeOnTheScreen();
   });
 
-  it('needs two different accounts for Moved: the same account blocks Save, an empty To is refused, two records the move', async () => {
-    const services = await realServices('cashAndBank');
+  it('refuses a Moved entry with an empty "To" (one account only)', async () => {
+    const services = await realServices('cash');
     await renderApp(services);
     await openAddSheet('Cash');
     await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
     await typeKeys('5', '0', '0');
 
-    // To is empty: Save is refused with a plain line and nothing is written.
     await press('Save');
     expect(within(await screen.findByRole('alert')).getByText('Choose an account')).toBeOnTheScreen();
     expect(await allRows(services)).toHaveLength(0);
+  });
+
+  it('needs two different accounts for Moved: the same account blocks Save, two records the move', async () => {
+    const services = await realServices('cashAndBank');
+    await renderApp(services);
+    await openAddSheet('Cash');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
+    await typeKeys('5', '0', '0');
 
     // The same account on both ends blocks Save and says why.
     await openPicker(/^To,/);

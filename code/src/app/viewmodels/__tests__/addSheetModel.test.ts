@@ -26,6 +26,7 @@ const defaults: AddDefaults = {
   today: '2026-12-25',
   nowTime: '09:07',
   assetAccountIds: ['cash', 'bank'],
+  owedAccountIds: ['card'],
   lastUsedAccountId: { Spent: 'bank' },
 };
 
@@ -155,7 +156,16 @@ describe('chips, defaults, presets', () => {
     expect(s.categoryId).toBeNull();
     expect(s.essential).toBeNull();
     expect(s.fromId).toBe('bank');
-    expect(s.toId).toBeNull();
+    expect(s.toId).toBe('cash');
+  });
+  it('Moved preselects "To": the first open account in picker order that is not "From"', () => {
+    const moved = (d: AddDefaults) => addSheetReducer(initialAddState({ defaults: d }), { type: 'chip', chip: 'Moved' });
+    expect(moved(defaults).toId).toBe('bank'); // From is Cash (no Moved entry yet)
+    expect(moved({ ...defaults, assetAccountIds: ['cash'] }).toId).toBe('card'); // what you owe comes after what you have
+    expect(moved({ ...defaults, assetAccountIds: ['cash'], owedAccountIds: [] }).toId).toBeNull();
+    expect(initialAddState({ defaults, preset: { chip: 'Moved' } }).toId).toBe('bank');
+    // A preset that names From keeps "To" empty (brief phase-3 §5.9).
+    expect(initialAddState({ defaults, preset: { chip: 'Moved', fromId: 'bank' } }).toId).toBeNull();
   });
   it('Spent to Received drops the category and moves the account to Into', () => {
     let s = addSheetReducer(addSheetReducer(fresh(), { type: 'account', field: 'from', accountId: 'bank' }), { type: 'category', categoryId: 'food' });

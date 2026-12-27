@@ -132,7 +132,7 @@ Assert rendered text, roles, accessible labels and states, state transitions, ha
 | C-11 Account row | `AccountRow` | Row of 463-494 with icon, title, sub, amount, chevron. | 27 | 3689-3707 |
 | C-19 Bottom sheet | `BottomSheet` | `Modal`; scrim; 36 × 4 handle with ≥ 48 dp hit area (568, FX-48); title row with 48 dp "×" (570-573); scrolling body padded 16, gap 16 (576); optional pinned footer (926-937). | 25 | 564-575 |
 | C-20, C-25 Confirmation | `ConfirmSheet` | Sheet with a destructive button (`crit` fill, `onCrit` text) and a bordered "Keep it" button (919-924). | 36 | 919-924 |
-| C-21 Toast | `ToastHost` | Bottom 88 (above the tab bar), 16 side margins, `n900` surface, `n0` text 13/18, radius 8, min height 48, Undo button 48 high in `toastAction` (970-973). | 25 | 969-976, 1984-1990 |
+| C-21 Toast | `ToastHost` | Bottom 88 (above the tab bar; **superseded by BD-67:** above the "+" button, 138 at rest), 16 side margins, `n900` surface, `n0` text 13/18, radius 8, min height 48, Undo button 48 high in `toastAction` (970-973). | 25 | 969-976, 1984-1990 |
 | C-22 Empty state | inline block | Card with centred text and one `acc600` button (163-168, 211-217). No task owns a shared component (OQ-9). | per screen | |
 | C-26 Search field | in `FilterBar` | 48 high input, radius `md`, `surface` fill, border (176). | 33 | 176 |
 | C-27 Filter chip row | `FilterBar` | Horizontal scroll of pill chips, each 48 high (182-186). | 33 | 4364-4380 |

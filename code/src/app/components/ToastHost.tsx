@@ -11,15 +11,13 @@ import {
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { storageError } from '../../domain/errors';
-import { useTabBarHeight } from '../navigation/TabBarHeight';
+import { FAB_SIZE, fabBottomOffset, useTabBarHeight } from '../navigation/TabBarHeight';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { PressOverlay } from './PressOverlay';
 
 /** A plain notice hides after this long (prototype 1989). An Undo toast has no timer (D-02, C-21). */
 const PLAIN_TOAST_MS = 5000;
-/** Prototype 970: the toast floats 22 dp above the tab bar's top edge (88 dp when the bar is at rest). */
-const GAP_ABOVE_TAB_BAR = 22;
 
 export type ToastOptions = {
   undoable?: boolean;
@@ -65,7 +63,10 @@ export function useOverlay(): Overlay {
 
 type Props = {
   children: ReactNode;
-  /** Distance of the toast from the bottom edge, above the safe-area inset. Defaults to just above the measured tab bar (88 at rest). */
+  /**
+   * Distance of the toast from the bottom edge, above the safe-area inset. Defaults to just above the add button (138 at
+   * rest), so a tap on "+" never lands on Undo. This overrides prototype 970, which puts the toast over the button.
+   */
   bottomOffset?: number;
 };
 
@@ -179,7 +180,7 @@ export function ToastHost({ children, bottomOffset }: Props) {
                 {
                   left: space[16],
                   right: space[16],
-                  bottom: (bottomOffset ?? tabBarHeight + GAP_ABOVE_TAB_BAR) + insets.bottom,
+                  bottom: (bottomOffset ?? fabBottomOffset(tabBarHeight) + FAB_SIZE + space[8]) + insets.bottom,
                   backgroundColor: colors.n900,
                   borderRadius: radius.sm,
                   paddingLeft: space[16],

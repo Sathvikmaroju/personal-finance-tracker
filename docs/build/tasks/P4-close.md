@@ -42,3 +42,19 @@
 - Overview, Where it goes, Home and the Reports hub pass the shown month key (not `'this'`) to `explain` and child routes. Transactions adopted the hook (a focus after a failed load retries; a failed version read alone no longer shows Error; list-read failures still do).
 - RED: `Expected number of calls: 2 / Received: 1` (AppState); `Unable to find ... "1 Sep · Sep 2026"` (Home); then 6 failed (keys, Transactions). Worktree check exit 0, 2730 passed.
 - Review LOWs (category editor Spent row; Transactions loadMore period) deferred to Phase 5's first task.
+
+## Browser check, Phases 1-4 (Expo web, 360 × 760; agent, sonnet, high)
+
+- 14 scenario groups: first run and reload; setup; add sheet (calculator, expense, received, move, new category, payee, note, past date); edit, delete, Undo, duplicate; list, search, filters; categories; Hide all; private account; card purchase and payment; balance check and fix; money back; Outside; archive; Reports (empty states, four tabs, Home → Overview → category → entry → Back ×3, calendar, panels, Where it goes, Must-pay / Flexible, month columns, Revised, drills and Load more, About, limits). 13 pass, 1 fails.
+- Hand sums: 200 + 3,000 + 340 + 340 − 500 = 3,380 (Spent); 61 rows = 3,436; Food 58 rows = 736; Kept 2,000 − 3,380 = −1,380 (−69 %).
+- F1 REAL: the day header total counts only loaded rows (a day of 56+ rows reads "Today ₹50" until Load more). Fix dispatched.
+- F2 REAL: the Undo toast covers the "+" button, so the next tap undoes the save (prototype overlaps too). BD-67: the toast moves above the button. Fix dispatched with M1 (move "To" not preselected) and M2 ("Duplicate to today" offered on rows that cannot be copied).
+- Copy notes, not fixed: the Move "From" picker title "Paid from" (prototype 2611); the "Came back" filter reads "-₹500 spent (net of ₹500 came back)"; merge on an unused category reads "Moves all 0 transactions". Logged for the owner.
+- Web-only noise ignored: RN accessibility props, `useNativeDriver`, `AccessibilityInfo.sendAccessibilityEvent`, the dev-plugins websocket.
+- Phone only: hardware Back, 200 % text, keyboard over sheet inputs, TalkBack, timings and fps, APK size, device SQLite.
+
+## Browser fixes F2, M1, M2 (worker, sonnet, medium) · combined reviewer: APPROVE
+
+- Toast bottom = FAB bottom offset + FAB size + space[8] (+ inset), shared constants in navigation/TabBarHeight.tsx: 88 → 138 at rest (BD-67). New `domain/validation/editRules.ts` `canDuplicate` (service and screen share it). Move "To" preselects the first active account that is not From (BD-68).
+- RED: 9 failed (toast "Expected 138, Received 88", "192/142"; To "Expected bank, Received null"; Duplicate rendered on money-back, start and correction rows). Worktree check exit 0, 2736 passed.
+- Review LOWs deferred to Phase 5's first task (archived-account Duplicate; From equal to the preselected To).

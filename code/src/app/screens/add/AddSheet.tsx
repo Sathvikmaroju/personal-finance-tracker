@@ -187,6 +187,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     today: services.clock.today(),
     nowTime: services.clock.nowTime(),
     assetAccountIds: prewarm.accounts.filter((a) => a.class === 'asset').map((a) => a.id),
+    owedAccountIds: prewarm.accounts.filter((a) => a.class === 'owed').map((a) => a.id),
     lastUsedAccountId: prewarm.defaultAccountId,
   });
   const fresh = (preset: AddPreset | undefined): AddState => initialAddState({ preset, defaults: defaults() });

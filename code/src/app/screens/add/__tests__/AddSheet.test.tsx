@@ -475,6 +475,23 @@ describe('add sheet: one sheet, reset on open (review item 4)', () => {
   });
 });
 
+describe('add sheet: a Moved entry preselects "To"', () => {
+  it('shows another account than "From" in "To"', async () => {
+    await renderApp(await realServices(['Cash', 'Bank']));
+    await openSheet();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
+    expect(screen.getByRole('button', { name: 'From, Cash' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'To, Bank' })).toBeOnTheScreen();
+  });
+
+  it('says "Add an account" in "To" only when there is no other account', async () => {
+    await renderApp(await realServices(['Cash']));
+    await openSheet();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Moved' }));
+    expect(screen.getByRole('button', { name: 'To, Add an account' })).toBeOnTheScreen();
+  });
+});
+
 describe('add sheet: every control that is drawn does something (review item 5)', () => {
   it('draws the account rows as buttons that open the picker (Task 32) and the All categories tile (Task 29)', async () => {
     await renderApp(await realServices());

@@ -36,6 +36,8 @@ export interface AddDefaults {
   nowTime: HhMm;
   /** Open (not archived) asset accounts in display order. BD-41 falls back to the first. */
   assetAccountIds: readonly AccountId[];
+  /** Open owed accounts in display order. The picker lists them after the asset accounts. */
+  owedAccountIds: readonly AccountId[];
   /** BD-41: the account of the most recent entry of each chip. */
   lastUsedAccountId: Partial<Record<AddChip, AccountId | null>>;
 }
@@ -165,6 +167,11 @@ function defaultAccount(defaults: AddDefaults, chip: AddChip, exclude?: AccountI
   return open[0] ?? null;
 }
 
+/** A new "To" of a move: the first open account in picker order that is not "From", or none. */
+function defaultDestination(defaults: AddDefaults, fromId: AccountId | null): AccountId | null {
+  return [...defaults.assetAccountIds, ...defaults.owedAccountIds].find((id) => id !== fromId) ?? null;
+}
+
 /** A label belongs to a move with one side Outside. */
 export function hasOutsideSide(fromId: AccountId | null, toId: AccountId | null): boolean {
   return fromId === SYSTEM_IDS.outside || toId === SYSTEM_IDS.outside;
@@ -203,7 +210,9 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
       typed: preset?.amount !== undefined ? typedFromMoney(preset.amount) : '',
       categoryId: null,
       fromId: chip === 'Received' ? null : primary,
-      toId: chip === 'Received' ? primary : chip === 'Moved' ? (preset?.toId ?? null) : null,
+      // A preset that names one side of a move leaves the other as it is: the archive guided move sets only From when
+      // there is no other asset account (brief phase-3 §5.9).
+      toId: chip === 'Received' ? primary : chip === 'Moved' ? (preset?.toId ?? (presetAccount === undefined ? defaultDestination(defaults, primary) : null)) : null,
       payeeName: '',
       note: '',
       date: defaults.today,
@@ -301,7 +310,7 @@ function switchChip(state: AddState, chip: AddChip): AddState {
     categoryId: restore ? loaded.categoryId : null,
     essential: restore ? loaded.essential : null,
     fromId: chip === 'Received' ? null : fromOutside ? loaded.fromId : primary,
-    toId: chip === 'Received' ? primary : restore && chip === 'Moved' ? loaded.toId : null,
+    toId: chip === 'Received' ? primary : chip !== 'Moved' ? null : restore ? loaded.toId : defaultDestination(state.defaults, fromOutside ? loaded.fromId : primary),
     outsideLabel: restore ? loaded.outsideLabel : '',
     // The prototype keeps digits and a pending sum on a chip change; only a number over the new cap is dropped.
     typed: state.typed.split('.')[0]!.length > typedDigitCap(amountChip(chip)) ? '' : state.typed,

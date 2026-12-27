@@ -4,7 +4,8 @@ import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, type HostInst
 import type { AppServices } from '../../../application/createServices';
 import { constraintViolation, storageError } from '../../../domain/errors';
 import { err, ok } from '../../../domain/result';
-import { TabBarHeightProvider, useReportTabBarHeight } from '../../navigation/TabBarHeight';
+import { TabBarHeightProvider, FAB_SIZE, useReportTabBarHeight } from '../../navigation/TabBarHeight';
+import { space } from '../../theme/tokens';
 import { ServicesProvider } from '../../ServicesContext';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { BottomSheet } from '../BottomSheet';
@@ -433,7 +434,7 @@ describe('Measured tab bar height (brief §2.3, FX-25)', () => {
   const bottomOf = (element: { props: { style?: unknown } }) =>
     (StyleSheet.flatten(element.props.style as never) as { bottom: number }).bottom;
 
-  it('keeps the resting offsets before the bar is measured: add button 74, toast 88', async () => {
+  it('keeps the resting offsets before the bar is measured: add button 74, toast above it at 138', async () => {
     await render(
       <TabBarHeightProvider>
         <Kit>
@@ -443,7 +444,7 @@ describe('Measured tab bar height (brief §2.3, FX-25)', () => {
     );
     await show('Saved');
     expect(bottomOf(screen.getByRole('button', { name: 'Add a transaction' }))).toBe(74);
-    expect(bottomOf(screen.getByTestId('toast'))).toBe(88);
+    expect(bottomOf(screen.getByTestId('toast'))).toBe(138);
   });
 
   it('moves the add button and the toast up when the tab bar reports a taller layout', async () => {
@@ -460,6 +461,17 @@ describe('Measured tab bar height (brief §2.3, FX-25)', () => {
     await render(<Page height={120} />);
     await show('Saved');
     expect(bottomOf(screen.getByRole('button', { name: 'Add a transaction' }))).toBe(120 + 8);
-    expect(bottomOf(screen.getByTestId('toast'))).toBe(120 + 22);
+    expect(bottomOf(screen.getByTestId('toast'))).toBe(120 + 72);
+  });
+
+  it('keeps the Undo toast clear of the add button, so a tap on "+" never hits Undo', async () => {
+    await render(
+      <Kit>
+        <Fab onPress={() => {}} />
+      </Kit>,
+    );
+    await show('Saved', true);
+    const fabTop = bottomOf(screen.getByRole('button', { name: 'Add a transaction' })) + FAB_SIZE;
+    expect(bottomOf(screen.getByTestId('toast'))).toBe(fabTop + space[8]);
   });
 });

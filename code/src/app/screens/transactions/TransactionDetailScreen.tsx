@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type HostInstance } from
 import type { TransactionDetail } from '../../../application/transactionQueryService';
 import { storageError } from '../../../domain/errors';
 import { isMaskedAmount } from '../../../domain/masking';
+import { canDuplicate } from '../../../domain/validation/editRules';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
@@ -263,7 +264,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
           {detail.transaction.kind === 'start' ? null : (
             <OutlineAction label="Edit" filled={detail.transaction.kind !== 'out'} onPress={() => void edit()} />
           )}
-          <OutlineAction label="Duplicate to today" onPress={() => void duplicate()} />
+          {canDuplicate(detail.transaction.kind) ? <OutlineAction label="Duplicate to today" onPress={() => void duplicate()} /> : null}
           <OutlineAction
             label="Delete"
             danger

@@ -6,6 +6,14 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
  */
 export const DEFAULT_TAB_BAR_HEIGHT = 66;
 
+/** C-02: the add button is a 56 dp circle. */
+export const FAB_SIZE = 56;
+
+/** The add button floats 8 dp above the measured tab bar (prototype 560). The toast sits above it. */
+export function fabBottomOffset(tabBarHeight: number): number {
+  return tabBarHeight + 8;
+}
+
 type TabBarHeight = { height: number; setHeight: (height: number) => void };
 
 // A screen, toast or button used without a provider (a test, a story) reads the resting height and ignores reports.
@@ -34,5 +42,5 @@ export function useReportTabBarHeight(): (height: number) => void {
 
 /** Room a scrolling screen leaves under its content: the tab bar, the 56 dp add button and 16 dp of air. */
 export function useBottomClearance(): number {
-  return useTabBarHeight() + 56 + 16;
+  return useTabBarHeight() + FAB_SIZE + 16;
 }

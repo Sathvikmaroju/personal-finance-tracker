@@ -198,6 +198,7 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     expect(await screen.findByText(formatMoneyDetail(back.amount, '+'))).toBeOnTheScreen();
     expect(screen.getByText('This came back from')).toBeOnTheScreen();
     expect(row('Into')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Duplicate to today' })).toBeNull(); // the service refuses this kind
     await fireEvent.press(screen.getByRole('button', { name: /^₹[\d,.]+ spent, / }));
     expect(navigation.push).toHaveBeenCalledWith('TransactionDetail', { id: back.backOfId });
   });
@@ -343,15 +344,12 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     await waitFor(async () => expect(await count()).toBe(before));
   });
 
-  it('a starting balance cannot be copied or deleted here: the service message shows inline', async () => {
+  it('a starting balance offers no copy and cannot be deleted here: the service message shows inline', async () => {
     const start = rows.find((r) => r.kind === 'start')!;
     const before = await count();
     const { navigation } = await renderDetail(start.id);
-    await fireEvent.press(await screen.findByRole('button', { name: 'Duplicate to today' }));
-    expect(await screen.findByText(ERROR_MESSAGES.duplicate_not_allowed)).toBeOnTheScreen();
-    expect(await count()).toBe(before);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('button', { name: 'Duplicate to today' })).toBeNull();
     const sheet = await screen.findByTestId('sheet');
     const buttons = within(sheet).getAllByRole('button', { name: 'Delete' });
     await fireEvent.press(buttons[buttons.length - 1]);
@@ -411,6 +409,7 @@ describe('TransactionDetailScreen: a correction explains its balance check (T-69
     expect(screen.getByLabelText('You entered, ₹4,800')).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^Counts as, /)).toBeNull();
     expect(screen.queryByText('Recorded together')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Duplicate to today' })).toBeNull(); // the service refuses this kind
   });
 
   it('a card that owes less than recorded also says it is not spending or money received (D-18a)', async () => {

@@ -133,9 +133,14 @@ export interface DuplicateContext {
   at: IsoTimestamp;
 }
 
+/** Money-back, balance-fix and starting-balance rows cannot be copied. The screen offers the action by this rule too. */
+export function canDuplicate(kind: Transaction['kind']): boolean {
+  return kind !== 'back' && kind !== 'correction' && kind !== 'start';
+}
+
 /** FX-09: a copy dated today at the current time, with no links. */
 export function duplicateToToday(t: Transaction, ctx: DuplicateContext): Result<Transaction> {
-  if (t.kind === 'back' || t.kind === 'correction' || t.kind === 'start') {
+  if (!canDuplicate(t.kind)) {
     return err(constraintViolation('duplicate_not_allowed'));
   }
   return ok({

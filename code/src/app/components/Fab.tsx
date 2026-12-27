@@ -1,16 +1,12 @@
 import type { Ref } from 'react';
 import { Pressable, StyleSheet, type HostInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTabBarHeight } from '../navigation/TabBarHeight';
+import { FAB_SIZE, fabBottomOffset, useTabBarHeight } from '../navigation/TabBarHeight';
 import { useTheme } from '../theme/ThemeProvider';
 import { radiusFull } from '../theme/tokens';
 import { Icon } from './Icon';
 import { PressOverlay } from './PressOverlay';
 import { useOverlay } from './ToastHost';
-
-/** The button floats 8 dp above the measured tab bar (prototype 560). */
-const GAP_ABOVE_TAB_BAR = 8;
-const SIZE = 56;
 
 type Props = {
   onPress: () => void;
@@ -43,7 +39,7 @@ export function Fab({ onPress, bottomOffset, ref }: Props) {
         {
           display: sheetOpen ? 'none' : 'flex',
           right: space[16],
-          bottom: (bottomOffset ?? tabBarHeight + GAP_ABOVE_TAB_BAR) + insets.bottom,
+          bottom: (bottomOffset ?? fabBottomOffset(tabBarHeight)) + insets.bottom,
           backgroundColor: colors.acc600,
         },
       ]}
@@ -61,8 +57,8 @@ export function Fab({ onPress, bottomOffset, ref }: Props) {
 const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
-    width: SIZE,
-    height: SIZE,
+    width: FAB_SIZE,
+    height: FAB_SIZE,
     borderRadius: radiusFull,
     alignItems: 'center',
     justifyContent: 'center',
