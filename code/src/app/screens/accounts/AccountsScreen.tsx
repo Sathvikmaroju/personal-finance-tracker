@@ -176,6 +176,7 @@ export function AccountsScreen({ navigation }: Props) {
           Money available
         </Text>
         <Text
+          maxFontSizeMultiplier={1.5}
           style={{
             color: colors.n900,
             fontSize: type.hero.size,

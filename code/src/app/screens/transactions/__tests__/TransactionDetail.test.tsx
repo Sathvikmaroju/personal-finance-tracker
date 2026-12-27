@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { balanceCheckRepository } from '../../../../data/repositories/balanceCheckRepository';
@@ -17,6 +17,7 @@ import { ToastHost } from '../../../components/ToastHost';
 import { formatMoneyDetail, formatMoneyRow, MASKED, MASKED_LABEL } from '../../../format/money';
 import { ServicesProvider } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
+import { SKELETON_DELAY_MS } from '../../../viewmodels/screenState';
 import { AddSheetHost } from '../../add/AddSheetHost';
 import { TransactionDetailScreen } from '../TransactionDetailScreen';
 
@@ -441,5 +442,31 @@ describe('TransactionDetailScreen: a correction explains its balance check (T-69
     await repo.update({ ...stored, outcome: 'ignored', resultingTransactionId: null, undoneAt: stored.checkedAt });
     await renderDetail(s, id);
     expect(screen.queryByLabelText(/^(Checked on|App figure then|You entered), /)).toBeNull();
+  });
+});
+
+describe('TransactionDetailScreen while loading', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing for 300 ms, then a skeleton labelled "Loading"', async () => {
+    const db = openNodeSqliteDatabase(':memory:');
+    const s = unwrap(await createServices({ db, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('detail-loading') }));
+    const services = { ...s, transactionQuery: { ...s.transactionQuery, getDetail: () => new Promise<never>(() => {}) } };
+    jest.useFakeTimers();
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={services}>
+          <ToastHost>
+            <AddSheetHost>
+              <TransactionDetailScreen navigation={mockNavigation() as never} route={{ params: { id: 'any' } }} />
+            </AddSheetHost>
+          </ToastHost>
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    await act(() => jest.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 });

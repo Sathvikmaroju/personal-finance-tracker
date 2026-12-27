@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { Text, View, type HostInstance } from 'react-native';
 import type { CategoryId, CategoryKind } from '../../../domain/entities';
 import { storageError } from '../../../domain/errors';
-import { ICON_KEYS, type IconKey } from '../../../domain/icons';
+import type { IconKey } from '../../../domain/icons';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
-import { Icon } from '../../components/Icon';
-import { PressOverlay } from '../../components/PressOverlay';
+import { IconGrid } from '../../components/IconGrid';
 import { TextField } from '../../components/TextField';
 import { useToast } from '../../components/ToastHost';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { categoryNameState, createButtonLabel, takenCategoryNames } from '../../viewmodels/categoryCreateModel';
 
-/** The prototype's 12 pickable icons (2437 `icons`): the first 12 keys, `food` to `other`. */
-const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
-const ICON_COLUMNS = 6;
 /** BD-15: a name is 1 to 40 characters. The service checks it too. */
 const NAME_MAX = 40;
 
@@ -98,9 +94,6 @@ export function CreateCategorySheet({ visible, kind, initialName, onBack, onCrea
     }
   };
 
-  const rows: IconKey[][] = [];
-  for (let i = 0; i < PICKABLE_ICONS.length; i += ICON_COLUMNS) rows.push(PICKABLE_ICONS.slice(i, i + ICON_COLUMNS));
-
   return (
     <BottomSheet visible={visible} title="New category" onRequestClose={onBack} returnFocusTo={returnFocusTo}>
       <TextField
@@ -116,7 +109,7 @@ export function CreateCategorySheet({ visible, kind, initialName, onBack, onCrea
         returnKeyType="done"
         onSubmitEditing={() => void create()}
       />
-      <View accessibilityRole="radiogroup" accessibilityLabel="Icon" style={{ gap: space[8] }}>
+      <IconGrid value={icon} onPick={setIcon} labelFor={(key) => `Icon: ${key.replace(/_/g, ' ')}`} tileHeight={48}>
         <Text
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
@@ -124,38 +117,7 @@ export function CreateCategorySheet({ visible, kind, initialName, onBack, onCrea
         >
           Icon
         </Text>
-        {rows.map((cells, r) => (
-          <View key={r} style={[styles.iconRow, { gap: space[8] }]}>
-            {cells.map((key) => {
-              const selected = key === icon;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`Icon: ${key.replace(/_/g, ' ')}`}
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => setIcon(key)}
-                  style={[
-                    styles.iconTile,
-                    {
-                      borderRadius: radius.md,
-                      borderColor: selected ? colors.acc600 : colors.border,
-                      backgroundColor: selected ? colors.acc100 : colors.surface,
-                    },
-                  ]}
-                >
-                  {({ pressed }) => (
-                    <>
-                      <PressOverlay pressed={pressed} radius={radius.md} />
-                      <Icon name={key} size={20} color={selected ? colors.acc600 : colors.n600} />
-                    </>
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-      </View>
+      </IconGrid>
       <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{KIND_LINE[kind]}</Text>
       <View style={{ gap: space[8] }}>
         <Button label={createButtonLabel(nameState, name, 'Type a name first')} disabled={!ready} onPress={() => void create()} />
@@ -164,8 +126,3 @@ export function CreateCategorySheet({ visible, kind, initialName, onBack, onCrea
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  iconRow: { flexDirection: 'row' },
-  iconTile: { flex: 1, minWidth: 0, minHeight: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-});

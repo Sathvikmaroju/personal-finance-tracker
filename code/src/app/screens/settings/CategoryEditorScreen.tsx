@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { CategoryWithUsage } from '../../../application/categoryService';
 import type { CategoryId, CategoryKind } from '../../../domain/entities';
 import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
 import { storageError } from '../../../domain/errors';
-import { ICON_KEYS, type IconKey } from '../../../domain/icons';
+import type { IconKey } from '../../../domain/icons';
 import { paise, type Money } from '../../../domain/money';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
-import { Icon } from '../../components/Icon';
+import { IconGrid } from '../../components/IconGrid';
 import { OptionList } from '../../components/OptionList';
-import { PressOverlay } from '../../components/PressOverlay';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import { TextField } from '../../components/TextField';
@@ -31,12 +30,6 @@ import { RenameCategorySheet } from './RenameCategorySheet';
 
 type Props = NativeStackScreenProps<SettingsStackParamList, 'CategoryEditor'>;
 
-/** The prototype's 12 pickable icons (2876 `icons`): the first 12 keys, `food` to `other`. */
-const PICKABLE_ICONS: readonly IconKey[] = ICON_KEYS.slice(0, 12);
-const ICON_COLUMNS = 6;
-/** Fewer columns where six tiles would be under 48 dp wide (FX-23). Four also divides the twelve icons. */
-const NARROW_ICON_COLUMNS = 4;
-
 /**
  * Accessible name of an icon tile: the name of the default category that uses the glyph (BD-20, `defaultCategories`).
  * The prototype gives every tile the same label, "Choose this icon" (534), which cannot tell tiles apart.
@@ -50,52 +43,6 @@ const KIND_OPTIONS = [
   { key: 'out', label: 'Money out', sub: 'Something you spend on' },
   { key: 'in', label: 'Money in', sub: 'Something you receive' },
 ] as const;
-
-/** Prototype 535-536 / 4115: a 6-column grid of 52 dp tiles (4 when narrow); the chosen one takes `acc100` fill and an `acc600` border. */
-function IconGrid({ value, onPick }: { value: string; onPick: (icon: IconKey) => void }) {
-  const { colors, radius, space } = useTheme();
-  const { width } = useWindowDimensions();
-  // The window less the screen's side padding; on a tablet the column is wide enough for six either way.
-  const sixFit = width - 2 * space[16] >= ICON_COLUMNS * space[48] + (ICON_COLUMNS - 1) * space[8];
-  const columns = sixFit ? ICON_COLUMNS : NARROW_ICON_COLUMNS;
-  const rows: IconKey[][] = [];
-  for (let i = 0; i < PICKABLE_ICONS.length; i += columns) rows.push(PICKABLE_ICONS.slice(i, i + columns));
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Icon" style={{ gap: space[8] }}>
-      {rows.map((cells, r) => (
-        <View key={r} testID="icon-row" style={[styles.iconRow, { gap: space[8] }]}>
-          {cells.map((key) => {
-            const selected = key === value;
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="radio"
-                accessibilityLabel={iconLabel(key)}
-                accessibilityState={{ checked: selected }}
-                onPress={() => onPick(key)}
-                style={[
-                  styles.iconTile,
-                  {
-                    borderRadius: radius.md,
-                    borderColor: selected ? colors.acc600 : colors.border,
-                    backgroundColor: selected ? colors.acc100 : colors.surface,
-                  },
-                ]}
-              >
-                {({ pressed }) => (
-                  <>
-                    <PressOverlay pressed={pressed} radius={radius.md} />
-                    <Icon name={key} size={20} color={selected ? colors.acc600 : colors.n600} />
-                  </>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-      ))}
-    </View>
-  );
-}
 
 /**
  * S-20 "Create a category" and S-21 editor, one route: `CategoryEditor` with no `categoryId` creates (prototype
@@ -188,7 +135,7 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
         />
       </Section>
       <Section title="Icon">
-        <IconGrid value={icon} onPick={setIcon} />
+        <IconGrid value={icon} onPick={setIcon} labelFor={iconLabel} tileHeight={52} />
       </Section>
       {kind === 'out' ? (
         <Section title="How it behaves">
@@ -330,7 +277,7 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
         </RowGroup>
       </Section>
       <Section title="Icon">
-        <IconGrid value={category.icon} onPick={(icon) => void change({ icon })} />
+        <IconGrid value={category.icon} onPick={(icon) => void change({ icon })} labelFor={iconLabel} tileHeight={52} />
       </Section>
       {category.kind === 'out' ? (
         <Section title="This month">
@@ -480,8 +427,3 @@ function EditorSkeleton() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  iconRow: { flexDirection: 'row' },
-  iconTile: { flex: 1, minWidth: 0, minHeight: 52, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-});

@@ -11,6 +11,8 @@
 
 ## Next action
 
+- **Owner instruction (2026-12-27): stop before Phase 5.** Finish the Phase 4 close, then stop. Do not write or build the Phase 5 plan until the owner says so.
+
 Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/plans/phase-4.md. Gate G4 is a main-thread copy approval in Task 5 (flagged REVIEW WHEN AWAKE).
 - Home full load at 10k rows: 242/300 ms (p50/p95) after T15; after the lean Home read 93/100 ms in the full check (two agents running) vs doc 21's 150 ms. A quiet re-measure is due at the Phase 4 close.
 - Phase 4 phone checks (Task 26 polish review; Jest does no layout): see docs/build/tasks/P4-T26.md "Phone checks" and the column-chart check. Please run them on the phone with the next build.

@@ -1,6 +1,6 @@
 /// <reference types="node" />
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Dimensions } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import { ERROR_MESSAGES, validationError } from '../../../../domain/errors';
@@ -279,6 +279,23 @@ describe('inline create (G-32, BD-15, BD-53)', () => {
     await screen.findByText('Interest earned created and chosen');
     const made = (await services.categories.list()).find((c) => c.name === 'Interest earned');
     expect(made?.kind).toBe('in');
+  });
+
+  describe('icon grid width', () => {
+    const original = Dimensions.get('window');
+    afterEach(() => Dimensions.set({ window: original }));
+
+    // FX-23: six tiles across are under 48 dp at 320 dp, so the grid takes fewer columns there.
+    it.each([
+      [320, [4, 4, 4]],
+      [360, [6, 6]],
+    ])('at %s dp wide the rows hold %j tiles', async (width, expected) => {
+      Dimensions.set({ window: { ...original, width, fontScale: 1 } });
+      await renderApp(await realServices());
+      await openCreate();
+      const rows = screen.getAllByTestId('icon-row');
+      expect(rows.map((row) => within(row).getAllByRole('radio').length)).toEqual(expected);
+    });
   });
 
   it('takes the icon the person picks', async () => {

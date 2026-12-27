@@ -7,6 +7,7 @@ import { isMaskedAmount } from '../../../domain/masking';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
+import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { PressOverlay } from '../../components/PressOverlay';
 import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
@@ -105,7 +106,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
     });
   }, [load, navigation, transactionQuery]);
 
-  if (state.status === 'loading') return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (state.status === 'loading') return <LoadingSkeleton bars={[['50%', 34], ['35%', 18], ['100%', 168], ['100%', 48]]} />;
 
   if (state.status === 'error') {
     return (
@@ -121,7 +122,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
     return (
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={page}>
         <View>
-          <Text style={{ color: colors.n500, fontSize: type.hero.size, lineHeight: type.hero.lineHeight, fontWeight: '600' }}>—</Text>
+          <Text maxFontSizeMultiplier={1.5} style={{ color: colors.n500, fontSize: type.hero.size, lineHeight: type.hero.lineHeight, fontWeight: '600' }}>—</Text>
           <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight, marginTop: 2 }}>Deleted</Text>
         </View>
       </ScrollView>
@@ -202,6 +203,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         <View>
           <Text
             accessibilityLabel={model.amountLabel}
+            maxFontSizeMultiplier={1.5}
             style={{ color: amountColor, fontSize: type.hero.size, lineHeight: type.hero.lineHeight, fontWeight: '600', letterSpacing: -0.4, fontVariant: ['tabular-nums'] }}
           >
             {model.amount}

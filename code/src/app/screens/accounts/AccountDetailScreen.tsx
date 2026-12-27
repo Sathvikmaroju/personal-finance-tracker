@@ -167,6 +167,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
           <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{model.heroLabel}</Text>
           <Text
             accessibilityLabel={model.heroSpoken}
+            maxFontSizeMultiplier={1.5}
             style={{
               color: colors.n900,
               fontSize: type.hero.size,
