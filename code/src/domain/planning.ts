@@ -33,7 +33,7 @@ export const PACE_FROM_DAY = 5,
   WARN_OVERRUN_PAISE = 30_000;
 /** doc 07 §3, PL5-19. */
 export const TYPICAL_MONTHS = 6,
-  TYPICAL_LOOKBACK_MONTHS = 12,
+  TYPICAL_LOOKBACK_MONTHS = 6,
   TYPICAL_MIN_MONTHS = 3;
 /** G-47. */
 export const SUGGESTED_FIXED_PAISE = [500_000, 1_000_000] as const;
