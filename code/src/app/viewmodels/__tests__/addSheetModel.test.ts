@@ -149,6 +149,21 @@ describe('chips, defaults, presets', () => {
     expect(two.fromId).toBe('cash');
   });
 
+  it('picking From equal to the preselected To moves To to another account and Save works', () => {
+    let s = addSheetReducer(press(fresh(), ['5']), { type: 'chip', chip: 'Moved' });
+    s = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'cash' });
+    expect(s.toId).toBe('bank');
+    s = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'bank' });
+    expect(s.toId).toBe('cash');
+    expect(saveBlock(s)).toBeNull();
+  });
+  it('never replaces a To the user picked', () => {
+    let s = addSheetReducer(press(fresh(), ['5']), { type: 'chip', chip: 'Moved' });
+    s = addSheetReducer(s, { type: 'account', field: 'to', accountId: 'card' });
+    s = addSheetReducer(s, { type: 'account', field: 'from', accountId: 'card' });
+    expect(s.toId).toBe('card');
+    expect(saveBlock(s)).toBe('self_transfer');
+  });
   it('Spent to Moved drops the category and the flag (T-77)', () => {
     let s = addSheetReducer(addSheetReducer(fresh(), { type: 'account', field: 'from', accountId: 'bank' }), { type: 'category', categoryId: 'food' });
     s = addSheetReducer(s, { type: 'essential', essential: true });

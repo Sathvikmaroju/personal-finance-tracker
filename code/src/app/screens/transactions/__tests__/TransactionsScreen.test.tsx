@@ -343,6 +343,23 @@ describe('TransactionsScreen states', () => {
     expect(loadedItems().filter((i) => i.type === 'day').map((i) => (i as unknown as { total: string }).total)).toEqual(['₹56', '₹110']);
   });
 
+  it('pages the month it loaded, even after that month has ended', async () => {
+    const clock = testClock('2026-08-31T12:00:00+05:30');
+    const s = unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('tx-month-end') }));
+    const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(5000000) }));
+    const food = (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!;
+    const spend = async (date: string) =>
+      unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(100), date, accountId: bank, categoryId: food.id }));
+    for (let i = 0; i < 56; i += 1) await spend('2026-08-16');
+    for (let i = 0; i < 3; i += 1) await spend('2026-08-10');
+
+    await renderScreen(s);
+    await waitFor(() => expect(loadedRows()).toHaveLength(56));
+    clock.set('2026-09-01T00:05:00+05:30');
+    await fireEvent(screen.getByTestId('transaction-list'), 'endReached');
+    await waitFor(() => expect(loadedRows()).toHaveLength(59));
+  });
+
   describe('returning to the screen', () => {
     async function withOneEntry(clock = testClock(ANCHOR_TIMESTAMP)) {
       const s = unwrap(await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('tx-focus') }));

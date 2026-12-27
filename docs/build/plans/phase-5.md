@@ -1225,6 +1225,8 @@ export interface PlanService {
 Every loan and lending behaviour and word (D-03c, EX-07) · bill detection, "Looks like a regular bill", T-113 (P5-2; Phase 6) · the Regular bills report r06/S-37 and its hub row (P5-2) · price-change notices, banners and insights, T-111's notice (P5-2, F-30) · the overall typical M-17, M-18, every "vs typical" line, T-55, T-56, the hub closing note (P5-1; Phase 6) · reminders "Bills coming up" (D-28; not doc 28 Phase 5) · `custom_days` (G-45) · a bill delete action (no source) · the Preferences screen and its buffer row (S-30) · one-off flagging and manual month exclusion (Phase 6) · a schema change or migration of any kind · G-30, G-38, G-40, G-41, G-60.
 
 ## Deferred (one line each; move to the phase that owns them)
+- (Task 1 review, LOW) Polish task: a reducer test that a preset To (or a loaded edit's To) survives a matching From pick (addSheetModel.ts ~304); a 'last' variant of the Transactions month-end paging test (TransactionsScreen.tsx ~120).
+- (Task 3 worker) Tasks 9, 11, 12: a change set applies inserts before updates and deletes, so one write must never move a payment link or a (bill, due date) key from an existing occurrence row to a newly inserted one (the unique indexes would fail). Update the existing row in place, or delete it in an earlier write. Test it.
 
 - Phase 6: detection, the Regular bills report and hub row, price-change notices (from `commitment_amount_history` and the newest matched amount, doc 07 §9), T-111 notice, T-113, the overall typical and T-55/T-56 (P5-1, P5-2, Needs owner 1).
 - Phase 6: one-off flagging (`exclude_from_typical` is honoured by the per-category typical but has no UI yet) and manual month exclusion.

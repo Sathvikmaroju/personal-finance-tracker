@@ -120,6 +120,8 @@ export interface AddState extends Baseline {
   amountTouched: boolean;
   /** The user picked an account; a chip change then keeps it instead of the BD-41 default. */
   accountTouched: boolean;
+  /** "To" is the user's (picked, named by a preset, or stored); else a new "From" equal to it re-runs the default. */
+  toPicked: boolean;
   editing: EditingInfo | null;
   baseline: Baseline;
   defaults: AddDefaults;
@@ -229,6 +231,7 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
     tried: false,
     amountTouched: false,
     accountTouched,
+    toPicked: editing !== undefined || preset?.toId !== undefined,
     editing: editing
       ? {
           id: editing.id,
@@ -316,6 +319,7 @@ function switchChip(state: AddState, chip: AddChip): AddState {
     typed: state.typed.split('.')[0]!.length > typedDigitCap(amountChip(chip)) ? '' : state.typed,
     calcMessage: '',
     tried: false,
+    toPicked: restore,
   };
 }
 
@@ -329,8 +333,10 @@ export function addSheetReducer(state: AddState, action: AddAction): AddState {
       return { ...state, categoryId: action.categoryId, tried: state.tried };
     case 'account': {
       const fromId = action.field === 'from' ? action.accountId : state.fromId;
-      const toId = action.field === 'to' ? action.accountId : state.toId;
-      return { ...state, fromId, toId, accountTouched: true, outsideLabel: hasOutsideSide(fromId, toId) ? state.outsideLabel : '' };
+      let toId = action.field === 'to' ? action.accountId : state.toId;
+      const toPicked = state.toPicked || action.field === 'to';
+      if (state.chip === 'Moved' && !toPicked && fromId === toId) toId = defaultDestination(state.defaults, fromId);
+      return { ...state, fromId, toId, toPicked, accountTouched: true, outsideLabel: hasOutsideSide(fromId, toId) ? state.outsideLabel : '' };
     }
     case 'outsideLabel':
       // Counted in characters, as the database counts them, so an emoji is never cut in half.

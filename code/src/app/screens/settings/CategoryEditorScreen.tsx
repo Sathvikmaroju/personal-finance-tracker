@@ -7,6 +7,8 @@ import { DEFAULT_CATEGORIES } from '../../../domain/defaultCategories';
 import { storageError } from '../../../domain/errors';
 import type { IconKey } from '../../../domain/icons';
 import { paise, type Money } from '../../../domain/money';
+import { monthKeyOf, periodRange } from '../../../domain/periods';
+import type { MonthKey } from '../../../domain/reports';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -160,9 +162,10 @@ function NewCategory({ navigation }: Pick<Props, 'navigation'>) {
 }
 
 function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<Props, 'navigation'>) {
-  const { categories, reports } = useServices();
+  const { categories, reports, preferences, clock } = useServices();
   const [category, setCategory] = useState<CategoryWithUsage | null | undefined>(undefined);
-  const [spent, setSpent] = useState<Money>(paise(0));
+  /** This month's figure and the month it was read for: the Spent row opens that month, not a later "this". */
+  const [figure, setFigure] = useState<{ month: MonthKey; spent: Money }>({ month: 'this', spent: paise(0) });
   const [renaming, setRenaming] = useState(false);
   const [failed, setFailed] = useState(false);
   const [targets, setTargets] = useState<readonly { id: string; name: string }[]>([]);
@@ -179,19 +182,23 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       const found = (await categories.list({ includeSystem: true })).find((c) => c.id === categoryId);
       const editable = found !== undefined && !found.isSystem ? found : null;
       // BD-10: every other category of the same kind, with no cap.
+      const month: MonthKey =
+        editable?.kind === 'out'
+          ? { month: monthKeyOf(periodRange('this', clock.today(), (await preferences.get()).monthStartDay)) }
+          : 'this';
       const [mergeable, use, totals] =
         editable === null
           ? [[], null, null]
           : await Promise.all([
               categories.mergeTargets(editable.id),
               categories.usage(editable.id),
-              editable.kind === 'out' ? reports.categoryTotals('this') : null,
+              editable.kind === 'out' ? reports.categoryTotals(month) : null,
             ]);
       if (!isLatest()) return false;
       setCategory(editable);
       setTargets(mergeable);
       setUsedElsewhere(use !== null && use.commitments + use.spendingLimits > 0);
-      setSpent(totals?.get(categoryId as CategoryId) ?? paise(0));
+      setFigure({ month, spent: totals?.get(categoryId as CategoryId) ?? paise(0) });
       setFailed(false);
       if (editable !== null) navigation.setOptions({ title: editable.name });
       return true;
@@ -201,7 +208,7 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
       setFailed(true);
       return false;
     }
-  }, [categories, reports, categoryId, navigation]);
+  }, [categories, reports, preferences, clock, categoryId, navigation]);
 
   // On mount, on return from the category screen, and after a write.
   const reload = useReloadOnFocus(navigation, load);
@@ -284,9 +291,9 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
           <RowGroup>
             <Row
               title="Spent"
-              amount={monthFigure(spent)}
+              amount={monthFigure(figure.spent)}
               chevron
-              onPress={() => navigation.navigate('CategoryReport', { month: 'this', categoryId: category.id })}
+              onPress={() => navigation.navigate('CategoryReport', { month: figure.month, categoryId: category.id })}
             />
           </RowGroup>
         </Section>

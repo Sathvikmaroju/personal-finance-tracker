@@ -134,6 +134,10 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const moneyBack = moneyBackAction(detail.transaction, detail.backs);
   const categoryId = detail.transaction.categoryId;
   const confirm = buildDeleteConfirm(detail, lookups);
+  // The service refuses a copy that would touch an archived account (`archive_account_selected`), so it is not offered.
+  const touchesArchived = [detail.transaction.fromAccountId, detail.transaction.toAccountId].some(
+    (accountId) => accountId !== null && lookups.accounts.get(accountId)?.isArchived === true,
+  );
   const amountColor = model.tone === 'pos' ? colors.pos : model.tone === 'masked' ? colors.n500 : colors.n900;
 
   /** S-09: the add sheet in edit mode. A money-back row also needs its purchase's other money-back rows (the room left). */
@@ -264,7 +268,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
           {detail.transaction.kind === 'start' ? null : (
             <OutlineAction label="Edit" filled={detail.transaction.kind !== 'out'} onPress={() => void edit()} />
           )}
-          {canDuplicate(detail.transaction.kind) ? <OutlineAction label="Duplicate to today" onPress={() => void duplicate()} /> : null}
+          {canDuplicate(detail.transaction.kind) && !touchesArchived ? <OutlineAction label="Duplicate to today" onPress={() => void duplicate()} /> : null}
           <OutlineAction
             label="Delete"
             danger

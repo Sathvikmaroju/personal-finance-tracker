@@ -344,6 +344,17 @@ describe('TransactionDetailScreen over D-02 (doc 23)', () => {
     await waitFor(async () => expect(await count()).toBe(before));
   });
 
+  it.each(['paid from', 'moved to'])('offers no copy when the account it was %s is archived (the service refuses it)', async (side) => {
+    const t =
+      side === 'paid from' ? spentFromBank() : rows.find((r) => r.kind === 'move' && account(r.toAccountId) === 'Card')!;
+    const archivedId = side === 'paid from' ? t.fromAccountId : t.toAccountId;
+    const all = await s.accounts.listUser(true);
+    jest.spyOn(s.accounts, 'listUser').mockResolvedValue(all.map((a) => (a.id === archivedId ? { ...a, isArchived: true } : a)));
+    await renderDetail(t.id);
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Duplicate to today' })).toBeNull();
+  });
+
   it('a starting balance offers no copy and cannot be deleted here: the service message shows inline', async () => {
     const start = rows.find((r) => r.kind === 'start')!;
     const before = await count();

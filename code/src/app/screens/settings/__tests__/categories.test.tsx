@@ -412,7 +412,20 @@ describe('CategoryEditorScreen, This month (brief 5.10)', () => {
     expect(screen.getByRole('header', { name: 'This month' })).toBeOnTheScreen();
     expect(screen.queryByText('A typical month')).toBeNull();
     await fireEvent.press(row);
-    expect(navigation.navigate).toHaveBeenCalledWith('CategoryReport', { month: 'this', categoryId: shopping.id });
+    expect(navigation.navigate).toHaveBeenCalledWith('CategoryReport', { month: { month: '2026-08' }, categoryId: shopping.id });
+  });
+
+  it('opens the month the figure was read for, even after that month has ended', async () => {
+    const clock = testClock('2026-08-31T12:00:00+05:30');
+    services = unwrap(
+      await createServices({ db: openNodeSqliteDatabase(':memory:'), clock, newId: seededIdGenerator('categories-month-end') }),
+    );
+    const shopping = await categoryNamed('Shopping');
+    await renderEditor(shopping.id);
+    const row = await spentRow('₹0');
+    clock.set('2026-09-01T00:05:00+05:30');
+    await fireEvent.press(row);
+    expect(navigation.navigate).toHaveBeenCalledWith('CategoryReport', { month: { month: '2026-08' }, categoryId: shopping.id });
   });
 
   it('reads the figure once on open, the first focus included', async () => {

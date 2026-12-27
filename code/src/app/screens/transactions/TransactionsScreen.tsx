@@ -1,8 +1,9 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, Text, View } from 'react-native';
-import type { TransactionCursor, TransactionPage } from '../../../application/transactionQueryService';
+import type { TransactionCursor, TransactionFilter, TransactionPage } from '../../../application/transactionQueryService';
 import type { Account, Category, Transaction, TransactionId } from '../../../domain/entities';
+import { monthKeyOf, periodRange } from '../../../domain/periods';
 import { Button } from '../../components/Button';
 import { DayHeader } from '../../components/DayHeader';
 import { EmptyState } from '../../components/EmptyState';
@@ -74,6 +75,8 @@ interface Loaded {
   refunds: TransactionPage['refunds'];
   cursor: TransactionCursor | null;
   summary: string | null;
+  /** The filter this load read, its month pinned: later pages use it, so a month end cannot shift the bounds. */
+  query: TransactionFilter;
 }
 
 type Status = 'loading' | 'ready' | 'error';
@@ -109,16 +112,23 @@ export function TransactionsScreen({ navigation, route }: Props) {
     pageFailed.current = false;
     setMore('idle');
     try {
+      const prefs = await preferences.get();
+      const today = clock.today();
+      // "This month" and "Last month" become a month key once per load.
+      const period = query.period ?? 'this';
+      const pinned: TransactionFilter =
+        period === 'this' || period === 'last'
+          ? { ...query, period: { month: monthKeyOf(periodRange(period, today, prefs.monthStartDay)) } }
+          : query;
       // The totals scan the whole filtered set: ask once per load, never per page (doc 17 §3).
-      const summaryRead = transactionQuery.summary(query).then(
+      const summaryRead = transactionQuery.summary(pinned).then(
         (value) => ({ value }),
         () => null,
       );
-      const [page, accountList, categoryList, prefs] = await Promise.all([
-        transactionQuery.list(query),
+      const [page, accountList, categoryList] = await Promise.all([
+        transactionQuery.list(pinned),
         accounts.listUser(true),
         categories.list({ includeSystem: true }),
-        preferences.get(),
       ]);
       if (mine !== generation.current) return false;
       const lookups: Lookups = {
@@ -126,7 +136,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         hideAll: prefs.hideAll,
         showNotes: prefs.showNotes,
-        today: clock.today(),
+        today,
       };
       // Rows first; the line above them fills in when the count finishes.
       setData((prev) => ({
@@ -137,6 +147,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
         refunds: page.refunds,
         cursor: page.nextCursor,
         summary: prev?.summary ?? null,
+        query: pinned,
       }));
       setStatus('ready');
       loading.current = false;
@@ -171,7 +182,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
     const mine = generation.current;
     setMore('loading');
     try {
-      const page = await transactionQuery.list(query, current.cursor);
+      const page = await transactionQuery.list(current.query, current.cursor);
       if (mine !== generation.current) return;
       setData((prev) =>
         prev === null
@@ -194,7 +205,7 @@ export function TransactionsScreen({ navigation, route }: Props) {
     } finally {
       if (mine === generation.current) paging.current = false;
     }
-  }, [transactionQuery, query]);
+  }, [transactionQuery]);
 
   const waiting = status === 'loading';
   useEffect(() => {
