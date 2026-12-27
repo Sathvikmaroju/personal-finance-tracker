@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 5 (Planning)
-- **Task:** Group A (Tasks 1, 2, 3)
-- **Status:** [~] plan approved; building
+- **Task:** Group B (Tasks 4, 6, 7)
+- **Status:** [~] Phase 5 T01-T03 committed
 - **Updated:** 2026-12-27
 
 ## Next action
@@ -39,9 +39,9 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 
 ## Phase 5 tasks (plan: docs/build/plans/phase-5.md, approved 2026-12-27 by the main thread after two adversarial reviews; owner decisions G-45..G-47, P5-1..P5-12)
 
-- [ ] T01 Carried Phase 4 fixes
-- [ ] T02 Phase 5 contracts, estimate flag, route types and scan list
-- [ ] T03 Undo snapshots for occurrences and price history
+- [x] T01 Carried Phase 4 fixes
+- [x] T02 Phase 5 contracts, estimate flag, route types and scan list
+- [x] T03 Undo snapshots for occurrences and price history
 - [ ] T04 Schedule, amounts and bill validation
 - [ ] T05 Matching, card dues and INV-08
 - [ ] T06 Limits and per-category typical
@@ -159,6 +159,9 @@ Phase 0 (signed off 2026-11-29): tasks T00-T12, logs in docs/build/tasks/P0-*.md
 - 2026-12-25: `npm run check` → exit 0, 896 passed (after T15; group F done).
 - 2026-12-25: `npm run check` → exit 0, 891 passed (after T16, T17; T15 staged, D-02 re-pinned 6d6bea48…).
 - 2026-12-25: `npm run check` → exit 0, 789 passed (after T13; T14 in tree).
+- 2026-12-27: `npm run check` → exit 0, 2804 passed, perf 25 (after P5-T02).
+- 2026-12-27: `npm run check` → exit 0, 2752 passed, perf 25 (after P5-T03).
+- 2026-12-27: `npm run check` → exit 0, 2746 passed, perf 25 (after P5-T01).
 - 2026-12-27: `npm run check` → exit 0, 2740 passed, perf 25 (Phase 4 close, after the browser fixes). Phase 4 signed off: whole-phase review (opus) and senior review (fable) resolved; browser check of Phases 1-4 on Expo web passes. Quiet 10k desktop proxy: Home full load 96/110 ms, Home reads after a save 88/102, save 39/47, Overview 57/68 (all within budget).
 - 2026-12-27: `npm run check` → exit 0, 2718 passed, perf 25 (after P4-T26 layout fixes).
 - 2026-12-27: `npm run check` → exit 0, 2707 passed, perf 25 (after P4-T26 a11y extension).
