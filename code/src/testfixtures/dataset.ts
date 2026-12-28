@@ -10,6 +10,7 @@
  */
 import type { AccountSubtype, TransactionKind } from '../domain/entities';
 import { paise, type Money } from '../domain/money';
+import type { Cadence } from '../domain/planning';
 import type { IsoDate } from '../domain/time';
 
 export interface GeneratedAccount {
@@ -21,7 +22,7 @@ export interface GeneratedAccount {
   openedOn: IsoDate;
 }
 
-export type DatasetId = 'D-01' | 'D-02' | 'D-05' | 'D-06' | 'D-08' | 'D-09' | 'D-10' | 'D-12';
+export type DatasetId = 'D-01' | 'D-02' | 'D-05' | 'D-06' | 'D-08' | 'D-09' | 'D-10' | 'D-12' | 'D-02B';
 
 /** The name a `move` uses for the Outside account. */
 export const OUTSIDE = '@outside';
@@ -62,6 +63,39 @@ export interface GeneratedTransaction {
   outsideLabel?: string;
 }
 
+/** A bill to create at the dataset start (Phase 5 Task 15). Accounts, the category and the payee are named. */
+export interface GeneratedCommitment {
+  name: string;
+  kind: 'out' | 'move';
+  expected: Money;
+  cadence: Cadence;
+  /** The first due date: the bill's anchor. */
+  nextDue: IsoDate;
+  /** `out` only. */
+  category: string | null;
+  /** "Paid to", `out` only. */
+  payee?: string;
+  /** "Paid from". */
+  from: string | null;
+  /** "Moves to", `move` only. */
+  to: string | null;
+}
+
+/** A spending limit to set at the dataset start. */
+export interface GeneratedLimit {
+  category: string;
+  amount: Money;
+}
+
+/** One unpaid date inside Promised, its bill by name. */
+export interface ManifestPromisedItem {
+  kind: 'bill' | 'move';
+  name: string;
+  dueDate: IsoDate;
+  status: 'upcoming' | 'overdue';
+  amount: Money;
+}
+
 export interface Manifest {
   datasetId: DatasetId;
   /**
@@ -97,6 +131,13 @@ export interface Manifest {
   flexibleByMonth: Record<string, Money>;
   /** 'YYYY-MM' to the three largest category nets over the sum of all of them; `null` when that sum is 0 or less. */
   topThreeByMonth: Record<string, { topThree: Money; denominator: Money } | null>;
+  // Only a dataset with bills and limits has the three below; all are as of the anchor date.
+  /** Bill name to 'YYYY-MM' to the `ref` of the row that pays that month's date, or `null`. */
+  billMatches?: Record<string, Record<string, string | null>>;
+  /** Limited category name to its typical month; `null` below three months with spending. */
+  typicalByCategory?: Record<string, Money | null>;
+  /** Promised, its items in due date order. */
+  promised?: { total: Money; items: ManifestPromisedItem[] };
 }
 
 export interface DatasetSpec {
@@ -105,6 +146,8 @@ export interface DatasetSpec {
   idSeed: string;
   accounts: GeneratedAccount[];
   transactions: GeneratedTransaction[];
+  commitments?: GeneratedCommitment[];
+  limits?: GeneratedLimit[];
   manifest: Manifest;
 }
 

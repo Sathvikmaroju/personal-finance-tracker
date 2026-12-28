@@ -1,13 +1,13 @@
 /**
  * Loads a generated dataset into an in-memory database through the real services and writer, so every
- * INV check runs on every row.
+ * INV check runs on every row. Bills and limits, when the spec has them, are written first, dated at the dataset start.
  */
 import type { AppServices } from '../application/createServices';
 import { createServices } from '../application/createServices';
 import { openNodeSqliteDatabase } from '../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
 import { createWriter, type WriteOutcome, type Writer } from '../data/writer';
-import { SYSTEM_IDS, type AccountId, type CategoryId, type TransactionId } from '../domain/entities';
+import { SYSTEM_IDS, type AccountId, type CategoryId, type CommitmentId, type TransactionId } from '../domain/entities';
 import type { Result } from '../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from './clock';
 import { OUTSIDE, type DatasetSpec } from './dataset';
@@ -18,6 +18,10 @@ export interface LoadedDataset {
   services: AppServices;
   outcomes: Result<WriteOutcome<unknown>>[];
   accountIds: Record<string, AccountId>;
+  /** By bill name. */
+  commitmentIds: Record<string, CommitmentId>;
+  /** By row `ref`; a balance check has none. */
+  transactionIds: Record<string, TransactionId>;
 }
 
 function unwrap<T>(r: Result<T>, what: string): T {
@@ -78,6 +82,30 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
     return id;
   };
 
+  const commitmentIds: Record<string, CommitmentId> = {};
+  const bills = spec.commitments ?? [];
+  const limits = spec.limits ?? [];
+  if (bills.length > 0 || limits.length > 0) {
+    // The dataset start: the day the first account opens.
+    clock.set(`${spec.accounts.map((a) => a.openedOn).sort()[0]}T12:00:00+05:30`);
+    for (const b of bills) {
+      commitmentIds[b.name] = unwrap(
+        await services.commitments.create({
+          name: b.name,
+          kind: b.kind,
+          expected: b.expected,
+          cadence: b.cadence,
+          nextDue: b.nextDue,
+          accountId: b.from === null ? null : account(b.from),
+          ...(b.kind === 'move' ? { toAccountId: account(b.to) } : { categoryId: categoryId(b.category) }),
+          ...(b.payee === undefined ? {} : { payeeName: b.payee }),
+        }),
+        'create bill',
+      );
+    }
+    for (const l of limits) unwrap(await services.limits.create(categoryId(l.category), l.amount), 'create limit');
+  }
+
   clock.set(ANCHOR_TIMESTAMP);
   const idsByRef = new Map<string, TransactionId>();
 
@@ -136,5 +164,5 @@ export async function loadDataset(spec: DatasetSpec): Promise<LoadedDataset> {
     idsByRef.set(t.ref, id);
   }
 
-  return { db, services, outcomes, accountIds };
+  return { db, services, outcomes, accountIds, commitmentIds, transactionIds: Object.fromEntries(idsByRef) };
 }
