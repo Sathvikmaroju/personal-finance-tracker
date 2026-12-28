@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import type { Hasher } from '../domain/portability/types';
 
 export function sha256Hex(s: string): string {
   return createHash('sha256').update(s, 'utf8').digest('hex');
 }
+
+export const nodeHasher: Hasher = { sha256Hex: async (text) => sha256Hex(text) };
 
 /** A value with object keys, `Map` entries and `Set` members in a fixed order, so equal values give equal text. */
 function canonical(value: unknown): unknown {
