@@ -372,3 +372,38 @@ describe('CommitmentsScreen (S-23)', () => {
     await row(/^Rent,/);
   });
 });
+
+describe('CommitmentsScreen: one read per change (Phase 5 close)', () => {
+  /** Lets every reload that was started finish, so a count sees all of them. */
+  const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+  const OVERDUE = 'Rent, Monthly · Landlord · overdue, ₹1,000';
+  const SKIPPED = 'Rent, Monthly · Landlord · skipped, ₹1,000';
+
+  /** `useReloadOnFocus` asks for the data version once per reload, `commitments.list` is the read itself. */
+  const reloadSpies = (services: AppServices) => ({
+    list: jest.spyOn(services.commitments, 'list'),
+    reloads: jest.spyOn(services.transactionQuery, 'dataVersion'),
+  });
+
+  it('a skip and then its Undo each read the list once', async () => {
+    const w = await overdueWorld();
+    await renderScreen(w.services);
+    await openSheet();
+    await settle();
+
+    const skipped = reloadSpies(w.services);
+    await fireEvent.press(await row(/^Skip this month/));
+    await row(SKIPPED);
+    await settle();
+    expect(skipped.list).toHaveBeenCalledTimes(1);
+    expect(skipped.reloads).toHaveBeenCalledTimes(1);
+
+    skipped.reloads.mockClear();
+    skipped.list.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await row(OVERDUE);
+    await settle();
+    expect(skipped.list).toHaveBeenCalledTimes(1);
+    expect(skipped.reloads).toHaveBeenCalledTimes(1);
+  });
+});

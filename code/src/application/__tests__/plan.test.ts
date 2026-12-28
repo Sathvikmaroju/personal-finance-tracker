@@ -25,6 +25,7 @@ import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { createAccountService } from '../accountService';
 import { createServices, type AppServices } from '../createServices';
+import { panelFromReport } from '../planPanels';
 import { createPlanService } from '../planService';
 
 const TODAY = '2026-08-16T12:00:00+05:30';
@@ -427,6 +428,30 @@ describe('the base month', () => {
       [SIP, 'move', rs(5000)],
     ]);
     expect(total(amounts(load))).toBe(plan.bills.monthlyLoad);
+  });
+
+  test('a panel built from the Plan screen report is the service panel, line for line', async () => {
+    await insert(bill(idFor(10), { name: 'Insurance', categoryId: cat('Health'), cadence: 'quarterly', anchor: '2026-10-05' }));
+    await insert(bill(idFor(11), { name: 'Old gym', categoryId: cat('Health'), isActive: false }));
+    const report = await s.plan.plan({ billSummaries: true });
+    const shown = { promised: report.promised.value, monthlyLoad: report.bills.monthlyLoad, setAside: report.setAside.total };
+    for (const id of ['promised', 'monthlyLoad', 'setAside'] as const) {
+      const panel = panelFromReport(id, report);
+      expect(panel).toEqual(await s.plan.panel(id));
+      expect(total(amounts(panel))).toBe(shown[id]);
+    }
+  });
+
+  test('the Plan screen report has every bill as commitments.list() gives it', async () => {
+    unwrap(
+      await s.commitments.create({ name: 'Power', kind: 'out', categoryId: cat('Bills & Utilities'), payeeName: 'Power Board', expected: rs(900), cadence: 'monthly', nextDue: '2026-08-20' }),
+    );
+    const report = await s.plan.plan({ billSummaries: true });
+    expect(report.billSummaries).toEqual(await s.commitments.list());
+    expect(report.billSummaries.map((b) => b.payeeName)).toContain('Power Board');
+    // Without the option the report is the same, with no summaries.
+    const { billSummaries, ...rest } = report;
+    expect(await s.plan.plan()).toEqual(rest);
   });
 
   test('only monthly bills: the set-aside panel is a known ₹0 with no lines, not "noBills"', async () => {

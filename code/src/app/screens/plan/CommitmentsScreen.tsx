@@ -129,8 +129,8 @@ export function CommitmentsScreen({ navigation }: Props) {
         return;
       }
       closeSheet();
-      toast.show(done, { undoable: true, onUndone: () => void reload() });
-      await reload();
+      // The write tick reads the list again, here and after Undo.
+      toast.show(done, { undoable: true });
     } catch {
       setMessage(storageError('write_failed').message);
     } finally {

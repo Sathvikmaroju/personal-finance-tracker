@@ -2,10 +2,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { CommitmentService } from '../../../application/commitmentService';
-import type { PlanReport } from '../../../application/planService';
+import { panelFromReport, type BillPanelId } from '../../../application/planPanels';
+import type { PlanScreenReport } from '../../../application/planService';
 import { storageError } from '../../../domain/errors';
 import type { Money } from '../../../domain/money';
-import type { ExplanationPanel, PlanExplainId } from '../../../domain/reports';
 import type { IsoDate } from '../../../domain/time';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -34,7 +34,7 @@ type Props = {
 };
 
 type Data = {
-  report: PlanReport;
+  report: PlanScreenReport;
   model: PlanModel;
   today: IsoDate;
 };
@@ -42,10 +42,7 @@ type Data = {
 /** The open overdue sheet. */
 type Overdue = { row: OverdueRowModel; candidates: TransactionRowModel[] | null; message: string | null };
 
-/** The open explanation panel; `panel` is null while it loads and after a failed read. */
-type Panel = { id: Exclude<PlanExplainId, 'leftToSpend'>; panel: ExplanationPanel | null; failed: boolean };
-
-const panelTotal = (report: PlanReport, id: Panel['id']): Money | null =>
+const panelTotal = (report: PlanScreenReport, id: BillPanelId): Money | null =>
   id === 'promised' ? report.promised.value : id === 'monthlyLoad' ? report.bills.monthlyLoad : report.setAside.total;
 
 /**
@@ -63,19 +60,18 @@ export function PlanScreen({ navigation }: Props) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [overdue, setOverdue] = useState<Overdue | null>(null);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  /** The open explanation panel. Its lines come from the report on screen, so they add up to the total shown. */
+  const [panel, setPanel] = useState<BillPanelId | null>(null);
   const [bufferOpen, setBufferOpen] = useState(false);
   /** The date whose sheet is open: a late answer for another one is dropped. */
   const openKey = useRef<string | null>(null);
-  const openPanelId = useRef<Panel['id'] | null>(null);
   const writing = useRef(false);
 
   const load = useCallback(
     async (isLatest: () => boolean) => {
       try {
-        const [report, bills, listed, allCategories, prefs] = await Promise.all([
-          plan.plan(),
-          commitments.list(),
+        const [report, listed, allCategories, prefs] = await Promise.all([
+          plan.plan({ billSummaries: true }),
           accounts.listUser(true),
           categories.list({ includeSystem: true }),
           preferences.get(),
@@ -85,7 +81,7 @@ export function PlanScreen({ navigation }: Props) {
         setData({
           report,
           today,
-          model: buildPlanModel({ report, bills, accounts: listed, categories: allCategories, hideAll: prefs.hideAll, today }),
+          model: buildPlanModel({ report, bills: report.billSummaries, accounts: listed, categories: allCategories, hideAll: prefs.hideAll, today }),
         });
         setLoadFailed(false);
         return true;
@@ -97,7 +93,7 @@ export function PlanScreen({ navigation }: Props) {
         return false;
       }
     },
-    [plan, commitments, accounts, categories, preferences, clock],
+    [plan, accounts, categories, preferences, clock],
   );
 
   const reload = useReloadOnFocus(navigation, load);
@@ -159,28 +155,13 @@ export function PlanScreen({ navigation }: Props) {
         return;
       }
       closeOverdue();
+      // The write tick reads the screen again, here and after Undo.
       toast.show(done, { undoable: true });
-      void reload();
     } catch {
       patchOverdue(row.key, { message: storageError('write_failed').message });
     } finally {
       writing.current = false;
     }
-  };
-
-  const openPanel = async (id: Panel['id']) => {
-    openPanelId.current = id;
-    setPanel({ id, panel: null, failed: false });
-    try {
-      const read = await plan.panel(id);
-      if (openPanelId.current === id) setPanel({ id, panel: read, failed: false });
-    } catch {
-      if (openPanelId.current === id) setPanel({ id, panel: null, failed: true });
-    }
-  };
-  const closePanel = () => {
-    openPanelId.current = null;
-    setPanel(null);
   };
 
   const caption = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight } as const;
@@ -243,7 +224,7 @@ export function PlanScreen({ navigation }: Props) {
                 sub={maths.billsSub}
                 amount={maths.billsAmount}
                 chevron={maths.billsKnown}
-                onPress={maths.billsKnown ? () => void openPanel('promised') : undefined}
+                onPress={maths.billsKnown ? () => setPanel('promised') : undefined}
               />
               <Row title="Buffer kept back" amount={maths.buffer} chevron onPress={() => setBufferOpen(true)} />
               <Row
@@ -270,11 +251,11 @@ export function PlanScreen({ navigation }: Props) {
                 <Row title={bills.row.title} sub={bills.row.sub} chevron onPress={() => navigation.navigate('Commitments')} />
               </RowGroup>
               {bills.hasMonthly ? (
-                <Button variant="text" label="How the monthly figure is worked out" onPress={() => void openPanel('monthlyLoad')} />
+                <Button variant="text" label="How the monthly figure is worked out" onPress={() => setPanel('monthlyLoad')} />
               ) : null}
               {bills.setAside !== null ? (
                 <RowGroup>
-                  <Row title={bills.setAside.title} sub={bills.setAside.sub} chevron onPress={() => void openPanel('setAside')} />
+                  <Row title={bills.setAside.title} sub={bills.setAside.sub} chevron onPress={() => setPanel('setAside')} />
                 </RowGroup>
               ) : null}
             </>
@@ -349,24 +330,20 @@ export function PlanScreen({ navigation }: Props) {
         visible={bufferOpen}
         current={report.buffer}
         onClose={() => setBufferOpen(false)}
-        onSaved={() => {
-          setBufferOpen(false);
-          void reload();
-        }}
+        onSaved={() => setBufferOpen(false)}
       />
 
       {panel !== null ? (
         <ExplanationSheet
           visible
-          id={panel.id}
-          panel={panel.panel}
+          id={panel}
+          panel={panelFromReport(panel, report)}
           periodText={periodTextOf(report.period, today)}
           today={today}
-          total={panelTotal(report, panel.id)}
+          total={panelTotal(report, panel)}
           planNames={report.names}
           maskedCards={model.maskedCards}
-          onClose={closePanel}
-          onRetry={panel.failed ? () => void openPanel(panel.id) : undefined}
+          onClose={() => setPanel(null)}
         />
       ) : null}
     </>

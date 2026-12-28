@@ -255,7 +255,7 @@ describe.each(SIZES)('plan reads on D-14 at %i rows', (size) => {
         ]),
       150,
     );
-    await time(size, 'Plan screen reads', () => Promise.all([plain.plan.plan(), plain.commitments.list()]), 120);
+    await time(size, 'Plan screen reads', () => plain.plan.plan({ billSummaries: true }), 120);
     // A loaded machine takes about a second per 10k read, so the default timeout is too short for all the samples.
   }, 600000);
 

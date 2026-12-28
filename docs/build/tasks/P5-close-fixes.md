@@ -1,3 +1,4 @@
+<<<<<<< ours
 # Phase 5 close fixes (senior review findings)
 
 ## Edit and limits reads
@@ -20,3 +21,44 @@
 
 - The "old" edit figures were measured before the fix. The two statements less are the card's balance inputs and its later rows.
 - The two statements less in `limits.overview()` are the two inner `canonical_version` reads.
+=======
+# Phase 5 close fixes (senior review)
+
+## Plan reads
+
+Date: 2026-12-28.
+
+Three findings, each with a failing test first.
+
+1. A write on Plan and Bills reloaded the screen twice (the write tick, and an explicit `reload()`). The explicit
+   reloads are removed. `BillScreen`, `LimitsScreen`, `LimitsReportScreen` and `CommitmentEditorScreen` had no
+   explicit reload after a write. A refused or failed write reloaded nothing before, and still does not.
+2. A Plan load read the bill state twice (`plan.plan()` and `commitments.list()`). The screen now calls
+   `plan.plan({ billSummaries: true })`, which returns the bill summaries from its one read.
+3. A panel tap ran the full Plan read again. The Promised, monthly-load and set-aside panels are now built from the
+   report on screen (`application/planPanels.ts`, which `plan.panel()` also uses).
+
+### Reads for one Plan load (statements, rows, cells; D-14 with the seven bills)
+
+Only the plan and bill reads. Accounts, categories and preferences reads did not change.
+
+| Rows | Before: `plan()` + `list()` | After: `plan({ billSummaries: true })` |
+|---|---|---|
+| 1,000 | 28, 1,719, 7,339 | 18, 1,239, 5,214 |
+| 10,000 | 28, 15,213, 53,203 | 18, 10,887, 38,620 |
+
+A panel tap: before, one full `plan.panel()` read; after, no read.
+
+### Pins
+
+No pin in `code/perf/plan.perf.tsx` changed. `plan.plan()` without the option reads what it read before. Only the
+recorded (ungated) "Plan screen reads" wall-clock line now calls what the screen calls.
+
+### Behaviour that changed
+
+A panel can no longer fail to load, so it has no error state or Retry. The test that forced `plan.panel` to fail now
+checks only the failed screen load and the panel that opens after Retry.
+
+`billSummaries` is an option and not a field of every report, because `billReads.characterization.test.ts` pins a
+digest of the whole `plan()` result.
+>>>>>>> theirs

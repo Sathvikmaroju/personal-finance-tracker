@@ -10,6 +10,7 @@ import { constraintViolation, ERROR_MESSAGES } from '../../../../domain/errors';
 import { paise, subtractMoney } from '../../../../domain/money';
 import { err, type Result } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
+import { countingExecutor } from '../../../../testfixtures/countingExecutor';
 import { buildD02Bills } from '../../../../testfixtures/d02bills';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset, type LoadedDataset } from '../../../../testfixtures/load';
@@ -434,19 +435,124 @@ describe('PlanScreen: states (brief §6)', () => {
     expect(await screen.findByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
   });
 
-  it('a failed read shows the error with Retry, and a failed panel too', async () => {
+  it('a failed read shows the error with Retry, and a panel opens after it', async () => {
     const w = await world();
     await bank(w.services);
     unwrap(await w.services.commitments.create({ name: 'Rent', kind: 'out', categoryId: w.category, expected: rs(5000), cadence: 'monthly', nextDue: '2026-08-20' }));
     jest.spyOn(w.services.plan, 'plan').mockRejectedValueOnce(new Error('disk'));
-    jest.spyOn(w.services.plan, 'panel').mockRejectedValueOnce(new Error('disk'));
     await renderPlan(w.services);
     expect(await screen.findByText(FAILED)).toBeOnTheScreen();
     await press('Retry');
     await press(/^Bills still to come/);
-    expect(await sheet().findByText(FAILED)).toBeOnTheScreen();
-    await pressInSheet('Retry');
     expect(await sheet().findByLabelText('Rent · due 20 Aug, ₹5,000')).toBeOnTheScreen();
+  });
+});
+
+describe('PlanScreen: one read per change (Phase 5 close)', () => {
+  /** Lets every reload that was started finish, so a count sees all of them. */
+  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  const APRIL = 'Electricity, Overdue · was due 10 Apr, ₹2,100';
+  const MAY = 'Electricity, Overdue · was due 10 May, ₹2,100';
+
+  async function shown(services: AppServices) {
+    await renderPlan(services);
+    await screen.findByRole('header', { name: 'The maths' });
+    await settle();
+  }
+  /** `useReloadOnFocus` asks for the data version once per reload, `plan.plan` is the read itself. */
+  const reloadSpies = (services: AppServices) => ({
+    plan: jest.spyOn(services.plan, 'plan'),
+    reloads: jest.spyOn(services.transactionQuery, 'dataVersion'),
+  });
+
+  /** The same data behind services whose every SELECT is counted. */
+  async function countedD02b() {
+    const { db, services: plain } = await d02b();
+    const counted = countingExecutor(db);
+    const services = unwrap(
+      await createServices({ db: counted.executor, clock: testClock(ANCHOR_TIMESTAMP), newId: seededIdGenerator('plan-counted') }),
+    );
+    return { counted, services, plain };
+  }
+
+  it('a skip reads the Plan once, and its Undo once more', async () => {
+    const { services } = await d02b();
+    await shown(services);
+    const spies = reloadSpies(services);
+    await press(APRIL);
+    await pressInSheet(/^Skip April/);
+    await waitFor(() => expect(screen.queryByRole('button', { name: APRIL })).toBeNull());
+    await settle();
+    expect(spies.plan).toHaveBeenCalledTimes(1);
+    expect(spies.reloads).toHaveBeenCalledTimes(1);
+
+    await press('Undo');
+    expect(await screen.findByRole('button', { name: APRIL })).toBeOnTheScreen();
+    await settle();
+    expect(spies.plan).toHaveBeenCalledTimes(2);
+    expect(spies.reloads).toHaveBeenCalledTimes(2);
+  });
+
+  it('a link reads the Plan once', async () => {
+    const { services } = await d02b();
+    await shown(services);
+    await press(MAY);
+    await pressInSheet(/^Link a payment/);
+    const row = await sheet().findByRole('button', { name: /₹2,526 spent, Electricity Board/ });
+    const spies = reloadSpies(services);
+    await fireEvent.press(row);
+    await waitFor(() => expect(screen.queryByRole('button', { name: MAY })).toBeNull());
+    await settle();
+    expect(spies.plan).toHaveBeenCalledTimes(1);
+    expect(spies.reloads).toHaveBeenCalledTimes(1);
+  });
+
+  it('a saved buffer reads the Plan once', async () => {
+    const { services } = await d02b();
+    await shown(services);
+    await press('Buffer kept back, ₹0');
+    const spies = reloadSpies(services);
+    await fireEvent.press(sheet().getByRole('radio', { name: '₹5,000' }));
+    expect(await screen.findByRole('button', { name: 'Buffer kept back, −₹5,000' })).toBeOnTheScreen();
+    await settle();
+    expect(spies.plan).toHaveBeenCalledTimes(1);
+    expect(spies.reloads).toHaveBeenCalledTimes(1);
+  });
+
+  it('a load reads the bill state once', async () => {
+    const { counted, services } = await countedD02b();
+    counted.reset();
+    await shown(services);
+    expect(screen.getByRole('button', { name: APRIL })).toBeOnTheScreen();
+    expect(counted.reads.filter((r) => /FROM commitments ORDER BY/.test(r.sql))).toHaveLength(1);
+  });
+
+  it('a panel opens from the report on screen, with no read', async () => {
+    const { counted, services, plain } = await countedD02b();
+    const category = (await plain.categories.list({ kind: 'out' }))[0]!.id;
+    // A quarterly bill, so all three panels have lines.
+    unwrap(
+      await plain.commitments.create({ name: 'Insurance', kind: 'out', categoryId: category, expected: rs(1500), cadence: 'quarterly', nextDue: '2026-10-05' }),
+    );
+    await shown(services);
+    const spies = [jest.spyOn(services.plan, 'panel'), jest.spyOn(services.plan, 'plan')];
+    counted.reset();
+
+    await press(/^Bills still to come, /);
+    expect(await sheet().findByLabelText(`${PROMISED_TITLE}, ₹17,200, an estimate`)).toBeOnTheScreen();
+    expect(sheet().getByLabelText('Card payment · due 20 Aug, ₹13,000')).toBeOnTheScreen();
+    await pressInSheet('Close');
+    await press('How the monthly figure is worked out');
+    expect(await sheet().findByLabelText('Bills each month, ₹38,249')).toBeOnTheScreen();
+    expect(sheet().getByLabelText('Insurance, ₹500')).toBeOnTheScreen();
+    await pressInSheet('Close');
+    await press(/^Set aside about ₹750 a month/);
+    expect(await sheet().findByLabelText('Insurance · due 5 Oct, ₹750')).toBeOnTheScreen();
+    expect(sheet().getByLabelText('Set aside each month, ₹750')).toBeOnTheScreen();
+    await settle();
+
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    expect(counted.reads).toEqual([]);
   });
 });
 

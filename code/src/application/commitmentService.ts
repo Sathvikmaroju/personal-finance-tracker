@@ -27,7 +27,7 @@ import { transactionRepository } from '../data/repositories/transactionRepositor
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { PreparedWrite, Writer } from '../data/writer';
 import type { RowChange } from '../domain/changeSet';
-import { isPriceChange, priceChange, setAside, type PriceDirection } from '../domain/commitments/amounts';
+import { isPriceChange, priceChange, type PriceDirection } from '../domain/commitments/amounts';
 import {
   editDefaults,
   freezeRows,
@@ -64,6 +64,7 @@ import {
   type CommitmentDraft,
 } from '../domain/validation/commitmentRules';
 import { BILL_DAYS_AHEAD, readBillState, type BillReadOptions, type BillState } from './billState';
+import { readPayeeNames, readSummaries, summaryOf, type CommitmentSummary } from './commitmentSummaries';
 import type { UndoLabel, UndoService } from './undoService';
 
 /** The bill form. On an update, a missing `payeeName` or `accountId` keeps the stored one; `null` removes it. */
@@ -80,16 +81,7 @@ export interface CommitmentCommand {
   nextDue: IsoDate;
 }
 
-export interface CommitmentSummary {
-  commitment: Commitment;
-  /** The date of this period: the first one still open, else the last. */
-  current: OccurrenceView | null;
-  /** The first date from today still open. */
-  next: OccurrenceView | null;
-  overdue: OccurrenceView[];
-  setAside: { months: number; perMonth: Money } | null;
-  payeeName: string | null;
-}
+export type { CommitmentSummary };
 
 export interface CommitmentDetail extends CommitmentSummary {
   /** Newest first; `change` is against the amount before it. */
@@ -284,33 +276,12 @@ export function createCommitmentService(deps: {
     return { ...cal, state };
   }
 
-  function summaryOf(
-    commitment: Commitment,
-    { state, today, monthStartDay, period }: Awaited<ReturnType<typeof billState>>,
-    payeeName: string | null,
-  ): CommitmentSummary {
-    const own = state.occurrences.filter((o) => o.commitmentId === commitment.id);
-    const inPeriod = own.filter((o) => o.dueDate >= period.start && o.dueDate <= period.end);
-    const next = nextUnresolved(own, commitment.id, today);
-    return {
-      commitment,
-      current: inPeriod.find(isOpen) ?? inPeriod[inPeriod.length - 1] ?? null,
-      next,
-      overdue: own.filter((o) => o.status === 'overdue'),
-      setAside: next === null ? null : setAside(commitment, next.dueDate, today, monthStartDay),
-      payeeName,
-    };
-  }
+  const summaryRead = ({ state, ...cal }: Awaited<ReturnType<typeof billState>>) => ({ ...cal, occurrences: state.occurrences });
 
   /** BD-75: the rows that keep the paid months of the other bills, when the write leaves a bill as `after`. */
   function keepWrites(state: BillState, accounts: CommitmentContext['accountsById'], after: Commitment) {
     const plan = keepOtherMatches({ ...state, after, accountsById: accounts, newId: newOccurrenceId });
     return freezeWrites(plan, state.stored);
-  }
-
-  async function payeeNames(commitments: readonly Commitment[]): Promise<ReadonlyMap<PayeeId, string>> {
-    const ids = [...new Set(commitments.flatMap((c) => (c.payeeId === null ? [] : [c.payeeId])))];
-    return new Map((await payeeRepository(db).getByIds(ids)).map((p) => [p.id, p.name]));
   }
 
   /** PL5-23, M7: its own read from 31 days before the date; no payment that any date holds. */
@@ -514,20 +485,19 @@ export function createCommitmentService(deps: {
 
     async list() {
       const read = await billState(db);
-      const names = await payeeNames(read.state.commitments);
       // The reader keeps the repository order: bills that are on first, then by name.
-      return read.state.commitments.map((c) => summaryOf(c, read, c.payeeId === null ? null : (names.get(c.payeeId) ?? null)));
+      return readSummaries(db, read.state.commitments, summaryRead(read));
     },
 
     async detail(id) {
       const read = await billState(db);
       const bill = read.state.commitments.find((c) => c.id === id);
       if (bill === undefined) return null;
-      const name = bill.payeeId === null ? null : ((await payeeNames([bill])).get(bill.payeeId) ?? null);
+      const name = bill.payeeId === null ? null : ((await readPayeeNames(db, [bill])).get(bill.payeeId) ?? null);
       const changes = await commitmentRepository(db).history(id);
       const own = read.state.occurrences.filter((o) => o.commitmentId === id);
       return {
-        ...summaryOf(bill, read, name),
+        ...summaryOf(bill, summaryRead(read), name),
         history: changes.map((h, i) => {
           const before = changes[i + 1];
           return {

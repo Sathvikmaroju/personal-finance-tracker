@@ -31,14 +31,15 @@ import {
   insufficientMetric,
   okMetric,
   type ExplanationPanel,
-  type InsufficientReason,
   type MetricResult,
   type PlanExplainId,
 } from '../domain/reports';
 import type { Clock, IsoDate } from '../domain/time';
 import type { AccountService, AccountSummary } from './accountService';
 import { BILL_DAYS_AHEAD, readBillState } from './billState';
+import { readSummaries, type CommitmentSummary } from './commitmentSummaries';
 import { readLimitRows } from './limitService';
+import { billPanel, dateKey, lineStatus, panelWith, promisedLine, type PanelLine } from './planPanels';
 import { ReportReadUnstableError } from './readErrors';
 
 export interface PlanHome {
@@ -72,23 +73,22 @@ export interface PlanReport extends PlanHome {
   names: ReadonlyMap<string, string>;
 }
 
+/** The Plan screen's read: the report, with every bill as `commitments.list()` gives it, from the same bill state. */
+export interface PlanScreenReport extends PlanReport {
+  billSummaries: CommitmentSummary[];
+}
+
 export interface PlanService {
   home(): Promise<PlanHome>;
   plan(): Promise<PlanReport>;
+  /** Also reads the payee names that the bill summaries need. */
+  plan(opts: { billSummaries: true }): Promise<PlanScreenReport>;
   /** No lines when the figure cannot be computed; `dataState` says why. */
   panel(id: PlanExplainId): Promise<ExplanationPanel>;
 }
 
 /** Reads of one figure before it gives up on a database that keeps changing under it. */
 const READ_ATTEMPTS = 3;
-
-type Line = ExplanationPanel['lines'][number];
-
-/** One bill can have several open dates, so a line of one date is keyed by both. */
-const dateKey = (commitmentId: CommitmentId, dueDate: IsoDate) => `${commitmentId}|${dueDate}`;
-
-/** A line says 'due' for a date that is simply still to come. */
-const lineStatus = (status: 'upcoming' | 'dueNow' | 'overdue') => (status === 'upcoming' ? 'due' : status);
 
 export function createPlanService(deps: {
   db: SqlExecutor;
@@ -179,21 +179,10 @@ export function createPlanService(deps: {
 
   const setAsideOf = (r: Reading) => setAsidePlan(r.active, r.state.occurrences, r.today, r.monthStartDay);
 
-  const promisedLine = (item: PromisedItem): Line => ({
-    ...(item.kind === 'card'
-      ? { key: item.accountId }
-      : { key: dateKey(item.commitmentId, item.dueDate), commitmentId: item.commitmentId }),
-    ref: item.kind,
-    amount: item.amount,
-    date: item.dueDate,
-    status: item.kind === 'card' ? 'due' : lineStatus(item.status),
-    drillQuery: null,
-  });
-
   /** The Left to spend sheet (prototype 1811-1815). With bills unknown it has no line for them (brief §5.2). */
-  function sheetOf(r: Reading, left: LeftToSpend): Line[] {
-    const line = (ref: 'available' | 'buffer' | 'left', amount: Money): Line => ({ key: ref, ref, amount, drillQuery: null });
-    const spending = (): Line[] => {
+  function sheetOf(r: Reading, left: LeftToSpend): PanelLine[] {
+    const line = (ref: 'available' | 'buffer' | 'left', amount: Money): PanelLine => ({ key: ref, ref, amount, drillQuery: null });
+    const spending = (): PanelLine[] => {
       const sheet = sheetLines(r.promised, r.state.occurrences, r.dues, r.period.end, {
         commitments: r.state.commitments,
         periodStart: r.period.start,
@@ -201,7 +190,7 @@ export function createPlanService(deps: {
       const noDueDayKeys = new Set(sheet.noDueDay.map((c) => dateKey(c.commitmentId, c.dueDate)));
       // The items are by due date, so the first plain bill is the oldest one counted.
       const oldest = r.promised.items.find((i) => i.kind === 'bill' && !noDueDayKeys.has(dateKey(i.commitmentId, i.dueDate)));
-      const bills: Line = {
+      const bills: PanelLine = {
         key: 'bills',
         ref: 'bills',
         amount: sheet.bills.amount,
@@ -213,7 +202,7 @@ export function createPlanService(deps: {
       const noDueDay = r.promised.items
         .filter((i) => i.kind === 'bill' && noDueDayKeys.has(dateKey(i.commitmentId, i.dueDate)))
         .map(promisedLine);
-      const moves = sheet.moves.map((m): Line => {
+      const moves = sheet.moves.map((m): PanelLine => {
         const unpaid = r.promised.items.find((i) => i.kind === 'move' && i.commitmentId === m.commitmentId && i.dueDate === m.dueDate);
         return {
           key: dateKey(m.commitmentId, m.dueDate),
@@ -226,7 +215,7 @@ export function createPlanService(deps: {
         };
       });
       const cards = sheet.cards.map(
-        (c): Line => ({
+        (c): PanelLine => ({
           key: c.accountId,
           ref: 'card',
           amount: c.amount,
@@ -246,72 +235,55 @@ export function createPlanService(deps: {
   }
 
   function panelOf(r: Reading, id: PlanExplainId): ExplanationPanel {
-    const base = { id, period: r.period };
-    const panel = (lines: Line[] | null, reason: InsufficientReason): ExplanationPanel =>
-      lines === null
-        ? { ...base, dataState: { kind: 'insufficient', reason }, lines: [] }
-        : { ...base, dataState: { kind: 'ok' }, lines };
+    if (id === 'leftToSpend') return panelWith(id, r.period, r.left === null ? null : sheetOf(r, r.left), 'noAccounts');
+    return billPanel(id, {
+      period: r.period,
+      billsKnown: r.promised.known,
+      promisedItems: r.promised.items,
+      activeBills: r.active,
+      setAsideItems: setAsideOf(r).items,
+    });
+  }
 
-    if (id === 'promised') return panel(r.promised.known ? r.promised.items.map(promisedLine) : null, 'noBills');
-    if (id === 'leftToSpend') return panel(r.left === null ? null : sheetOf(r, r.left), 'noAccounts');
-    if (id === 'monthlyLoad') {
-      const lines = r.active.map(
-        (c): Line => ({
-          key: c.id,
-          commitmentId: c.id,
-          ref: c.kind === 'move' ? 'move' : 'bill',
-          amount: monthlyLoad([c]),
-          drillQuery: null,
-        }),
-      );
-      return panel(lines.length === 0 ? null : lines, 'noBills');
-    }
-    id satisfies 'setAside';
-    const lines = setAsideOf(r).items.map(
-      (i): Line => ({
-        key: i.commitmentId,
-        commitmentId: i.commitmentId,
-        ref: 'bill',
-        amount: i.perMonth,
-        date: i.dueDate,
-        drillQuery: null,
-      }),
-    );
-    // With bills that are all monthly there is nothing to set aside: a known zero, not missing data.
-    return panel(r.active.length === 0 ? null : lines, 'noBills');
+  function plan(): Promise<PlanReport>;
+  function plan(opts: { billSummaries: true }): Promise<PlanScreenReport>;
+  function plan(opts?: { billSummaries: true }): Promise<PlanReport | PlanScreenReport> {
+    return snapshot(async () => {
+      const r = await read();
+      const { commitments, occurrences } = r.state;
+      const names = new Map<string, string>([...commitments, ...r.cards].map((x) => [x.id, x.name]));
+      const overdue = occurrences.filter((o) => o.status === 'overdue' || o.status === 'dueNow');
+      // PL5-8: the first date from today that is still to pay.
+      const next = occurrences.find((o) => (o.status === 'upcoming' || o.status === 'dueNow') && o.dueDate >= r.today);
+      const limits = await readLimitRows(db, { clock, monthStartDay: r.monthStartDay }, 'this');
+      const report: PlanReport = {
+        ...homeOf(r),
+        promisedItems: r.promised.items,
+        overdue,
+        bills: {
+          active: r.active.length,
+          monthlyLoad: monthlyLoad(r.active),
+          next:
+            next === undefined
+              ? null
+              : { commitmentId: next.commitmentId, name: names.get(next.commitmentId)!, dueDate: next.dueDate },
+          overdueCount: new Set(overdue.filter((o) => o.status === 'overdue').map((o) => o.commitmentId)).size,
+        },
+        setAside: setAsideOf(r),
+        limits,
+        limitsOver: onTrack(limits).over,
+        names,
+      };
+      if (opts === undefined) return report;
+      const calendar = { today: r.today, monthStartDay: r.monthStartDay, period: r.period };
+      return { ...report, billSummaries: await readSummaries(db, commitments, { ...calendar, occurrences }) };
+    });
   }
 
   return {
     home: () => snapshot(async () => homeOf(await read())),
 
-    plan: () =>
-      snapshot(async () => {
-        const r = await read();
-        const { commitments, occurrences } = r.state;
-        const names = new Map<string, string>([...commitments, ...r.cards].map((x) => [x.id, x.name]));
-        const overdue = occurrences.filter((o) => o.status === 'overdue' || o.status === 'dueNow');
-        // PL5-8: the first date from today that is still to pay.
-        const next = occurrences.find((o) => (o.status === 'upcoming' || o.status === 'dueNow') && o.dueDate >= r.today);
-        const limits = await readLimitRows(db, { clock, monthStartDay: r.monthStartDay }, 'this');
-        return {
-          ...homeOf(r),
-          promisedItems: r.promised.items,
-          overdue,
-          bills: {
-            active: r.active.length,
-            monthlyLoad: monthlyLoad(r.active),
-            next:
-              next === undefined
-                ? null
-                : { commitmentId: next.commitmentId, name: names.get(next.commitmentId)!, dueDate: next.dueDate },
-            overdueCount: new Set(overdue.filter((o) => o.status === 'overdue').map((o) => o.commitmentId)).size,
-          },
-          setAside: setAsideOf(r),
-          limits,
-          limitsOver: onTrack(limits).over,
-          names,
-        };
-      }),
+    plan,
 
     panel: (id) => snapshot(async () => panelOf(await read(), id)),
   };

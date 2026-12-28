@@ -15,7 +15,7 @@ type Props = {
   /** The stored buffer, marked in the list. */
   current: Money;
   onClose: () => void;
-  /** Runs after the new buffer is stored; the owner closes the sheet and reads again. */
+  /** Runs after the new buffer is stored; the owner closes the sheet; the write tick reads again. */
   onSaved: () => void;
 };
 
