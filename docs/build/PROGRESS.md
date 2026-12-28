@@ -5,9 +5,9 @@
 ## Current position
 
 - **Phase:** 5 (Planning)
-- **Task:** Group E (Tasks 11, 12, 13, then 14 inline)
-- **Status:** [~] Phase 5 T01-T10 committed; G5 approved (BD-70)
-- **Updated:** 2026-12-27
+- **Task:** Group F (T17 building) and Group G (T19, T20, T21 building; T22 next)
+- **Status:** [~] Phase 5 T01-T16, T14b and T18 committed (latest 65ffb0c, check 3260 + perf 25, exit 0)
+- **Updated:** 2026-12-28
 
 ## Next action
 
