@@ -1,10 +1,14 @@
 import type { AppServices } from '../application/createServices';
 import type { CommitmentId } from '../domain/entities';
 import type { IsoDate } from '../domain/time';
+import { formatDate } from './format/dates';
 import { buildPaymentRow } from './viewmodels/commitmentsModel';
 import type { TransactionRowModel } from './viewmodels/transactionListModel';
 
-/** The payments that can be linked to one open date, as rows: the link step of every overdue sheet. */
+/**
+ * The payments that can be linked to one open date, as rows: the link step of every overdue sheet. The list has no day
+ * headers, so each sub line starts with the payment's date (prototype 3554: "date · account").
+ */
 export async function readCandidateRows(
   {
     commitments,
@@ -31,5 +35,9 @@ export async function readCandidateRows(
     showNotes: prefs.showNotes,
     today: clock.today(),
   };
-  return details.flatMap((d) => (d === null ? [] : [buildPaymentRow(d, context)]));
+  return details.flatMap((d) => {
+    if (d === null) return [];
+    const row = buildPaymentRow(d, context);
+    return [{ ...row, sub: `${formatDate(d.transaction.date, context.today, { relative: true })} · ${row.sub}` }];
+  });
 }

@@ -201,6 +201,29 @@ describe('CommitmentsScreen (S-23)', () => {
     await row('Rent, Monthly · Landlord · overdue, ₹1,000');
   });
 
+  it('dates each link candidate, so two payments of one payee and amount can be told apart', async () => {
+    const w = await overdueWorld();
+    for (const date of ['2026-07-20', '2026-08-02']) {
+      unwrap(
+        await w.services.transactions.record({
+          chip: 'Spent',
+          amount: paise(50000),
+          date,
+          accountId: w.bank,
+          categoryId: w.category,
+          payeeName: 'Landlord',
+        }),
+      );
+    }
+    await renderScreen(w.services);
+    await openSheet();
+    await fireEvent.press(await row(/^Link a payment/));
+    expect(await screen.findByText(/^2 Aug · /)).toBeOnTheScreen();
+    expect(screen.getByText(/^20 Jul · /)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /₹500 spent, Landlord, .*2 Aug/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /₹500 spent, Landlord, .*20 Jul/ })).toBeOnTheScreen();
+  });
+
   it('skips the date from the sheet and shows the toast', async () => {
     const w = await overdueWorld();
     await renderScreen(w.services);

@@ -66,3 +66,14 @@ Whole-phase review, MEDIUM. `CategoryService.merge` moved bills and payments bef
 - Fix: inside the write slot, before the move, the merge resolves every bill and stores each derived match of a category bill of the source or target category as `matched` with no `matchedAt` (`keepCategoryMatches`, `domain/commitments/matching.ts`, BD-79). The rows are declared in the merge write, so Undo removes them and INV-08 is re-asserted.
 - Tests: `application/__tests__/commitments.test.ts`, "a category merge never takes the paid month of a bill". RED first: Promised went from 0 to 150000 paise on merge.
 - Card move bills (data-safety review): an open card-paid date can take a free payment of the other category, which lowers the card's amount due. The merge therefore also stores the derived card move matches, as BD-75 does. The amount due itself still drops, because that date is now paid. RED first: the paid card move bill lost its payment.
+
+## Link picker dates
+
+Browser check REAL F1: two payments with the same payee and amount gave two identical rows in "Link a payment". The
+date was only in the spoken label.
+
+- The prototype has no overdue sheet (P5-5). The closest row is the category drill-down row, "date · account"
+  (prototype 3554). Each candidate's sub line now starts with its date (`formatDate`, relative): "20 Dec · Home & Rent · Bank".
+- The change is in `code/src/app/readCandidateRows.ts`, which the Plan, bill and commitments screens all use. The bill
+  screen's matched-payment rows did not change.
+- Test: `Commitments.test.tsx`, "dates each link candidate". It failed first on the missing date text.
