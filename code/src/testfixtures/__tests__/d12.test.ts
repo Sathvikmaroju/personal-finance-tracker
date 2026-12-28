@@ -32,8 +32,9 @@ const GAP_END = '2026-07-10';
  * May 6135600 as D-02; June 4559100 (D-02 5867400), July 1944500 (D-02 5321100). Balances in paise, equal to the
  * manifest: Bank 60567100, Card -700500, Cash 160600, UPI wallet 916200. One row differs from D-02 besides the gap: the Cash
  * spend of 29100 on 2026-08-01 is paid from Bank, because the gap's top-ups are missing and Cash could not cover it.
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
  */
-const D12_BASE_DUMP_SHA256 = 'f5f87a3872d0e8465585540ba7eba4e91e6b8e105cce1ec067bc0886becc83c6';
+const D12_BASE_DUMP_SHA256 = '7c0b53b27bb0eb3fc850e0260b58ef03c123bbb7928fce555b628a5565f11d15';
 
 const { base, backdated } = buildD12();
 const inGap = (date: string) => date >= GAP_START && date <= GAP_END;

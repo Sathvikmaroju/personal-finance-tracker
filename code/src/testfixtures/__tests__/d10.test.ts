@@ -14,8 +14,11 @@ import { loadDataset, type LoadedDataset } from '../load';
 
 jest.setTimeout(120000);
 
-/** Pinned after the first green run (phase-3 Task 18). */
-const D10_DUMP_SHA256 = '7518beb27acb062d861cae102d111b5dfe1c2ecee2c45285d1408306d00ea925';
+/**
+ * Pinned after the first green run (phase-3 Task 18).
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
+ */
+const D10_DUMP_SHA256 = 'bd3bc7c2c85e938423b0c4cb7a62284a900eb84e68b691b9fea94b538e9c9a92';
 
 const MONTHS = ['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07'];
 

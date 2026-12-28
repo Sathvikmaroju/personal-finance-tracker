@@ -28,8 +28,11 @@ const MONTHS = [
   '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07',
 ];
 
-/** Pinned at the first green load (Phase 3 T17): 12 months, Bank and Cash, 16 balance checks. */
-const D08_DUMP_SHA256 = '97fd0370d356d7ba5d4d8122ce61ad1e71a6fd12251d248970256a573d015597';
+/**
+ * Pinned at the first green load (Phase 3 T17): 12 months, Bank and Cash, 16 balance checks.
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
+ */
+const D08_DUMP_SHA256 = 'cebba9ee97037a28595510acaf66a29d7a5e12ef0202ac638acf8bc382cfe0d0';
 
 const spec = buildD08();
 const monthOf = (t: GeneratedTransaction) => t.date.slice(0, 7);

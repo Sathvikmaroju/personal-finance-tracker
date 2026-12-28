@@ -19,8 +19,8 @@ import { loadDataset, type LoadedDataset } from '../load';
 jest.setTimeout(120000);
 
 const JULY = '2026-07';
-/** The D-02 pin of t93.test.ts: building D-09 must not move it. */
-const D02_DUMP_SHA256 = '6d6bea48374e321f08975f0bb94b75f4a23dedb40c83bbec607a0449f57dc83c';
+/** The D-02 pin of t93.test.ts: building D-09 must not move it. Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only. */
+const D02_DUMP_SHA256 = '48f3a1edb03b085e29053a46dc5db5c181e65bbb439eb258951ada51795b1617';
 /**
  * Pinned after reading the dump (phase-4 Task 13): 6 accounts (4 + 2 system), 16 categories, 25 payees, 1188
  * transactions (1070 out, 14 in, 67 move, 34 back, 3 start), no balance check or correction.
@@ -28,8 +28,9 @@ const D02_DUMP_SHA256 = '6d6bea48374e321f08975f0bb94b75f4a23dedb40c83bbec607a044
  * Rs 6,000 is on Shopping bought 2026-04-17, 05-19, 05-31 and 06-19 (into Bank). Category nets: Shopping -6,000,
  * Transport 1,970, Food & Groceries 30, the other three 0.
  * Balances in paise (equal to the manifest): Bank 68690100, Card 101500 (in credit), Cash 1482100, UPI wallet 1205900.
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
  */
-const D09_DUMP_SHA256 = '73c832a0474a055121c48be4b5172bec33e85d5539d98e0ffa7ba0aa6af0bdec';
+const D09_DUMP_SHA256 = '1dfe8d4f8887a26c7c16dd54ea8328eb6d3b8304d23c4ccdad599df379205ab2';
 
 const d02: DatasetSpec = buildD02();
 const spec: DatasetSpec = buildD09();

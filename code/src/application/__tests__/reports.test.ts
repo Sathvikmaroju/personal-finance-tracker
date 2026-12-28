@@ -681,8 +681,11 @@ describe('category() on D-02 gives the Phase 4 results (Task 30, Phase 4 M2)', (
       columns: '2026-03:380000 2026-04:142900 2026-05:233000 2026-06:167700 2026-07:187100 2026-08:188800',
     },
   };
-  /** Every field of every result (rows, cursor, ratios, ranges and drills too), from the same run. */
-  const PHASE_4_SHA = '8bb6cb79d06c645b412a326b65288deafcbb6ef811898f50edcffd885a49e59e';
+  /**
+   * Every field of every result (rows, cursor, ratios, ranges and drills too), from the same run.
+   * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
+   */
+  const PHASE_4_SHA = '1d4ba110fe7864b21a2d355a93a5af0422ec93223c3eb842f61a2c024c9db0a8';
 
   test('for every category and month', async () => {
     const loaded = await loadDataset(buildD02());

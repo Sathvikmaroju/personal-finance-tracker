@@ -13,14 +13,15 @@ import { loadDataset, type LoadedDataset } from '../load';
 
 jest.setTimeout(120000);
 
-/** Unchanged by D-02B (the same pin as t93.test.ts). */
-const D02_DUMP_SHA256 = '6d6bea48374e321f08975f0bb94b75f4a23dedb40c83bbec607a0449f57dc83c';
+/** Unchanged by D-02B (the same pin as t93.test.ts). Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only. */
+const D02_DUMP_SHA256 = '48f3a1edb03b085e29053a46dc5db5c181e65bbb439eb258951ada51795b1617';
 /**
  * Pinned after reading the dump (phase-5 Task 15). Against D-02 it adds 4 commitments, 4 amount history rows and
  * 2 limits and moves canonical_version by 6 (1220 to 1226); the 3 bill payees are first seen at the dataset start; no
  * occurrence row is stored, and the ledger rows are the same apart from ids.
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
  */
-const D02B_DUMP_SHA256 = '792e50a62e365c48ea448fc68fa97fc9a5fdaf37878bb3bb0f69e9dc2c24c140';
+const D02B_DUMP_SHA256 = '1f90c12ebf82ece3743d9de406653bef7c2a896f0418142f688a5fe2e3c29147';
 
 const spec = buildD02Bills();
 const bills = spec.commitments!;

@@ -29,8 +29,9 @@ const MONTHS = [
  * Pinned after reading the dump (Phase 4 T12): accounts 4 (Bank, Cash, Outside, starting balance), categories 16,
  * payees 6, transactions 842 (2 start, 30 in, 36 move, 774 out), preferences 1, app_meta 1, no other rows.
  * Balances: Bank ₹9,58,269 and Cash ₹279, as in the manifest.
+ * Re-pinned 2026-12-28 (phase-7 T03): default categories have fixed ids, so every later seeded id moved; ids only.
  */
-const D05_DUMP_SHA256 = '7244baae3a962a2a4284c49b9777f6a2e8358af4bb8f9c6d6a1ed845f992d7bf';
+const D05_DUMP_SHA256 = 'c888f9f2282a6791577e776fd3d37d3e236805ac078f787d8c8850cfbd865035';
 
 const spec = buildD05();
 const monthOf = (date: string) => date.slice(0, 7);

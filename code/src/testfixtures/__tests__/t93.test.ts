@@ -23,8 +23,11 @@ jest.setTimeout(120000);
  * Re-pinned 2026-12-25 (phase-2 Task 15): D-02 gained 25 payees; 752 rows name a payee (sum of times_used = 752).
  * Main thread rebuilt the pre-T15 dump from HEAD (= d8fe6bbc…3ea5) and compared: every other table identical;
  * all 1219 transactions identical apart from id, payee_id and back_of_id; every back still links to the same parent.
+ * Re-pinned 2026-12-28 (phase-7 T03, every pin in this file): default categories have fixed ids, so bootstrap draws
+ * 14 fewer ids from the seeded stream and every later id moved. With ids replaced by labels built from row content, each
+ * dump equals the one before: links, names, amounts and counts are unchanged.
  */
-const D02_DUMP_SHA256 = '6d6bea48374e321f08975f0bb94b75f4a23dedb40c83bbec607a0449f57dc83c';
+const D02_DUMP_SHA256 = '48f3a1edb03b085e29053a46dc5db5c181e65bbb439eb258951ada51795b1617';
 
 test('T-93: two builds give byte-identical dumps and identical balances', async () => {
   // T-93 needs two independent builds, so this file builds D-02 twice; the other D-02 files build it once.
@@ -61,18 +64,18 @@ test('T-93: two builds give byte-identical dumps and identical balances', async 
  * D-06: 5 accounts (3 + 2 system), 17 payees, 393 transactions (312 out, 12 in, 30 move, 36 back, 3 start).
  *   Bank 89316800, Card A 250000 (in credit), Card B -458300.
  */
-const D06_DUMP_SHA256 = 'e1587b098c79a52e489887e7e264efb84d3712f5813f4eea07a2c30a9e89dadb';
+const D06_DUMP_SHA256 = '7a4485fd15790839c8489eff490dc44aa1969cc91e2af0e8e6b455e8f4af8894';
 /**
  * D-08: 4 accounts (2 + 2 system), 1 payee, 1003 transactions (924 out, 12 in, 53 move, 12 correction, 2 start),
  *   16 balance_checks (12 Cash corrected, 4 Bank matched). Bank 25812900, Cash 113400.
  */
-const D08_DUMP_SHA256 = '97fd0370d356d7ba5d4d8122ce61ad1e71a6fd12251d248970256a573d015597';
+const D08_DUMP_SHA256 = 'cebba9ee97037a28595510acaf66a29d7a5e12ef0202ac638acf8bc382cfe0d0';
 /**
  * D-10: 11 accounts (9 + 2 system), 477 transactions (372 out, 6 in, 92 move, 7 start).
  *   Salary bank 39881300, Joint bank 8193200, Old bank 4661500, Cash 4448900, UPI wallet A 3176600,
  *   UPI wallet B 2288700, Savings 13000000, Card A -451600, Card B -566200.
  */
-const D10_DUMP_SHA256 = '7518beb27acb062d861cae102d111b5dfe1c2ecee2c45285d1408306d00ea925';
+const D10_DUMP_SHA256 = 'bd3bc7c2c85e938423b0c4cb7a62284a900eb84e68b691b9fea94b538e9c9a92';
 
 /**
  * Pinned after reading each dump again (phase-4 Task 23): the cross-check of the pins in d05, d09 and d12.test.ts, row
@@ -82,17 +85,17 @@ const D10_DUMP_SHA256 = '7518beb27acb062d861cae102d111b5dfe1c2ecee2c45285d140830
  * D-05: 4 accounts (2 + 2 system), 6 payees, 842 transactions (774 out, 30 in, 36 move, 2 start).
  *   Bank 95826900, Cash 27900.
  */
-const D05_DUMP_SHA256 = '7244baae3a962a2a4284c49b9777f6a2e8358af4bb8f9c6d6a1ed845f992d7bf';
+const D05_DUMP_SHA256 = 'c888f9f2282a6791577e776fd3d37d3e236805ac078f787d8c8850cfbd865035';
 /**
  * D-09: 6 accounts (4 + 2 system), 25 payees, 1188 transactions (1070 out, 14 in, 67 move, 34 back, 3 start).
  *   Bank 68690100, Card 101500 (in credit), Cash 1482100, UPI wallet 1205900.
  */
-const D09_DUMP_SHA256 = '73c832a0474a055121c48be4b5172bec33e85d5539d98e0ffa7ba0aa6af0bdec';
+const D09_DUMP_SHA256 = '1dfe8d4f8887a26c7c16dd54ea8328eb6d3b8304d23c4ccdad599df379205ab2';
 /**
  * D-12 base: 6 accounts (4 + 2 system), 25 payees, 1147 transactions (1061 out, 13 in, 63 move, 7 back, 3 start).
  *   Bank 60567100, Card -700500, Cash 160600, UPI wallet 916200.
  */
-const D12_BASE_DUMP_SHA256 = 'f5f87a3872d0e8465585540ba7eba4e91e6b8e105cce1ec067bc0886becc83c6';
+const D12_BASE_DUMP_SHA256 = '7c0b53b27bb0eb3fc850e0260b58ef03c123bbb7928fce555b628a5565f11d15';
 
 test.each<[string, () => DatasetSpec, string]>([
   ['D-05', () => buildD05(), D05_DUMP_SHA256],

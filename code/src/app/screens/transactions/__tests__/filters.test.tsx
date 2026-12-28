@@ -213,7 +213,10 @@ describe('Filter and search over D-02 (S-10, G-65, BD-40)', () => {
       expect(within(sheet).getByRole('header', { name: 'Filter by payee' })).toBeOnTheScreen();
       await waitFor(() => expect(within(sheet).getByRole('radio', { name: new RegExp(`^${first.name}`) })).toBeOnTheScreen());
       expect(within(sheet).getAllByRole('radio')[0]).toHaveProp('accessibilityLabel', 'Everyone');
-      expect(within(sheet).getByText(`${first.timesUsed} payments`)).toBeOnTheScreen();
+      // In that payee's row: `recent` breaks a shared last day by id, and another payee can have the same count.
+      expect(
+        within(within(sheet).getByRole('radio', { name: new RegExp(`^${first.name}`) })).getByText(`${first.timesUsed} payments`),
+      ).toBeOnTheScreen();
       await fireEvent.press(within(sheet).getByRole('radio', { name: new RegExp(`^${first.name}`) }));
       expect(await screen.findByText(countLine(named))).toBeOnTheScreen();
       await press(`Remove filter, ${first.name}`);
