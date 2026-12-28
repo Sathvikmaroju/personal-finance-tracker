@@ -1,10 +1,12 @@
 /**
  * The bill-state reader (Phase 5 Task 9; PL5-1, PL5-29, H4, M7): the only path to occurrence statuses. It reads every
- * bill, every stored row and the payments that may match, and asks `resolveOccurrences` over all of them. It never
- * writes, and it does no arithmetic of its own (REPORT-ARITH).
+ * bill, every stored row, the payments that can answer an open date (`matchWindows`, Task 28b) and those the stored
+ * rows hold, and asks `resolveOccurrences` over all of them. It never writes, and it does no arithmetic of its own
+ * (REPORT-ARITH).
  *
  * Snapshot: the read takes several statements and a write may land between them, so `canonical_version` is read before
- * and after, and the read runs once more when it moved. A second move throws `ReportReadUnstableError`.
+ * and after, and the read runs once more when it moved. A second move throws `ReportReadUnstableError`. A caller that
+ * passes `balances` checks the version itself, around its own read and this one, so there is no check or retry here.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { commitmentRepository } from '../data/repositories/commitmentRepository';
@@ -13,19 +15,11 @@ import { transactionRepository } from '../data/repositories/transactionRepositor
 import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
 import { balancesFromInputs } from '../domain/balance';
 import { cardAmountDueFor, cardOwedAt } from '../domain/commitments/cardDues';
-import { resolveOccurrences } from '../domain/commitments/matching';
+import { matchWindows, resolveOccurrences } from '../domain/commitments/matching';
 import { previousDueDate } from '../domain/commitments/schedule';
 import type { Account, AccountId, CommitmentId, TransactionId } from '../domain/entities';
-import { addDays } from '../domain/listing';
-import { ZERO_MONEY } from '../domain/money';
-import {
-  MATCH_WINDOW_DAYS,
-  MOVE_TO_CARD_USES_CARD_TEST,
-  type Commitment,
-  type MatchCandidate,
-  type OccurrenceView,
-  type StoredOccurrence,
-} from '../domain/planning';
+import { ZERO_MONEY, type Money } from '../domain/money';
+import type { Commitment, MatchCandidate, OccurrenceView, StoredOccurrence } from '../domain/planning';
 import type { Clock, IsoDate } from '../domain/time';
 import { ReportReadUnstableError } from './readErrors';
 
@@ -34,7 +28,7 @@ export interface BillState {
   stored: StoredOccurrence[];
   /** Sorted by due date, then bill. */
   occurrences: OccurrenceView[];
-  /** The payments read for matching, with every transaction a stored row holds, each once. */
+  /** The payments that can answer an open date, with every transaction a stored row holds, each once. */
   candidates: MatchCandidate[];
 }
 
@@ -46,10 +40,25 @@ export const BILL_DAYS_AHEAD = 400;
 /** The non-null values, each once. */
 const distinct = <T>(ids: readonly (T | null)[]): T[] => [...new Set(ids.filter((id): id is T => id !== null))];
 
+/** What a caller may already hold, or may not need. Neither changes a date it returns. */
+export interface BillReadOptions {
+  /**
+   * Balances the caller has read, by account id, as `listWithBalances` gives them. A card missing from it is read here.
+   * The caller must check `canonical_version` around its own read and this one, and retry both together.
+   */
+  balances?: ReadonlyMap<AccountId, Money>;
+  /**
+   * For a caller that no move into a card can answer: the open move-to-card dates are left out and nothing of a card
+   * is read.
+   */
+  withoutCardTest?: boolean;
+}
+
 async function read(
   ex: SqlExecutor,
   deps: { clock: Clock; monthStartDay: number },
   to: IsoDate,
+  { balances, withoutCardTest }: BillReadOptions,
 ): Promise<BillState> {
   const bills = commitmentRepository(ex);
   const transactions = transactionRepository(ex);
@@ -57,43 +66,33 @@ async function read(
   const stored = await bills.stored();
   const accounts = await accountRepository(ex).listAll();
   const accountsById = new Map<AccountId, Account>(accounts.map((a) => [a.id, a]));
+  // Whatever its date (M7, BD-79).
   const held = await transactions.byIds(distinct<TransactionId>(stored.map((s) => s.transactionId)));
+  const slots = { commitments, stored, accountsById, today: deps.clock.today(), monthStartDay: deps.monthStartDay, to, withoutCardTest };
 
-  // Only an active bill or a stored open row can still take a payment, from 7 days before its date.
-  const active = commitments.filter((c) => c.isActive);
-  const earliest = [...active.map((c) => c.anchor), ...stored.filter((s) => s.status === 'upcoming').map((s) => s.dueDate)].sort()[0];
-  const from = earliest === undefined ? null : addDays(earliest, -MATCH_WINDOW_DAYS);
-  const spending = active.filter((c) => c.kind === 'out');
-  const moveTargets = distinct<AccountId>(active.filter((c) => c.kind === 'move').map((c) => c.toAccountId));
-  const found =
-    from === null
-      ? []
-      : await transactions.billCandidates({
-          start: from,
-          end: addDays(to, MATCH_WINDOW_DAYS),
-          payeeIds: distinct(spending.map((c) => c.payeeId)),
-          categoryIds: distinct(spending.map((c) => (c.payeeId === null ? c.categoryId : null))),
-          toAccountIds: moveTargets,
-        });
-  // By id: a held payment inside the window comes from both reads, and the card test must add it once.
+  const windows = matchWindows(slots);
+  const found = await transactions.billWindowCandidates(windows);
+  // By id: a held payment inside a window comes from both reads, and the card test must add it once.
   const candidates = [...new Map([...found, ...held].map((t) => [t.id, t])).values()];
 
-  // The card test (PL5-29) needs what each target card owed at the end of D − 1, for D from `from` on.
-  const cards = MOVE_TO_CARD_USES_CARD_TEST ? moveTargets.filter((id) => accountsById.get(id)?.subtype === 'card') : [];
-  const owedAt =
-    from === null || cards.length === 0
-      ? () => ZERO_MONEY
-      : cardOwedAt(
-          cards,
-          balancesFromInputs(cards, await transactions.balanceInputs(cards)),
-          await transactions.rowsAfter(cards, from),
-        );
+  // The card test (PL5-29) needs what each card owed at the end of D − 1, for each of its open card-test dates.
+  const cards = [...windows.cardOwedFrom.keys()];
+  const owedFrom = [...windows.cardOwedFrom.values()].sort()[0];
+  let owedAt: (cardId: AccountId, date: IsoDate) => Money = () => ZERO_MONEY;
+  if (owedFrom !== undefined) {
+    const missing = cards.filter((id) => !balances?.has(id));
+    const readNow = balancesFromInputs(missing, await transactions.balanceInputs(missing));
+    owedAt = cardOwedAt(
+      cards,
+      new Map([...(balances ?? []), ...readNow]),
+      // One bound for every card: the earliest, so no card misses a row.
+      await transactions.rowsAfter(cards, owedFrom),
+    );
+  }
 
   const occurrences = resolveOccurrences({
-    commitments,
-    stored,
+    ...slots,
     candidates,
-    accountsById,
     cardAmountDueAt: (cardId, dueDate, cardPaid) =>
       cardAmountDueFor({
         cardId,
@@ -103,9 +102,6 @@ async function read(
         payments: candidates,
         cardPaid,
       }),
-    today: deps.clock.today(),
-    monthStartDay: deps.monthStartDay,
-    to,
   });
   return { commitments, stored, occurrences, candidates };
 }
@@ -118,13 +114,15 @@ async function read(
 export async function readBillState(
   ex: SqlExecutor,
   deps: { clock: Clock; monthStartDay: number },
-  opts: { to: IsoDate; only?: readonly CommitmentId[] },
+  opts: { to: IsoDate; only?: readonly CommitmentId[] } & BillReadOptions,
 ): Promise<BillState> {
   const meta = metaRepository(ex);
+  // A retry here could not re-read the caller's balances, and its error would escape the caller's own retry.
+  const checks = opts.balances === undefined;
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
-    const before = await meta.canonicalVersion();
-    const state = await read(ex, deps, opts.to);
-    if ((await meta.canonicalVersion()) !== before) continue;
+    const before = checks ? await meta.canonicalVersion() : 0;
+    const state = await read(ex, deps, opts.to, opts);
+    if (checks && (await meta.canonicalVersion()) !== before) continue;
     const { only } = opts;
     return only === undefined ? state : { ...state, occurrences: state.occurrences.filter((o) => only.includes(o.commitmentId)) };
   }

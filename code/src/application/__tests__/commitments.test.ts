@@ -19,6 +19,7 @@ import type { OccurrenceView, StoredOccurrence } from '../../domain/planning';
 import type { Result } from '../../domain/result';
 import type { IdGenerator } from '../../domain/time';
 import { testClock } from '../../testfixtures/clock';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { createCommitmentService, type CommitmentCommand, type CommitmentService } from '../commitmentService';
 import { createServices, type AppServices } from '../createServices';
 
@@ -594,6 +595,31 @@ describe('a bill write never takes the paid month of another bill (BD-75)', () =
   const settle = async (card: AccountId, amount: number) =>
     unwrap(await s.transactions.record({ chip: 'Moved', amount: paise(amount), date: '2026-08-10', accountId: bank, destinationAccountId: card }));
   const onCard = (card: AccountId) => command({ name: 'Cloud', categoryId: health, accountId: card, expected: paise(500_000), nextDue: '2026-08-08' });
+
+  test('T28b: billFor reads nothing of a card unless the transaction is a move', async () => {
+    const { card, move } = await cardAndMoveBill();
+    const rent = unwrap(await bills.create(command({ expected: paise(500_000), nextDue: '2026-08-20' })));
+    // Recorded after the bills, so neither match is stored: the card move is matched by the card test alone.
+    const paid = await settle(card, 1_000_000);
+    const spent = await pay('2026-08-16', 500_000);
+    const counted = countingExecutor(db);
+    const reading = createCommitmentService({
+      db: counted.executor,
+      clock,
+      newId: counterIds(),
+      writer: createWriter(counted.executor, { clock }),
+      undo: s.undo,
+    });
+    const cardReads = () => counted.reads.filter((r) => /^SELECT (date, )?amount_paise/.test(r.sql));
+
+    expect(await reading.billFor(spent)).toEqual({ commitmentId: rent, name: 'Rent', dueDate: '2026-08-20', manual: false });
+    expect(cardReads()).toEqual([]);
+
+    counted.reset();
+    expect(await reading.billFor(paid)).toEqual({ commitmentId: move, name: 'Card bill', dueDate: '2026-08-10', manual: false });
+    // The balance inputs and the later rows of the card.
+    expect(cardReads()).toHaveLength(2);
+  });
 
   test('a new card-paid bill raises what the card owes: the paid move bill stays paid', async () => {
     const { card, move } = await cardAndMoveBill();

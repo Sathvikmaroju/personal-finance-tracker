@@ -63,7 +63,7 @@ import {
   type CommitmentContext,
   type CommitmentDraft,
 } from '../domain/validation/commitmentRules';
-import { BILL_DAYS_AHEAD, readBillState, type BillState } from './billState';
+import { BILL_DAYS_AHEAD, readBillState, type BillReadOptions, type BillState } from './billState';
 import type { UndoLabel, UndoService } from './undoService';
 
 /** The bill form. On an update, a missing `payeeName` or `accountId` keeps the stored one; `null` removes it. */
@@ -277,9 +277,10 @@ export function createCommitmentService(deps: {
   }
 
   /** Every bill resolved. It reads a month past the horizon, so a yearly bill paid early still has its next date. */
-  async function billState(ex: SqlExecutor) {
+  async function billState(ex: SqlExecutor, opts: Pick<BillReadOptions, 'withoutCardTest'> = {}) {
     const cal = await calendar(ex);
-    const state = await readBillState(ex, { clock, monthStartDay: cal.monthStartDay }, { to: addDays(cal.today, BILL_DAYS_AHEAD) });
+    const to = addDays(cal.today, BILL_DAYS_AHEAD);
+    const state = await readBillState(ex, { clock, monthStartDay: cal.monthStartDay }, { to, ...opts });
     return { ...cal, state };
   }
 
@@ -551,7 +552,9 @@ export function createCommitmentService(deps: {
     skip: (id, dueDate) => resolveDate('skip', id, dueDate, null),
 
     async billFor(transactionId) {
-      const { state } = await billState(db);
+      // Only a move can be the answer of the card test, so for any other row nothing of a card is read (Task 28b).
+      const row = await transactionRepository(db).getById(transactionId);
+      const { state } = await billState(db, { withoutCardTest: row?.kind !== 'move' });
       const date = state.occurrences.find((o) => o.transactionId === transactionId);
       if (date === undefined) return null;
       const bill = state.commitments.find((c) => c.id === date.commitmentId)!;

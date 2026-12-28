@@ -77,22 +77,25 @@ const BUDGET_P95_MS: Partial<Record<ReadName, number>> = { home: 150, plan: 120,
  * Pinned on the first green run (2026-12-28), dataset D-14 at the stated size (seed "pf-tracker-v1") with the bills,
  * card and limits below, month start day 1, today 2026-08-16. A change here changes the cost of these screens: re-pin it
  * on purpose.
+ *
+ * Re-pinned after Task 28b (bounded bill-state reads; the old figures are in docs/build/tasks/P5-T28b.md). `category`
+ * reads no bill state and did not change.
  */
 const PINNED: Record<Size, Record<ReadName, Cost>> = {
   1000: {
-    home: { reads: 16, rows: 2155, cells: 9392 },
-    plan: { reads: 20, rows: 2233, cells: 10337 },
-    bills: { reads: 11, rows: 1126, cells: 6232 },
-    limits: { reads: 21, rows: 2067, cells: 13255 },
-    billFor: { reads: 10, rows: 1123, cells: 6211 },
+    home: { reads: 13, rows: 1158, cells: 4248 },
+    plan: { reads: 17, rows: 1236, cells: 5193 },
+    bills: { reads: 11, rows: 483, cells: 2146 },
+    limits: { reads: 19, rows: 1072, cells: 8113 },
+    billFor: { reads: 9, rows: 129, cells: 1088 },
     category: { reads: 13, rows: 213, cells: 2721 },
   },
   10000: {
-    home: { reads: 22, rows: 21720, cells: 90585 },
-    plan: { reads: 26, rows: 22140, cells: 95976 },
-    bills: { reads: 17, rows: 11569, cells: 59937 },
-    limits: { reads: 37, rows: 20844, cells: 127350 },
-    billFor: { reads: 16, rows: 11566, cells: 59916 },
+    home: { reads: 13, rows: 10464, cells: 33208 },
+    plan: { reads: 17, rows: 10884, cells: 38599 },
+    bills: { reads: 11, rows: 4329, cells: 14604 },
+    limits: { reads: 29, rows: 9590, cells: 69975 },
+    billFor: { reads: 9, rows: 313, cells: 2560 },
     category: { reads: 16, rows: 1732, cells: 23368 },
   },
 };
@@ -193,6 +196,14 @@ describe.each(SIZES)('plan reads on D-14 at %i rows', (size) => {
       );
     }
     expect(found).toEqual(PINNED[size]);
+  });
+
+  test('plan.home() makes exactly 1 balance-input read with a move-to-card bill (Task 28b)', async () => {
+    const bills = await plain.commitments.list();
+    expect(bills.some((b) => b.commitment.isActive && b.commitment.toAccountId === data.accountIds.Card)).toBe(true);
+    counted.reset();
+    await services.plan.home();
+    expect(counted.reads.filter((r) => r.sql.startsWith('SELECT amount_paise'))).toHaveLength(1);
   });
 
   test('plan.home() reads no spending limit (M8)', async () => {

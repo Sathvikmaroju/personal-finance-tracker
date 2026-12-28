@@ -5,12 +5,18 @@
  */
 import type { ChangeSet } from '../../domain/changeSet';
 import { SYSTEM_IDS, type Account, type CommitmentId, type OccurrenceId, type Transaction, type TransactionId } from '../../domain/entities';
+import { balancesFromInputs } from '../../domain/balance';
 import { resolveOccurrences } from '../../domain/commitments/matching';
 import { promised } from '../../domain/commitments/promised';
+import { addDays } from '../../domain/listing';
 import { paise, ZERO_MONEY } from '../../domain/money';
 import type { Commitment, MatchCandidate, StoredOccurrence } from '../../domain/planning';
 import type { Clock, IdGenerator } from '../../domain/time';
-import { countingExecutor } from '../../testfixtures/countingExecutor';
+import { ANCHOR_DATE, ANCHOR_TIMESTAMP, testClock } from '../../testfixtures/clock';
+import { countingExecutor, type CountedRead } from '../../testfixtures/countingExecutor';
+import { loadD14 } from '../../testfixtures/d14';
+import { addD14Bills } from '../../testfixtures/d14bills';
+import { seededIdGenerator } from '../../testfixtures/ids';
 import { initializeDatabase } from '../../data/bootstrap';
 import { accountRepository } from '../../data/repositories/accountRepository';
 import { categoryRepository } from '../../data/repositories/categoryRepository';
@@ -21,7 +27,8 @@ import { transactionRepository } from '../../data/repositories/transactionReposi
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase, SqlExecutor, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { createWriter, type Writer } from '../../data/writer';
-import { readBillState } from '../billState';
+import { BILL_DAYS_AHEAD, readBillState } from '../billState';
+import { createServices } from '../createServices';
 import { ReportReadUnstableError } from '../reportService';
 import { createUndoService } from '../undoService';
 
@@ -326,6 +333,163 @@ describe('readBillState', () => {
     await expect(readBillState(under.ex, deps(), TO)).rejects.toBeInstanceOf(ReportReadUnstableError);
     expect(under.versionReads()).toBe(4);
   });
+
+  test('with `balances` the caller owns the version check: one read, and no retry or error of its own', async () => {
+    await bills(rent());
+    const under = writesUnder(99);
+    const state = await readBillState(under.ex, deps(), { ...TO, balances: new Map() });
+    expect(state.commitments).toHaveLength(1);
+    expect(under.versionReads()).toBe(0);
+  });
+});
+
+/** Names each statement of one bill-state read. */
+function readName(sql: string): string {
+  if (sql.includes('canonical_version')) return 'version';
+  if (/FROM commitments\b/.test(sql)) return 'bills';
+  if (/FROM commitment_occurrences\b/.test(sql)) return 'stored';
+  if (/FROM accounts\b/.test(sql)) return 'accounts';
+  if (sql.startsWith('SELECT t.id')) return sql.includes('t.id IN') ? 'held' : 'candidates';
+  if (sql.startsWith('SELECT amount_paise')) return 'balances';
+  if (sql.startsWith('SELECT date, amount_paise')) return 'later';
+  return sql;
+}
+const readsNamed = (reads: readonly CountedRead[], name: string) => reads.filter((r) => readName(r.sql) === name);
+const cardReads = (reads: readonly CountedRead[]) => [...readsNamed(reads, 'balances'), ...readsNamed(reads, 'later')];
+
+describe('readBillState bounds its reads (Task 28b T4)', () => {
+  const CARD2 = idFor(104);
+  const CARD2_BILL = idFor(123) as CommitmentId;
+  const AUGUST = { to: '2026-08-31' };
+
+  const cardBill = (id: CommitmentId, name: string, card: string, anchor: string) =>
+    bill(id, name, { kind: 'move', categoryId: null, toAccountId: card, expected: paise(1000000), anchor });
+  const spentOn = (n: number, card: string, date: string, amount: number) =>
+    out(n, { fromAccountId: card, date, amount: paise(amount) });
+  const paidInto = (n: number, card: string, date: string, amount: number) =>
+    tx(n, { kind: 'move', fromAccountId: BANK, toAccountId: card, date, amount: paise(amount) });
+  const skipped = (n: number, id: CommitmentId, dueDate: string) =>
+    row(n, { commitmentId: id, dueDate, status: 'skipped', matchedAt: null });
+  const dateParams = (reads: readonly CountedRead[]) =>
+    readsNamed(reads, 'later').map((r) => r.params.filter((p) => String(p).startsWith('2026-')));
+  const on = (occ: readonly { commitmentId: CommitmentId; dueDate: string }[], id: CommitmentId, due: string) =>
+    occ.find((o) => o.commitmentId === id && o.dueDate === due);
+
+  test('the card rows start after D − 1 of the earliest open card-test date: the D spend is taken out, the D − 1 spend stays', async () => {
+    await bills(cardBill(CARD_BILL, 'Card bill', CARD, '2026-06-20'));
+    // June and July have stored rows, so the earliest open date is D = 20 August.
+    await commitmentRepository(db).insertStored(skipped(3, CARD_BILL, '2026-06-20'));
+    await commitmentRepository(db).insertStored(skipped(4, CARD_BILL, '2026-07-20'));
+    const payment = paidInto(6, CARD, '2026-08-18', 1400000);
+    await store(spentOn(5, CARD, '2026-08-19', 1400000), spentOn(7, CARD, '2026-08-20', 900000), payment);
+    const counted = countingExecutor(db);
+    const state = await readBillState(counted.executor, deps('2026-08-21'), AUGUST);
+    // Due: the D − 1 spend, ₹14,000. With the D spend it would be ₹23,000 and the payment would not match.
+    expect(on(state.occurrences, CARD_BILL, '2026-08-20')).toMatchObject({ status: 'matched', transactionId: payment.id });
+    expect(dateParams(counted.reads)).toEqual([['2026-08-19', '2026-08-19']]);
+  });
+
+  /** The first bill’s card is open from 20 August; the second card from 10 August, which is the earlier D. */
+  async function twoCards(): Promise<{ first: Transaction; second: Transaction }> {
+    await accountRepository(db).insert(account(104, { class: 'owed', subtype: 'card', countsAsAvailable: false, dueDay: 20 }));
+    await bills(cardBill(CARD_BILL, 'Card bill', CARD, '2026-08-20'), cardBill(CARD2_BILL, 'Second card bill', CARD2, '2026-08-10'));
+    const first = paidInto(6, CARD, '2026-08-19', 1000000);
+    const second = paidInto(9, CARD2, '2026-08-10', 1400000);
+    await store(
+      spentOn(5, CARD, '2026-08-15', 1000000),
+      spentOn(10, CARD, '2026-08-20', 300000),
+      first,
+      spentOn(7, CARD2, '2026-07-25', 1400000),
+      // After the second card's D − 1: a bound of 19 August would count it in what that card owed on 9 August.
+      spentOn(8, CARD2, '2026-08-12', 900000),
+      second,
+    );
+    return { first, second };
+  }
+
+  test('the card rows start at the earliest D − 1 across the cards', async () => {
+    const { first, second } = await twoCards();
+    const counted = countingExecutor(db);
+    const state = await readBillState(counted.executor, deps('2026-08-21'), AUGUST);
+    expect(on(state.occurrences, CARD_BILL, '2026-08-20')).toMatchObject({ status: 'matched', transactionId: first.id });
+    expect(on(state.occurrences, CARD2_BILL, '2026-08-10')).toMatchObject({ status: 'matched', transactionId: second.id });
+    expect(dateParams(counted.reads)).toEqual([['2026-08-09', '2026-08-09']]);
+  });
+
+  test('`balances` replaces the balance read of the cards it holds, and a missing card is read alone', async () => {
+    await twoCards();
+    const plain = await readBillState(db, deps('2026-08-21'), AUGUST);
+    const real = balancesFromInputs([CARD, CARD2], await transactionRepository(db).balanceInputs([CARD, CARD2]));
+
+    const one = countingExecutor(db);
+    const oneGiven = await readBillState(one.executor, deps('2026-08-21'), { ...AUGUST, balances: new Map([[CARD, real.get(CARD)!]]) });
+    expect(oneGiven).toEqual(plain);
+    expect(readsNamed(one.reads, 'balances').map((r) => r.params)).toEqual([[CARD2, CARD2]]);
+
+    const both = countingExecutor(db);
+    expect(await readBillState(both.executor, deps('2026-08-21'), { ...AUGUST, balances: real })).toEqual(plain);
+    expect(readsNamed(both.reads, 'balances')).toEqual([]);
+
+    // The given figure is the one used: a card said to owe ₹50,000 more is not paid by ₹10,000.
+    const other = await readBillState(db, deps('2026-08-21'), {
+      ...AUGUST,
+      balances: new Map(real).set(CARD, paise(-5300000)),
+    });
+    expect(on(other.occurrences, CARD_BILL, '2026-08-20')).toMatchObject({ transactionId: null });
+  });
+
+  test('`withoutCardTest` reads nothing of a card and leaves out only the open move-to-card dates', async () => {
+    await bills(rent(), cardBill(CARD_BILL, 'Card bill', CARD, '2026-07-20'));
+    await commitmentRepository(db).insertStored(skipped(3, CARD_BILL, '2026-07-20'));
+    const paid = out(1, { payeeId: LANDLORD, amount: paise(2200000) });
+    await store(paid, spentOn(5, CARD, '2026-08-10', 1400000), paidInto(6, CARD, '2026-08-18', 1400000));
+    const full = await readBillState(db, deps('2026-08-21'), AUGUST);
+    expect(on(full.occurrences, CARD_BILL, '2026-08-20')).toMatchObject({ status: 'matched' });
+
+    const counted = countingExecutor(db);
+    const state = await readBillState(counted.executor, deps('2026-08-21'), { ...AUGUST, withoutCardTest: true });
+    expect(state.occurrences).toEqual(full.occurrences.filter((o) => o.commitmentId !== CARD_BILL || o.stored));
+    expect(state.occurrences.some((o) => o.commitmentId === CARD_BILL)).toBe(true);
+    expect(state.candidates).toEqual([candidate(paid)]);
+    expect(cardReads(counted.reads)).toEqual([]);
+  });
+
+  test('a card bill with no open date makes no card read', async () => {
+    await bills(rent(), cardBill(CARD_BILL, 'Card bill', CARD, '2026-10-20'));
+    await store(spentOn(5, CARD, '2026-08-10', 1400000));
+    const counted = countingExecutor(db);
+    await readBillState(counted.executor, deps(), TO);
+    expect(cardReads(counted.reads)).toEqual([]);
+  });
+
+  test('D-14 at 1,000 rows with the seven bills: the rows each statement returns', async () => {
+    const d14 = await loadD14(1000);
+    try {
+      const clock = testClock(ANCHOR_TIMESTAMP);
+      const services = await createServices({ db: d14.db, clock, newId: seededIdGenerator('bill-state-reads') });
+      if (!services.ok) throw new Error('createServices failed');
+      await addD14Bills(d14, services.value, clock);
+      const rowsOf = async (opts: Partial<Parameters<typeof readBillState>[2]>) => {
+        const counted = countingExecutor(d14.db);
+        await readBillState(counted.executor, { clock, monthStartDay: 1 }, { to: addDays(ANCHOR_DATE, BILL_DAYS_AHEAD), ...opts });
+        return counted.reads.map((r) => `${readName(r.sql)} ${r.rows}`);
+      };
+      const listed = await services.value.accounts.listWithBalances(false);
+      expect({
+        plain: await rowsOf({}),
+        withBalances: await rowsOf({ balances: new Map(listed.map((l) => [l.account.id, l.balance])) }),
+        withoutCardTest: await rowsOf({ withoutCardTest: true }),
+      }).toEqual({
+        // Before T4 each of the three read 350 candidates, 352 balance rows and 352 later rows.
+        plain: ['version 1', 'bills 7', 'stored 26', 'accounts 7', 'held 26', 'candidates 59', 'balances 352', 'later 0', 'version 1'],
+        // No version read: a caller that gives balances checks it around both reads.
+        withBalances: ['bills 7', 'stored 26', 'accounts 7', 'held 26', 'candidates 59', 'later 0'],
+        withoutCardTest: ['version 1', 'bills 7', 'stored 26', 'accounts 7', 'held 26', 'candidates 59', 'version 1'],
+      });
+    } finally {
+      await d14.db.close();
+    }
+  }, 120000);
 });
 
 describe('the Writer’s INV-08 check and Undo (M3)', () => {

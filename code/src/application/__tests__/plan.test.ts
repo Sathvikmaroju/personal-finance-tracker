@@ -19,6 +19,7 @@ import { paise, type Money } from '../../domain/money';
 import type { Commitment } from '../../domain/planning';
 import type { ExplanationPanel } from '../../domain/reports';
 import type { Result } from '../../domain/result';
+import type { SqlExecutor, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { testClock } from '../../testfixtures/clock';
 import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { seededIdGenerator } from '../../testfixtures/ids';
@@ -461,6 +462,48 @@ describe('the base month', () => {
     expect(counted.reads.filter((r) => r.sql.includes('spending_limits'))).toEqual([]);
     await plan.plan();
     expect(counted.reads.filter((r) => r.sql.includes('spending_limits'))).toHaveLength(1);
+  });
+
+  test('T28b: with a move-to-card bill, home() reads the balance inputs once', async () => {
+    const CARD_BILL = idFor(4);
+    await insert(bill(CARD_BILL, { name: 'Card bill', kind: 'move', categoryId: null, toAccountId: card, expected: rs(8000), anchor: '2026-08-18' }));
+    // Matched by the card test only if the card is known to owe ₹8,000.
+    await move('2026-08-15', rs(8000), card);
+    const counted = countingExecutor(db);
+    const plan = createPlanService({
+      db: counted.executor,
+      clock,
+      accounts: createAccountService({
+        db: counted.executor,
+        clock,
+        newId: seededIdGenerator('plan-count'),
+        writer: createWriter(counted.executor, { clock }),
+      }),
+    });
+    await plan.home();
+    expect(counted.reads.filter((r) => r.sql.startsWith('SELECT amount_paise'))).toHaveLength(1);
+    const promised = await plan.panel('promised');
+    expect(promised.lines.filter((l) => l.commitmentId === CARD_BILL)).toEqual([]);
+  });
+
+  test('T28b: two writes during the bill read are caught by the outer retry, never thrown', async () => {
+    let writes = 0;
+    const moving: SqlExecutor = {
+      exec: (sql) => db.exec(sql),
+      run: (sql, params) => db.run(sql, params),
+      get: <R,>(sql: string, params?: readonly SqlValue[]) => db.get<R>(sql, params),
+      async all<R>(sql: string, params?: readonly SqlValue[]) {
+        const rows = await db.all<R>(sql, params);
+        if (/FROM commitments\b/.test(sql) && writes < 2) {
+          writes += 1;
+          await metaRepository(db).bumpCanonicalVersion();
+        }
+        return rows;
+      },
+    };
+    const plan = createPlanService({ db: moving, clock, accounts: s.accounts });
+    expect(await plan.home()).toEqual(await s.plan.home());
+    expect(writes).toBe(2);
   });
 
   test('no read writes (PL5-1)', async () => {

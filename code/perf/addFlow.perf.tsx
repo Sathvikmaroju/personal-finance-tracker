@@ -72,7 +72,9 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
  * One whole Home load (`plan.home()`, account list, hasAny and `reports.home()`), Phase 5 Task 17.
  * Before Left to spend it was {11, 1518, 6201} at 1k and {13, 14856, 59229} at 10k. `plan.home()` replaced the summary
  * read: the bill state, the card rows and the buffer are the 10 new statements. D-14 has no bill, so there is one
- * balance-input read; a move-to-card bill would make `readBillState` read the card's balance inputs a second time.
+ * balance-input read, with a move-to-card bill too: `plan.home()` passes its balances to `readBillState` (Task 28b).
+ * That also drops the two `canonical_version` reads of `readBillState`, as `plan.home()` checks the version itself: it
+ * was {21, 1548, 6368} at 1k and {23, 15008, 59884} at 10k.
  *
  * The history before that:
  * Before the report read it was {6, 1019, 3178} at 1k and {6, 10019, 30178} at 10k; the report's rows are the rest.
@@ -80,8 +82,8 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
  * category list, the purchase lookup and seven columns, and reads 2,000 rows a statement.
  */
 const PINNED_HOME: Record<Size, Cost> = {
-  1000: { reads: 21, rows: 1548, cells: 6368 },
-  10000: { reads: 23, rows: 15008, cells: 59884 },
+  1000: { reads: 19, rows: 1546, cells: 6366 },
+  10000: { reads: 21, rows: 15006, cells: 59882 },
 };
 
 function unwrap<T>(r: Result<T>): T {

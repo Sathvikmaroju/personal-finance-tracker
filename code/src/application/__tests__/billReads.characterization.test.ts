@@ -172,9 +172,13 @@ async function expectReferenceEqual(data: Data, when: When): Promise<void> {
   expect(reference.commitments).toEqual(actual.commitments);
   expect(reference.stored).toEqual(actual.stored);
   expect(reference.occurrences).toEqual(actual.occurrences);
-  // Bounded reads return fewer candidates on purpose: the step that bounds them changes this one line to a subset check.
-  const byId = <T extends { id: string }>(rows: readonly T[]) => [...rows].sort((a, b) => (a.id < b.id ? -1 : 1));
-  expect(byId(reference.candidates)).toEqual(byId(actual.candidates));
+  // The bounded reads (T4) return fewer candidates on purpose: each is a row of the reference, unchanged and once, and
+  // every payment a resolved date names is among them.
+  const referenceById = new Map(reference.candidates.map((t) => [t.id, t]));
+  const ids = actual.candidates.map((t) => t.id);
+  expect(actual.candidates).toEqual(ids.map((id) => referenceById.get(id)));
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).toEqual(expect.arrayContaining(actual.occurrences.flatMap((o) => (o.transactionId === null ? [] : [o.transactionId]))));
   expect(actual.occurrences.length).toBeGreaterThan(0);
   expect(actual.candidates.length).toBeGreaterThan(0);
 }

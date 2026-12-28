@@ -114,12 +114,13 @@ export function createPlanService(deps: {
     const period = periodRange('this', today, monthStartDay);
     const listed = await accounts.listWithBalances(false);
     const summary = await accounts.summary(listed);
-    const state = await readBillState(db, { clock, monthStartDay }, { to: addDays(today, BILL_DAYS_AHEAD) });
+    const balances = new Map<AccountId, Money>(listed.map((l) => [l.account.id, l.balance]));
+    // Only ever inside `snapshot`, which checks the version around the balance read and this one together.
+    const state = await readBillState(db, { clock, monthStartDay }, { to: addDays(today, BILL_DAYS_AHEAD), balances });
     const active = state.commitments.filter((c) => c.isActive);
 
     const cards = listed.map((l) => l.account).filter((a) => a.subtype === 'card');
     const cardIds = cards.map((c) => c.id);
-    const balances = new Map<AccountId, Money>(listed.map((l) => [l.account.id, l.balance]));
     const owed = cardsOwedNow(cardIds, balances);
     const transactions = transactionRepository(db);
     // No due date is before the period, so these hold every row dated after any card's D - 1.

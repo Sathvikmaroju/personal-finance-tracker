@@ -18,6 +18,7 @@ import { paise, type Money } from '../../domain/money';
 import type { Commitment } from '../../domain/planning';
 import type { Result } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { createServices, type AppServices } from '../createServices';
 import { createLimitService, readLimitRows, type LimitService } from '../limitService';
 
@@ -268,6 +269,22 @@ describe('typical (PL5-19)', () => {
     expect(await typicalOf('Health')).toBe(200000);
     await back(premium, 150000, '2026-05-25');
     expect(await typicalOf('Health')).toBe(200000);
+  });
+
+  test('T28b: the typical month reads nothing of a card, with a move-to-card bill open', async () => {
+    const CARD = idFor(903);
+    await accountRepository(db).insert(account(CARD, { class: 'owed', subtype: 'card', countsAsAvailable: false, dueDay: 20 }));
+    await commitmentRepository(db).insert(
+      bill({ name: 'Card bill', kind: 'move', categoryId: null, toAccountId: CARD, cadence: 'monthly', anchor: '2026-08-20' }),
+    );
+    await threeMonths();
+    const counted = countingExecutor(db);
+    const reading = createLimitService({ db: counted.executor, writer: createWriter(counted.executor, { clock }), clock, newId: counterIds() });
+    expect((await reading.sheet(cat('Health'))).typical).toBe(200000);
+    await reading.overview();
+    // The bills were resolved, so the absence below is not for want of a read.
+    expect(counted.reads.filter((r) => /FROM commitments\b/.test(r.sql))).toHaveLength(2);
+    expect(counted.reads.filter((r) => /^SELECT (date, )?amount_paise/.test(r.sql))).toEqual([]);
   });
 
   test('a payment matched to a monthly bill stays in', async () => {

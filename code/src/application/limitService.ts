@@ -87,7 +87,8 @@ export async function readLimitRows(ex: SqlExecutor, deps: Deps, month: MonthKey
 
 /** The payments of quarterly and yearly bills, which no monthly baseline counts (doc 07 §2, T-40). */
 async function nonMonthlyPayments(ex: SqlExecutor, deps: Deps, to: IsoDate): Promise<Set<TransactionId>> {
-  const { commitments, occurrences } = await readBillState(ex, deps, { to });
+  // The typical month reads only `out` and `back` rows, so no move into a card can change it.
+  const { commitments, occurrences } = await readBillState(ex, deps, { to, withoutCardTest: true });
   const rare = new Set(commitments.filter((c) => c.cadence !== 'monthly').map((c) => c.id));
   const ids = new Set<TransactionId>();
   for (const o of occurrences) if (o.transactionId !== null && rare.has(o.commitmentId)) ids.add(o.transactionId);
