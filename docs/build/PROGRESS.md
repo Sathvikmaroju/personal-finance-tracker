@@ -5,13 +5,14 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Phase 7 intake and plan
+- **Task:** Group A: T01 contracts and scan rules, T02 amount bound, T03 default-category IDs
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
 ## Next action
 
 - **Phase order (main thread, 2026-12-28):** Phase 6 (advanced analytics) rests on three undecided gaps: G-38 (unusual spending), G-30 (Over time vs the Overview trend) and G-40 (reliability triggers). The project rules say to stop and ask for these. Phase 7 depends only on Phase 3 (doc 28 graph) and is part of the P0 release, so it is built first. Phase 6 starts when the owner answers.
+- **Phase 7 owner defaults taken (REVIEW WHEN AWAKE, plan "Owner questions"):** OQ7-1 add expo-file-system (no sharing, no document picker); OQ7-2 amount cap = keypad caps (₹99,99,99,999.99; ₹9,99,99,99,99,999.99 for moves and balances), copy "That amount is too large."; OQ7-3 fixed UUIDs for the 14 default categories in new installs; OQ7-4 CSV time column (EX-12); OQ7-5 erase keeps payees (spec) behind ERASE_REMOVES_PAYEES, planner recommends erasing them: your call; OQ7-6 (G-41) restore copies the month start day with no warning; OQ7-7 main thread approves the Phase 7 copy batch (G7); OQ7-8 EX-13 (no native module: an interrupted backup can leave a named partial that inspect refuses); OQ7-9 one EAS build at the close only if you ask.
 - **Added at the Phase 5 close (REVIEW WHEN AWAKE):** (7) G-34: the planner set the buffer default to ₹0 with presets (PL5-13); doc 31 still says "Decide". Please confirm. (8) Browser notes: a search for "900" also finds ₹649 (paise digits); deleting an account that a bill uses says "nothing is lost", then refuses. (9) Perf on the desktop proxy: "Home reads after a save" p95 is 120-125 ms and limits.overview() 105-125 ms, against 120 ms. Levers: Task 28b T7 and the doc-15 rollup cache (your call; decide before Phase 6 adds history reads). A phone measurement decides. (10) A category merge now pins the bills' automatic matches (BD-79 line). After a merge, an open card-paid date may take the merged category's payment, which lowers the card amount due; the reviewer judged this correct.
 - **Owner instruction (2026-12-28, replaces the holds):** the UI/UX redesign is ON HOLD (analysis kept in docs/build/design/redesign/; 30-design-plan.md awaits a later owner decision; do not build it). Continue the initial plan: Phase 5 Group F onward to the current prototype look, then sign off each phase after its reviews, green checks and browser check, and build on through Phase 10. Owner away about 12 hours from 2026-12-28 morning. Task 11 (a5a7676) and Task 14 (979679f) are committed.
 - **Owner rule (2026-12-28, final):** per-task commits need green `npm run check` + an approving review. The browser check (all groups in docs/build/browser-scenarios.md) runs once per phase, at the phase close, not per commit.
@@ -45,41 +46,45 @@ Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/
 
 Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phase 10; no merge to `main`). Plan: `docs/build/plans/phase-0.md`.
 
-## Phase 5 tasks (plan: docs/build/plans/phase-5.md, approved 2026-12-27 by the main thread after two adversarial reviews; owner decisions G-45..G-47, P5-1..P5-12)
+## Phase 7 tasks (plan: docs/build/plans/phase-7.md, approved 2026-12-28 by the main thread after two adversarial reviews and a verification pass; owner defaults OQ7-1..OQ7-9 taken, REVIEW WHEN AWAKE)
 
-- [x] T01 Carried Phase 4 fixes
-- [x] T02 Phase 5 contracts, estimate flag, route types and scan list
-- [x] T03 Undo snapshots for occurrences and price history
-- [x] T04 Schedule, amounts and bill validation
-- [x] T05 Matching, card dues and INV-08
-- [x] T06 Limits and per-category typical
-- [x] T07 Bill, limit and buffer repositories
-- [x] T08 Promised and Left to spend
-- [x] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
-- [x] T10 Phase 5 UI brief addendum (decide phase) and gate G5
-- [x] T11 CommitmentService
-- [x] T12 Write-path rules for bills and limits
-- [x] T13 LimitService and the buffer setting
-- [x] T14 PlanService, limit figures in ReportService, and wiring
-- [x] T15 D-02B: D-02 with four bills and two limits
-- [x] T16 Shared Phase 5 components
-- [x] T17 Home: Left to spend and its sheet
-- [x] T18 Add sheet: the bill preset and the BD-02 warning
-- [x] T19 Plan hub (S-22) and the buffer sheet
-- [x] T20 Regular bills list (S-23)
-- [x] T21 Bill form, new and edit (S-24)
-- [x] T22 Bill screen (S-24 detail) and the amount sheet
-- [x] T23 Spending limits list (S-25) and the limit sheet (S-26)
-- [x] T24 Limits report (S-18) and the hub row
-- [x] T25 Settings rows, onboarding "Add a bill", card due-day hint
-- [x] T26 Transaction detail "Bill" row and linked-row warnings
-- [x] T27 Plan tab, stacks and the screen-state sweep
-- [x] T28 Plan read gate
-- [x] T29 CategoryReport as a FlatList, with the limit section
-- [x] T30 Category read filter (M2)
-- [x] T31 Planning acceptance and the drill property
-- [x] T32 Re-render and reload polish (L5-L7)
-- [x] T33 Polish and accessibility review
+- [ ] T01 Phase 7 contracts, app version, routes and scan rules
+- [ ] T02 An upper bound on every entered amount
+- [ ] T03 Fixed IDs for default categories and the empty-database option
+- [ ] T04 CSV codec
+- [ ] T05 CSV rows for transactions and the reference sheets
+- [ ] T06 Backup file format and checksum
+- [ ] T07 Phase 7 UI brief addendum, error messages and gate G7
+- [ ] T08a Import planning for the reference sheets
+- [ ] T08b Import planning for transactions
+- [ ] T09 Database file operations on the SQL port
+- [ ] T10 Snapshot read, staging load and the portable dump
+- [ ] T11 Node file port and its contract tests
+- [ ] T12 The Writer's bulk path and the read-only database check
+- [ ] T13 Migration framework, safety copy and the bootstrap hook
+- [ ] T14 Device file port over expo-file-system
+- [ ] T15 Web file port (test tool)
+- [ ] T16 Backup, inspect and restore
+- [ ] T17 CSV export, validate and import
+- [ ] T18a Erase
+- [ ] T18b Recovery services and the startup outcome
+- [ ] T19 Wiring, write scopes and the reload after restore
+- [ ] T20 Your data screen, Settings and About rows, and the backup flow
+- [ ] T21 Restore flow
+- [ ] T22 Export sheet
+- [ ] T23 Import preview, result and the failures file
+- [ ] T24 Erase flow
+- [ ] T25 Recovery and newer-version screens
+- [ ] T26a D-16 defect files
+- [ ] T26b D-15 backup corpus and the dataset registry
+- [ ] T27 Portability acceptance
+- [ ] T28 Recovery acceptance
+- [ ] T29 Portability timings
+- [ ] T30 App startup states, navigation and the screen-state sweep
+- [ ] T31 Polish and accessibility review
+- [ ] T32 Spec amendments and logs
+
+Phase 5 tasks T01-T33, T14b and T28b: all committed; close log docs/build/tasks/P5-close.md.
 
 ## Phase 4 tasks (plan: docs/build/plans/phase-4.md, approved 2026-12-27 by the main thread under owner authorisation (c), after an adversarial review)
 
