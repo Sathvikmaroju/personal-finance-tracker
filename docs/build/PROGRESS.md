@@ -11,6 +11,8 @@
 
 ## Next action
 
+- **Owner instruction (2026-12-28, replaces the holds):** the UI/UX redesign is ON HOLD (analysis kept in docs/build/design/redesign/; 30-design-plan.md awaits a later owner decision; do not build it). Continue the initial plan: Phase 5 Group F onward to the current prototype look, then sign off each phase after its reviews, green checks and browser check, and build on through Phase 10. Owner away about 12 hours from 2026-12-28 morning. Task 11 (a5a7676) and Task 14 (979679f) are committed.
+- **Owner answers 2026-12-28:** BD-76: an unpaid card-paid bill from an earlier period counts in Promised until recorded or skipped (fix task P5-T14b, test first, before Group F screens use the figure). BD-75 (6) price-history restart on a cadence change: confirmed.
 - **Owner instruction (2026-12-27, replaces the same day's "stop before Phase 5"):** every phase close adds a browser check (Expo web via Playwright) after the reviews and green checks; if the app works as intended, sign off and build the next phase, through Phase 10. A failure is fixed with a test, re-reviewed and re-checked; ask only for an owner decision or after two failed attempts. Web is a test tool only: fix only what would also be wrong on Android. The senior review at each close uses Opus (replaces fable). No merge to `main`.
 
 Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/plans/phase-4.md. Gate G4 is a main-thread copy approval in Task 5 (flagged REVIEW WHEN AWAKE).

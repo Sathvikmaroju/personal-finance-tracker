@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home mockup: Option R and Option N (static, design-audit only)</title>
+<!--
+  Static design mockup for docs/build/design/redesign/10-design-audit.md, section G.
+  Not app code. Colours come only from the prototype palette blocks below
+  (docs/design/prototype/Personal Finance App.dc.html, lines 14-29), copied unchanged.
+  Figures are the values the auditor typed into the web build through the UI on 2026-12-28.
+  URL parameters: ?opt=R|N&theme=light|dark&palette=sage|warm|sophisticated|emerald|midnight|berry|ink|slate
+  No external requests.
+-->
+<style>
+[data-palette="sage"][data-theme]{--on-crit:#FFFFFF;--n500:#676C74;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F7F8F9;--n100:#EDEFF2;--n200:#DCE0E6;--n400:#9AA3AE;--n600:#5B6472;--n800:#2C333D;--n900:#171B21;--acc600:#2F6F5E;--acc500:#3A8874;--acc100:#E3F0EC;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F7F8F9;--surface:#FFFFFF;--sunken:#EDEFF2;--border:#DCE0E6;--divider:#EDEFF2;--hatch:rgba(47,111,94,.28)}
+[data-palette="sage"][data-theme="dark"]{--on-crit:#14171B;--n500:#86909D;--on-accent:#14171B;--n0:#14171B;--n50:#1A1E24;--n100:#22272E;--n200:#2E3540;--n400:#7C8695;--n600:#A9B2BE;--n800:#E2E6EB;--n900:#F5F7F9;--acc600:#63B49C;--acc500:#4E9F87;--acc100:#1D2E2A;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#14171B;--surface:#1A1E24;--sunken:#22272E;--border:#2E3540;--divider:#22272E;--hatch:rgba(99,180,156,.3)}
+[data-palette="warm"][data-theme]{--on-crit:#FFFFFF;--n500:#6F6758;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#FAF7F2;--n100:#F1EAE0;--n200:#E3D9C9;--n400:#A79A85;--n600:#6B5F4E;--n800:#332B22;--n900:#1C1710;--acc600:#95542A;--acc500:#C17A3F;--acc100:#F3E4D3;--pos:#2A7354;--att:#8D5C18;--crit:#B3453C;--info:#396A9E;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#FAF7F2;--surface:#FFFFFF;--sunken:#F1EAE0;--border:#E3D9C9;--divider:#F1EAE0;--hatch:rgba(161,92,46,.28)}
+[data-palette="warm"][data-theme="dark"]{--on-crit:#1A1611;--n500:#9C8E79;--on-accent:#1A1611;--n0:#1A1611;--n50:#211C15;--n100:#2B241B;--n200:#3B3226;--n400:#9C8E79;--n600:#C4B8A4;--n800:#EDE6DA;--n900:#FBF7EF;--acc600:#D89A5F;--acc500:#C17A3F;--acc100:#33261A;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#1A1611;--surface:#211C15;--sunken:#2B241B;--border:#3B3226;--divider:#2B241B;--hatch:rgba(216,154,95,.3)}
+[data-palette="sophisticated"][data-theme]{--on-crit:#FFFFFF;--n500:#6C6964;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F8F8F7;--n100:#EFEEEC;--n200:#DDDBD7;--n400:#9C9891;--n600:#5E5B55;--n800:#2B2926;--n900:#171614;--acc600:#5B4B5A;--acc500:#7A6579;--acc100:#ECE4EA;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F8F8F7;--surface:#FFFFFF;--sunken:#EFEEEC;--border:#DDDBD7;--divider:#EFEEEC;--hatch:rgba(91,75,90,.28)}
+[data-palette="sophisticated"][data-theme="dark"]{--on-crit:#17161A;--n500:#918D97;--on-accent:#17161A;--n0:#17161A;--n50:#1D1C21;--n100:#26242A;--n200:#34323A;--n400:#918D97;--n600:#B7B3BC;--n800:#E7E4EA;--n900:#F6F4F8;--acc600:#A18DA0;--acc500:#7A6579;--acc100:#2A2430;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#17161A;--surface:#1D1C21;--sunken:#26242A;--border:#34323A;--divider:#26242A;--hatch:rgba(161,141,160,.3)}
+[data-palette="emerald"][data-theme]{--on-crit:#FFFFFF;--n500:#596E60;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F5F9F6;--n100:#E7F1E9;--n200:#CFE3D4;--n400:#86A691;--n600:#46685A;--n800:#1F3B2E;--n900:#10201A;--acc600:#14764F;--acc500:#1C9463;--acc100:#DAF0E3;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F5F9F6;--surface:#FFFFFF;--sunken:#E7F1E9;--border:#CFE3D4;--divider:#E7F1E9;--hatch:rgba(20,118,79,.28)}
+[data-palette="emerald"][data-theme="dark"]{--on-crit:#0E1712;--n500:#7FA08C;--on-accent:#0E1712;--n0:#0E1712;--n50:#131E17;--n100:#1A2820;--n200:#24382C;--n400:#7FA08C;--n600:#AECABB;--n800:#DDEBE2;--n900:#EFF7F2;--acc600:#34C285;--acc500:#22A06E;--acc100:#17301F;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#0E1712;--surface:#131E17;--sunken:#1A2820;--border:#24382C;--divider:#1A2820;--hatch:rgba(52,194,133,.3)}
+[data-palette="midnight"][data-theme]{--on-crit:#FFFFFF;--n500:#676977;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F6F7FA;--n100:#ECEEF4;--n200:#DADDE8;--n400:#9498AC;--n600:#5A5E75;--n800:#262A3B;--n900:#131521;--acc600:#7F6220;--acc500:#B08A3A;--acc100:#F3E8D2;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F6F7FA;--surface:#FFFFFF;--sunken:#ECEEF4;--border:#DADDE8;--divider:#ECEEF4;--hatch:rgba(138,106,34,.28)}
+[data-palette="midnight"][data-theme="dark"]{--on-crit:#0F1117;--n500:#8289A4;--on-accent:#0F1117;--n0:#0F1117;--n50:#151824;--n100:#1C202F;--n200:#282E42;--n400:#7D84A0;--n600:#ADB2C6;--n800:#E4E6EF;--n900:#F6F7FB;--acc600:#C9A24A;--acc500:#B08A3A;--acc100:#2E2818;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#0F1117;--surface:#151824;--sunken:#1C202F;--border:#282E42;--divider:#1C202F;--hatch:rgba(201,162,74,.3)}
+[data-palette="berry"][data-theme]{--on-crit:#FFFFFF;--n500:#75666C;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#FAF7F8;--n100:#F0E9EC;--n200:#DFD1D8;--n400:#A28D96;--n600:#664F58;--n800:#331F28;--n900:#1C1015;--acc600:#8C3F52;--acc500:#B15468;--acc100:#F5E1E6;--pos:#2A7354;--att:#8D5C18;--crit:#B3453C;--info:#396A9E;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#FAF7F8;--surface:#FFFFFF;--sunken:#F0E9EC;--border:#DFD1D8;--divider:#F0E9EC;--hatch:rgba(140,63,82,.28)}
+[data-palette="berry"][data-theme="dark"]{--on-crit:#1A1015;--n500:#A08893;--on-accent:#1A1015;--n0:#1A1015;--n50:#21151B;--n100:#2B1B23;--n200:#3D2530;--n400:#A08893;--n600:#C9B2BB;--n800:#EFE1E6;--n900:#FAF2F5;--acc600:#D97D91;--acc500:#B15468;--acc100:#351F27;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#1A1015;--surface:#21151B;--sunken:#2B1B23;--border:#3D2530;--divider:#2B1B23;--hatch:rgba(217,125,145,.3)}
+[data-palette="ink"][data-theme]{--on-crit:#FFFFFF;--n500:#686868;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F7F7F7;--n100:#EDEDED;--n200:#DBDBDB;--n400:#9B9B9B;--n600:#5C5C5C;--n800:#2B2B2B;--n900:#141414;--acc600:#141414;--acc500:#333333;--acc100:#E9E9E9;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F7F7F7;--surface:#FFFFFF;--sunken:#EDEDED;--border:#DBDBDB;--divider:#EDEDED;--hatch:rgba(20,20,20,.28)}
+[data-palette="ink"][data-theme="dark"]{--on-crit:#131313;--n500:#909090;--on-accent:#131313;--n0:#131313;--n50:#191919;--n100:#212121;--n200:#2E2E2E;--n400:#909090;--n600:#B8B8B8;--n800:#E7E7E7;--n900:#F7F7F7;--acc600:#F0F0F0;--acc500:#C7C7C7;--acc100:#262626;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#131313;--surface:#191919;--sunken:#212121;--border:#2E2E2E;--divider:#212121;--hatch:rgba(240,240,240,.3)}
+[data-palette="slate"][data-theme]{--on-crit:#FFFFFF;--n500:#646C75;--on-accent:#FFFFFF;--n0:#FFFFFF;--n50:#F7F8FA;--n100:#ECEFF3;--n200:#D9DEE6;--n400:#97A1B0;--n600:#57626F;--n800:#29323D;--n900:#151A21;--acc600:#2C4A6B;--acc500:#3D6690;--acc100:#E1E9F1;--pos:#2C7857;--att:#936019;--crit:#B3453C;--info:#3B6EA5;--attBg:#FBF3E7;--critBg:#FAECEA;--posBg:#EAF3EE;--infoBg:#EAF0F7;--bg:#F7F8FA;--surface:#FFFFFF;--sunken:#ECEFF3;--border:#D9DEE6;--divider:#ECEFF3;--hatch:rgba(44,74,107,.28)}
+[data-palette="slate"][data-theme="dark"]{--on-crit:#12161C;--n500:#8590A3;--on-accent:#12161C;--n0:#12161C;--n50:#171C23;--n100:#1F2530;--n200:#2C3444;--n400:#8590A3;--n600:#AEB6C4;--n800:#E3E7EE;--n900:#F5F7FA;--acc600:#6F97BE;--acc500:#557FA8;--acc100:#1E2A38;--pos:#5FB68C;--att:#D69B45;--crit:#DE7A70;--info:#7BA5D6;--attBg:#2A231A;--critBg:#2A1D1B;--posBg:#18251F;--infoBg:#1A222D;--bg:#12161C;--surface:#171C23;--sunken:#1F2530;--border:#2C3444;--divider:#1F2530;--hatch:rgba(111,151,190,.3)}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#888;overflow:hidden}
+body{font-family:Roboto,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.tnum{font-variant-numeric:tabular-nums}
+.phone{width:min(412px,100vw);height:100vh;margin:0 auto;position:relative;overflow:hidden;background:var(--bg);color:var(--n900)}
+.status{height:24px}
+.pad{padding:0 16px}
+.label{font-size:13px;line-height:18px;color:var(--n600)}
+.meta{font-size:13px;line-height:18px;color:var(--n500)}
+.display{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.5px;color:var(--n900)}
+.title{font-size:20px;line-height:24px;font-weight:600;color:var(--n900)}
+.body{font-size:15px;line-height:24px;color:var(--n800)}
+.qbtn{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:var(--n600);flex:none}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.sect{display:flex;justify-content:space-between;align-items:center;min-height:48px}
+.sect h2{font-size:13px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--n600)}
+.sect a{font-size:13px;font-weight:600;color:var(--acc600);text-decoration:none;min-height:48px;display:flex;align-items:center;padding-left:16px}
+.row{display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 16px}
+.row+.row{border-top:1px solid var(--divider)}
+.ic{width:40px;height:40px;border-radius:20px;background:var(--sunken);display:flex;align-items:center;justify-content:center;flex:none}
+.ic svg{width:20px;height:20px;stroke:var(--n600);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rt{flex:1;min-width:0}
+.rt b{display:block;font-size:15px;line-height:24px;font-weight:500;color:var(--n900)}
+.rt span{display:block;font-size:13px;line-height:16px;color:var(--n600)}
+.amt{font-size:15px;line-height:24px;font-weight:600;color:var(--n900)}
+.amt.in{color:var(--pos)}
+.amt.mv{color:var(--n600);font-weight:500}
+.chev{width:8px;height:8px;border-right:2px solid var(--n400);border-top:2px solid var(--n400);transform:rotate(45deg);flex:none}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--divider);display:flex}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;line-height:14px;color:var(--n600)}
+.tab .pill{width:40px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.tab.on{color:var(--n900);font-weight:600}
+.tab.on .pill{background:var(--acc100)}
+.tab svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tab.on svg{stroke:var(--acc600)}
+.fab{position:absolute;right:16px;bottom:80px;width:56px;height:56px;border-radius:28px;background:var(--acc600);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;box-shadow:0 8px 16px rgba(0,0,0,.08)}
+.tag{position:absolute;top:4px;right:8px;font:600 11px/14px Roboto,sans-serif;color:var(--n500);background:var(--sunken);padding:2px 8px;border-radius:8px;z-index:5}
+
+/* Option R: prototype structure, tightened rhythm */
+.r-hero{padding:16px 16px 0}
+.r-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.r-owed{min-height:48px;display:flex;align-items:center}
+.r-spent{display:flex;gap:16px;padding:16px;margin-top:24px}
+.r-spent .figure{font-size:24px;line-height:32px;font-weight:600;color:var(--n900);margin-top:4px}
+
+/* Option N: full-bleed hero band with static ambient light and one glass layer */
+.n-band{position:relative;padding:8px 0 24px}
+.n-band::before{content:"";position:absolute;inset:-24px 0 0 0;pointer-events:none;
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--acc500) var(--amb1), transparent) 0%, transparent 70%),
+    radial-gradient(90% 60% at 100% 30%, color-mix(in srgb, var(--acc500) var(--amb2), transparent) 0%, transparent 70%);}
+[data-theme="light"] .phone{--amb1:10%;--amb2:6%;--glass:72%}
+[data-theme="dark"] .phone{--amb1:22%;--amb2:12%;--glass:72%}
+.glass{position:relative;margin:0 16px;border-radius:24px;padding:16px 16px 8px;
+  background:color-mix(in srgb, var(--surface) var(--glass), transparent);
+  border:1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--n0) 60%, transparent)}
+.n-stats{display:flex;margin:16px -16px 0;border-top:1px solid color-mix(in srgb, var(--border) 80%, transparent)}
+.n-stat{flex:1;padding:12px 16px 8px;min-height:72px}
+.n-stat+.n-stat{border-left:1px solid color-mix(in srgb, var(--border) 80%, transparent)}
+.n-stat .v{font-size:20px;line-height:24px;font-weight:600;color:var(--n900);margin-top:4px}
+.n-stat .v small{font-size:13px;font-weight:500;color:var(--n600)}
+</style>
+</head>
+<body>
+<div id="root" data-palette="sage" data-theme="light">
+<div class="phone">
+  <div class="tag" id="tag">Option R</div>
+  <div class="status"></div>
+
+  <!-- ========== OPTION R ========== -->
+  <section id="optR">
+    <div class="r-hero">
+      <div class="r-head">
+        <div><div class="label">Money available</div><div class="meta">Today, 28 Dec</div></div>
+        <div class="qbtn" aria-label="What is money available?">?</div>
+      </div>
+      <div class="display tnum" style="margin-top:4px">₹1,05,050</div>
+      <div class="r-owed body">You owe ₹7,258 on cards</div>
+    </div>
+    <div class="pad">
+      <div class="card r-spent">
+        <div style="flex:1">
+          <div class="label">Spent this month</div>
+          <div class="figure tnum">₹28,508</div>
+          <div class="label" style="margin-top:4px">Comparisons start after 2 more full months.</div>
+        </div>
+        <div class="chev" style="margin-top:8px"></div>
+      </div>
+      <div class="sect" style="margin-top:16px"><h2>Recent</h2><a>See all</a></div>
+      <div class="card" id="listR"></div>
+    </div>
+  </section>
+
+  <!-- ========== OPTION N ========== -->
+  <section id="optN" style="display:none">
+    <div class="n-band">
+      <div class="glass">
+        <div class="r-head">
+          <div><div class="label">Money available</div><div class="meta">Today, 28 Dec</div></div>
+          <div class="qbtn" style="margin:-8px -8px 0 0" aria-label="What is money available?">?</div>
+        </div>
+        <div class="display tnum" style="margin-top:4px">₹1,05,050</div>
+        <div class="n-stats">
+          <div class="n-stat"><div class="label">Spent this month</div><div class="v tnum">₹28,508</div></div>
+          <div class="n-stat"><div class="label">You owe</div><div class="v tnum">₹7,258 <small>on cards</small></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="pad">
+      <div class="sect"><h2>Recent</h2><a>See all</a></div>
+      <div class="card" id="listN"></div>
+    </div>
+  </section>
+
+  <div class="fab" aria-label="Add a transaction">+</div>
+  <nav class="tabs">
+    <div class="tab on"><div class="pill"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></svg></div>Home</div>
+    <div class="tab"><div class="pill"><svg viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg></div>Transactions</div>
+    <div class="tab"><div class="pill"><svg viewBox="0 0 24 24"><path d="M6 19V11M10 19V6M14 19v-9M18 19v-5"/></svg></div>Reports</div>
+    <div class="tab"><div class="pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></div>Settings</div>
+  </nav>
+</div>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+const opt = (q.get('opt') || 'R').toUpperCase();
+const root = document.getElementById('root');
+root.dataset.theme = q.get('theme') || 'light';
+root.dataset.palette = q.get('palette') || 'sage';
+document.getElementById('optR').style.display = opt === 'R' ? '' : 'none';
+document.getElementById('optN').style.display = opt === 'N' ? '' : 'none';
+document.getElementById('tag').textContent = 'Option ' + opt + ' · ' + root.dataset.palette + ' ' + root.dataset.theme;
+const I = {
+  move: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
+  bag: '<path d="M6 8h12l-1 12H7zM9 8a3 3 0 0 1 6 0"/>',
+  fork: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 2-2 6 0 8v10"/>',
+};
+const rows = [
+  ['move', 'HDFC Salary → Somewhere else', 'Moved · Today', '₹10,000', 'mv'],
+  ['bag', 'More Supermarket', 'Food & Groceries · Today', '−₹1,240', ''],
+  ['fork', 'Swiggy', 'Eating Out · 24 Dec · ICICI Card', '−₹899', ''],
+  ['bag', 'BigBasket', 'Food & Groceries · 20 Dec · ICICI Card', '−₹2,860', ''],
+  ['move', 'HDFC Salary → ICICI Card', 'Moved · 18 Dec', '₹4,200', 'mv'],
+];
+const html = rows.map(([i, t, s, a, c]) =>
+  `<div class="row"><div class="ic"><svg viewBox="0 0 24 24">${I[i]}</svg></div><div class="rt"><b>${t}</b><span>${s}</span></div><div class="amt tnum ${c}">${a}</div></div>`).join('');
+document.getElementById('listR').innerHTML = rows.slice(0, 4).map(([i, t, s, a, c]) =>
+  `<div class="row"><div class="ic"><svg viewBox="0 0 24 24">${I[i]}</svg></div><div class="rt"><b>${t}</b><span>${s}</span></div><div class="amt tnum ${c}">${a}</div></div>`).join('');
+document.getElementById('listN').innerHTML = html;
+</script>
+</body>
+</html>
