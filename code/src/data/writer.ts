@@ -23,21 +23,36 @@
  *
  * Balances come from the lean read (phase-2 Task 4, P1-SR finding 2, BD-33): the amount and the two account columns
  * of each touched row, summed in domain/. The INV-01 assertion itself is never skipped or weakened (doc 30, doc 21 §3).
+ *
+ * The bulk path (Phase 7 Task 12, `portability/bulkWrite.ts`): `replaceAll`, `eraseUserData` and `recordBackupTime`
+ * take the same queue slot and run in one transaction each. Replace and erase re-check the whole database before
+ * COMMIT (`checkDatabase`, INV-08, the change count); any failure rolls back and returns a code only.
  */
 import type { ChangeSet, RowChange, RowSnapshot } from '../domain/changeSet';
 import type { AccountId, CommitmentId, Transaction, TransactionId } from '../domain/entities';
-import { invariantViolation, storageError, type DomainError, type InvariantViolation } from '../domain/errors';
-import { assertBalanceIdentity, assertOccurrenceRows, checkRows } from '../domain/invariants';
+import { invariantViolation, storageError, type DomainError } from '../domain/errors';
+import { assertBalanceIdentity, checkRows } from '../domain/invariants';
 import { ZERO_MONEY, type Money } from '../domain/money';
 import { balancesFromInputs, planDeltas } from '../domain/balance';
 import { err, ok, type Result } from '../domain/result';
-import type { Clock } from '../domain/time';
+import { isValidTimestamp, type Clock, type IsoTimestamp } from '../domain/time';
+import {
+  BulkCheckFailed,
+  BulkRefused,
+  eraseUserDataIn,
+  recordBackupTimeIn,
+  replaceAllIn,
+  type BulkSeams,
+  type KeptDeviceFacts,
+} from './portability/bulkWrite';
+import { SnapshotRefused } from './portability/snapshot';
 import { commitmentRepository } from './repositories/commitmentRepository';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
 import { metaRepository } from './repositories/metaRepository';
 import { rowSnapshotRepository } from './repositories/rowSnapshotRepository';
 import { transactionRepository, type TransactionRepository } from './repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from './sqlite/sqlDatabase';
+import { storedOccurrenceFailure, totalChanges } from './writeChecks';
 import { createWriteQueue, type WriteQueue } from './writeQueue';
 
 /** What the caller says the write will do. The Writer checks that the stored result matches it. */
@@ -73,12 +88,24 @@ export interface Writer {
   run<T>(prepare: (tx: SqlExecutor) => Promise<Result<PreparedWrite<T>>>): Promise<Result<WriteOutcome<T>>>;
   /** Phase 1 form, kept for fixtures and Writer tests: `run(async () => ok({ plan, run: fn }))`. */
   write<T>(plan: WritePlan, fn: (tx: SqlExecutor) => Promise<T>): Promise<Result<WriteOutcome<T>>>;
+  /**
+   * Restore (PL7-4, PL7-5): every user row from `staging`, which has passed `checkDatabase(staging, { integrity: true })`;
+   * `keep` is written over the device facts. A failed check: `restore_check_failed` with the check code as its cause.
+   * `staging` must not be this database.
+   */
+  replaceAll(staging: SqlExecutor, keep: KeptDeviceFacts): Promise<Result<void>>;
+  /** Erase everything (PL7-14). The categories, the preferences and, unless `removePayees`, the payees stay. */
+  eraseUserData(opts: { removePayees: boolean }): Promise<Result<{ removed: Readonly<Record<string, number>> }>>;
+  /** The last backup time, with no `canonical_version` bump (PL7-23). */
+  recordBackupTime(at: IsoTimestamp): Promise<Result<void>>;
 }
 
 /** What a failed assertion reports: a rule code and record IDs, never a value (doc 20 §3). */
 interface AbortFailure {
   invariant: string;
   recordIds: string[];
+  /** The table to log against; by default it follows from the invariant. */
+  table?: string | null;
 }
 
 /** The stored rows are not the rows the plan declared (a row is missing, differs, or was not declared). */
@@ -190,22 +217,16 @@ async function assertStoredBillRows(tx: SqlExecutor, billRows: readonly RowChang
   const bills = new Set<CommitmentId>(
     billRows.flatMap((c) => [c.before, c.after].flatMap((row) => (row === null ? [] : [row.commitment_id as CommitmentId]))),
   );
-  const rows = await commitmentRepository(tx).stored([...bills]);
-  const held = await transactionRepository(tx).byIds(rows.flatMap((r) => (r.transactionId === null ? [] : [r.transactionId])));
-  try {
-    assertOccurrenceRows(rows, new Map(held.map((t) => [t.id, t])));
-  } catch (e) {
-    // The asserter throws the DomainError itself; here it must roll back and be logged like any other invariant.
-    const failed = e as Partial<InvariantViolation>;
-    if (failed.type !== 'InvariantViolation') throw e;
-    throw new InvariantAbort({ invariant: failed.invariant!, recordIds: failed.recordIds! });
-  }
+  // Rolled back and logged like any other invariant.
+  const failed = await storedOccurrenceFailure(tx, [...bills]);
+  if (failed !== null) throw new InvariantAbort(failed);
 }
 
 /** One queue per database, so two writers on one connection still never overlap their transactions. */
 const queues = new WeakMap<SqlDatabase, WriteQueue>();
 
-export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
+/** `bulkSeams` is a test seam (plan "Test seams"); production code passes none. */
+export function createWriter(db: SqlDatabase, deps: { clock: Clock; bulkSeams?: BulkSeams }): Writer {
   let queue = queues.get(db);
   if (queue === undefined) {
     queue = createWriteQueue();
@@ -216,10 +237,6 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
   /** The balance of every account in `ids`, from the lean read: no full transaction row is decoded. */
   async function balances(ex: SqlExecutor, ids: readonly AccountId[]): Promise<ReadonlyMap<AccountId, Money>> {
     return balancesFromInputs(ids, await transactionRepository(ex).balanceInputs(ids));
-  }
-
-  async function totalChanges(ex: SqlExecutor): Promise<number> {
-    return (await ex.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
   }
 
   async function runInTransaction<T>(
@@ -327,7 +344,14 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
       await diagnosticsRepository(db).log({
         event: 'invariant_failure',
         rule: f.invariant,
-        tableName: f.invariant === 'INV-01' ? 'accounts' : f.invariant === 'INV-08' ? 'commitment_occurrences' : 'transactions',
+        tableName:
+          f.table !== undefined
+            ? f.table
+            : f.invariant === 'INV-01'
+              ? 'accounts'
+              : f.invariant === 'INV-08'
+                ? 'commitment_occurrences'
+                : 'transactions',
         recordId: f.recordIds[0] ?? null,
         loggedAt: deps.clock.nowTimestamp(),
         durationMs: null,
@@ -360,8 +384,41 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock }): Writer {
     });
   }
 
+  /**
+   * One bulk write on the queue, in one transaction. A failed check is logged after the rollback (a code, a table and
+   * one record ID) and returned as `checkRule`; anything else is `write_failed` with a code.
+   */
+  function bulk<T>(checkRule: 'restore_check_failed' | 'write_failed', work: (tx: SqlExecutor) => Promise<T>): Promise<Result<T>> {
+    return writeQueue.enqueue(async (): Promise<Result<T>> => {
+      try {
+        return ok(await db.transaction(work));
+      } catch (e) {
+        if (e instanceof BulkRefused) return err(e.error);
+        if (e instanceof SnapshotRefused) return err(storageError(e.rule));
+        if (e instanceof BulkCheckFailed) {
+          await logFailure({ invariant: e.code, recordIds: e.recordId === null ? [] : [e.recordId], table: e.table });
+          return err(storageError(checkRule, e.code));
+        }
+        return err(storageError('write_failed', causeOf(e)));
+      }
+    });
+  }
+
   return {
     run,
     write: (plan, fn) => run(async () => ok({ plan, run: fn })),
+    async replaceAll(staging, keep) {
+      // Reading the staging rows through the live handle would wait for the lock this write holds.
+      if ((staging as unknown) === db) return err(storageError('write_failed', 'staging_is_live'));
+      return bulk('restore_check_failed', (tx) => replaceAllIn(tx, staging, keep, deps.bulkSeams));
+    },
+    async eraseUserData(opts) {
+      const removed = await bulk('write_failed', (tx) => eraseUserDataIn(tx, opts, deps.bulkSeams));
+      return removed.ok ? ok({ removed: removed.value }) : removed;
+    },
+    async recordBackupTime(at) {
+      if (!isValidTimestamp(at)) return err(storageError('write_failed', 'invalid_timestamp'));
+      return bulk('write_failed', (tx) => recordBackupTimeIn(tx, at));
+    },
   };
 }

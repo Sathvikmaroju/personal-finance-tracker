@@ -8,10 +8,12 @@
  *   4. only if the scan is clean: `checkLedger` over every account and transaction
  *      (INV-01, 06, 10, 11, 12, derived balances), then `checkBalanceCheckLinks` over every balance check:
  *      each agrees with its correction (EX-05).
- * The `group_id` singleton check waits for loans (D-03c). The recovery screen is Phase 8 (doc 14 §9).
+ * The `group_id` singleton check waits for loans (D-03c). The recovery screen is Phase 7 (PL7-16, doc 14 §9).
  *
  * A failure holds a check name and record IDs only, never an amount, payee or note (doc 20 §3).
- * Each failure is also written to `diagnostics_log` as `startup_check_failure`, one row per record ID.
+ * `checkDatabase` runs the checks and writes nothing, so it can run inside a write transaction and on a staging
+ * database (PL7-29). `runStartupChecks` adds the log: each failure is written to `diagnostics_log` as
+ * `startup_check_failure`, one row per record ID.
  */
 import { checkBalanceCheckLinks } from '../domain/balanceCheck';
 import { checkLedger, type InvariantId } from '../domain/invariants';
@@ -22,13 +24,18 @@ import { balanceCheckRepository } from './repositories/balanceCheckRepository';
 import { diagnosticsRepository } from './repositories/diagnosticsRepository';
 import { RowDecodeError } from './repositories/rowDecodeError';
 import { transactionRepository } from './repositories/transactionRepository';
-import type { SqlDatabase } from './sqlite/sqlDatabase';
+import type { SqlDatabase, SqlExecutor } from './sqlite/sqlDatabase';
 
 export type StartupCheckId = 'integrity_check' | 'foreign_key_check' | 'balance_check_link' | InvariantId;
 
 export interface StartupFailure {
   check: StartupCheckId;
   recordIds: string[];
+}
+
+/** What `checkDatabase` finds. A foreign-key finding also names the table of each record, for the log. */
+export interface StartupFinding extends StartupFailure {
+  tableById?: ReadonlyMap<string, string>;
 }
 
 export interface StartupReport {
@@ -40,9 +47,15 @@ export interface StartupReport {
 /**
  * Checks that flag but do not stop the app opening. `balance_check_link` (EX-05: "a validation task flags
  * divergence"): the correction is what the balances use, so the data is still exact; only the check's record of it
- * disagrees. Blocking would lock the owner out of real data, with no recovery screen until Phase 8 (Group B review).
+ * disagrees. Blocking would lock the owner out of real data that is still exact (Group B review); the recovery screen
+ * (PL7-16) repairs nothing.
  */
 const FLAG_ONLY: ReadonlySet<StartupCheckId> = new Set<StartupCheckId>(['balance_check_link']);
+
+/** False for a finding that flags but does not stop the app opening (FLAG_ONLY). */
+export function isBlocking(check: StartupCheckId): boolean {
+  return !FLAG_ONLY.has(check);
+}
 
 /** The most record IDs one failure writes to the log, so a badly damaged file cannot flood it. */
 const MAX_LOGGED_IDS = 50;
@@ -52,18 +65,12 @@ const TABLE_NAME = /^[a-z_]+$/;
 /** Rowids per lookup query: far below SQLite's bound-parameter limit. */
 const ROWID_CHUNK = 500;
 
-interface ForeignKeyFinding {
-  failure: StartupFailure;
-  /** The table each violating row lives in, by record ID, so the log names the right table. */
-  tableById: Map<string, string>;
-}
-
 /**
  * One `foreign_key_check`, then one lookup query per table (not per violation) to turn rowids into IDs.
  * Every table that has a foreign key also has an `id` column (doc 03). A rowid with no ID row
  * (a table without rowids) falls back to the rowid itself, which is still no user data.
  */
-async function foreignKeyFinding(db: SqlDatabase): Promise<ForeignKeyFinding | null> {
+async function foreignKeyFinding(db: SqlExecutor): Promise<StartupFinding | null> {
   const rows = await db.all<{ table: string; rowid: number | null }>('PRAGMA foreign_key_check');
   if (rows.length === 0) return null;
   const rowidsByTable = new Map<string, number[]>();
@@ -89,7 +96,7 @@ async function foreignKeyFinding(db: SqlDatabase): Promise<ForeignKeyFinding | n
       }
     }
   }
-  return { failure: { check: 'foreign_key_check', recordIds: [...new Set(ids)] }, tableById };
+  return { check: 'foreign_key_check', recordIds: [...new Set(ids)], tableById };
 }
 
 /** A stored value that cannot become a domain value: a bad amount, or a flag that is not 0 or 1 (`boolFromInt`). */
@@ -97,7 +104,8 @@ function isDecodeError(e: unknown): boolean {
   return e instanceof MoneyIntegrityError || e instanceof RowDecodeError;
 }
 
-function tableFor(check: StartupCheckId): string | null {
+/** The table a finding with no known table is logged against. */
+export function tableFor(check: StartupCheckId): string | null {
   if (check === 'integrity_check') return null;
   if (check === 'foreign_key_check') return 'transactions'; // only when an ID has no known table
   if (check === 'balance_check_link') return 'balance_checks';
@@ -130,47 +138,56 @@ async function logFailures(
   }
 }
 
-export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }): Promise<StartupReport> {
-  const failures: StartupFailure[] = [];
-  let tableById: ReadonlyMap<string, string> = new Map();
+/**
+ * Every startup check, in order, reading through `ex` only and writing nothing. `integrity: false` skips
+ * `PRAGMA integrity_check` (the bulk write path runs this inside its transaction).
+ */
+export async function checkDatabase(ex: SqlExecutor, opts: { integrity: boolean }): Promise<StartupFinding[]> {
+  const findings: StartupFinding[] = [];
 
   // 1. File structure. The result text can name a page or row, so only the fact of a failure is kept.
-  const integrity = await db.all<{ integrity_check: string }>('PRAGMA integrity_check');
-  if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') {
-    failures.push({ check: 'integrity_check', recordIds: [] });
+  if (opts.integrity) {
+    const integrity = await ex.all<{ integrity_check: string }>('PRAGMA integrity_check');
+    if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') {
+      findings.push({ check: 'integrity_check', recordIds: [] });
+    }
   }
 
   // 2. Foreign keys.
-  const fk = await foreignKeyFinding(db);
-  if (fk !== null) {
-    failures.push(fk.failure);
-    tableById = fk.tableById;
-  }
+  const fk = await foreignKeyFinding(ex);
+  if (fk !== null) findings.push(fk);
 
   // 3. INV-15 at the type level, before any row is read through Money.
-  const badAmounts = await db.all<{ id: string }>(
+  const badAmounts = await ex.all<{ id: string }>(
     `SELECT id FROM transactions WHERE typeof(amount_paise) <> 'integer' OR amount_paise <= 0 ORDER BY id`,
   );
-  if (badAmounts.length > 0) failures.push({ check: 'INV-15', recordIds: badAmounts.map((r) => r.id) });
+  if (badAmounts.length > 0) findings.push({ check: 'INV-15', recordIds: badAmounts.map((r) => r.id) });
 
   // 4. Row and ledger invariants, only over a clean scan: a bad amount would make a Money operation throw.
   if (badAmounts.length === 0) {
     try {
-      const accounts = await accountRepository(db).listAll();
-      const transactions = await transactionRepository(db).listAll();
-      for (const f of checkLedger(accounts, transactions)) failures.push({ check: f.invariant, recordIds: f.recordIds });
+      const accounts = await accountRepository(ex).listAll();
+      const transactions = await transactionRepository(ex).listAll();
+      for (const f of checkLedger(accounts, transactions)) findings.push({ check: f.invariant, recordIds: f.recordIds });
       const unlinked = checkBalanceCheckLinks(
-        await balanceCheckRepository(db).listAll(),
+        await balanceCheckRepository(ex).listAll(),
         new Map(transactions.map((t) => [t.id, t])),
       );
-      if (unlinked.length > 0) failures.push({ check: 'balance_check_link', recordIds: unlinked });
+      if (unlinked.length > 0) findings.push({ check: 'balance_check_link', recordIds: unlinked });
     } catch (e) {
       // Only a known decode error is corruption. Anything else is a bug or an I/O fault: let it surface.
       if (!isDecodeError(e)) throw e;
-      failures.push({ check: 'integrity_check', recordIds: [] });
+      findings.push({ check: 'integrity_check', recordIds: [] });
     }
   }
+  return findings;
+}
 
+/** `checkDatabase` with the integrity check, then one log row per failed record (doc 14 §8). */
+export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }): Promise<StartupReport> {
+  const findings = await checkDatabase(db, { integrity: true });
+  const failures: StartupFailure[] = findings.map(({ check, recordIds }) => ({ check, recordIds }));
+  const tableById = findings.find((f) => f.tableById !== undefined)?.tableById ?? new Map<string, string>();
   if (failures.length > 0) await logFailures(db, deps.clock, failures, tableById);
-  return { ok: failures.every((f) => FLAG_ONLY.has(f.check)), failures };
+  return { ok: failures.every((f) => !isBlocking(f.check)), failures };
 }

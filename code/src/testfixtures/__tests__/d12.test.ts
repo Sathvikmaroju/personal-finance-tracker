@@ -117,6 +117,7 @@ describe('D-12 loaded, then caught up in a new session', () => {
     const clock = testClock(ANCHOR_TIMESTAMP);
     const inner = createWriter(loaded.db, { clock });
     const writer: Writer = {
+      ...inner,
       async run(prepare) {
         const result = await inner.run(prepare);
         outcomes.push(result);

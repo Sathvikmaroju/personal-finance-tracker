@@ -367,7 +367,7 @@ describe('revised (PL4-11, BD-18)', () => {
   test('the observer sits outside an injected writer, so its writes still mark (T-86 wrapper)', async () => {
     let runs = 0;
     const inner = createWriter(db, { clock });
-    const counting: Writer = { run: (p) => ((runs += 1), inner.run(p)), write: (plan, fn) => inner.write(plan, fn) };
+    const counting: Writer = { ...inner, run: (p) => ((runs += 1), inner.run(p)), write: (plan, fn) => inner.write(plan, fn) };
     const wrapped = await open(counting);
     unwrap(await wrapped.transactions.record({ chip: 'Spent', amount: rs(50), date: '2026-07-03', accountId: cash, categoryId: food }));
     expect(runs).toBe(1);

@@ -11,7 +11,7 @@ import { loadDataset } from '../../testfixtures/load';
 import { transactionRepository } from '../repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../sqlite/sqlDatabase';
-import { runStartupChecks } from '../startupChecks';
+import { checkDatabase, runStartupChecks } from '../startupChecks';
 
 jest.setTimeout(120000);
 
@@ -358,5 +358,59 @@ describe('startup checks detect corruption', () => {
       expect(result.error.message).toBe(ERROR_MESSAGES.startup_check_failed);
       expect(JSON.stringify(result.error)).not.toContain('Asha');
     }
+  });
+});
+
+describe('checkDatabase: the read-only check (PL7-29)', () => {
+  let s: Small;
+  beforeEach(async () => {
+    s = await smallDb();
+  });
+  afterEach(async () => {
+    await s.db.close();
+  });
+
+  const logged = async (): Promise<number> => (await s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM diagnostics_log'))!.n;
+
+  test('inside an open transaction it neither deadlocks nor writes, and it reports what the startup checks report', async () => {
+    await s.db.exec('PRAGMA ignore_check_constraints = ON');
+    await s.db.run('UPDATE transactions SET amount_paise = 150000 WHERE id = ?', [s.backId]);
+    const before = await logged();
+
+    const inside = await s.db.transaction(async (tx) => {
+      const changes = (await tx.get<{ n: number }>('SELECT total_changes() AS n'))!.n;
+      const findings = await checkDatabase(tx, { integrity: false });
+      expect((await tx.get<{ n: number }>('SELECT total_changes() AS n'))!.n).toBe(changes);
+      return findings;
+    });
+
+    expect(inside.map((f) => f.check)).toEqual(['INV-06']);
+    expect(inside[0].recordIds).toEqual(expect.arrayContaining([s.spentId, s.backId]));
+    expect(await logged()).toBe(before);
+    // The logging wrapper still logs, through the same checks.
+    expect(checks(await runStartupChecks(s.db, { clock }))).toEqual(['INV-06']);
+    expect(await logged()).toBeGreaterThan(before);
+  });
+
+  test('integrity: false skips PRAGMA integrity_check; integrity: true runs it', async () => {
+    const seen: string[] = [];
+    const watching = wrapped(s.db, (sql) => {
+      seen.push(sql);
+      return undefined;
+    });
+    expect(await checkDatabase(watching, { integrity: false })).toEqual([]);
+    expect(seen.some((sql) => /integrity_check/.test(sql))).toBe(false);
+    expect(await checkDatabase(watching, { integrity: true })).toEqual([]);
+    expect(seen.some((sql) => /integrity_check/.test(sql))).toBe(true);
+  });
+
+  test('a foreign-key finding carries the table of each record, for the log', async () => {
+    await s.db.exec('PRAGMA foreign_keys = OFF');
+    await s.db.run("UPDATE transactions SET to_account_id = 'ghost' WHERE kind = 'in'");
+    const findings = await checkDatabase(s.db, { integrity: true });
+    const fk = findings.find((f) => f.check === 'foreign_key_check')!;
+    expect(fk.recordIds).toEqual([s.receivedId]);
+    expect(fk.tableById?.get(s.receivedId)).toBe('transactions');
+    expect(await logged()).toBe(0);
   });
 });

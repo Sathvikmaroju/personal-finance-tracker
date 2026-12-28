@@ -351,3 +351,23 @@ test('every doc 03 index exists', () => {
     'uq_limit_active', 'idx_bc_account_time', 'idx_diag_time',
   ].sort());
 });
+
+describe('the system rows are pinned (Phase 7 Task 12 data review)', () => {
+  test('systemSeedStatements writes exactly these rows', () => {
+    const AT = '2026-08-16T12:00:00+05:30';
+    const pinned = [
+      ['starting_balance', 'StartingBalance', 'wallet', 'system', 'system', 0, null, 1, 0, 0, 0, AT, AT],
+      ['outside', 'Somewhere else (not tracked)', 'wallet', 'system', 'system', 0, null, 1, 0, 0, 0, AT, AT],
+      ['interest', 'Interest & charges', 'interest', 'out', 1, 1, 1, 0, AT, AT],
+      ['not_recorded', 'Not recorded', 'not_recorded', 'out', 0, 0, 1, 0, AT, AT],
+    ];
+    const actual = systemSeedStatements(AT).map((seed) => seed.params);
+    if (JSON.stringify(actual) !== JSON.stringify(pinned)) {
+      throw new Error(
+        'systemSeedStatements changed. Ship a migration that UPDATEs the stored system rows of existing installs to the ' +
+          'new values, because restore compares the device system rows with freshly seeded ones (PL7-18); then re-pin here.',
+      );
+    }
+    expect(actual).toEqual(pinned);
+  });
+});

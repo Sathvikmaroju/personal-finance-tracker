@@ -120,6 +120,36 @@ async function assertSystemRows(tx: SqlExecutor, snapshot: Snapshot): Promise<vo
 }
 
 /**
+ * Checks `snapshot` against `specs` and the target's system rows, then INSERTs every other row inside the
+ * caller's transaction, tables in LOAD_ORDER, rows in snapshot order. Tables in `except` are checked but left
+ * to the caller. The caller turns on deferred foreign keys. Returns the number of rows inserted.
+ */
+export async function insertSnapshot(
+  tx: SqlExecutor,
+  snapshot: Snapshot,
+  specs: readonly TableSpec[],
+  opts: { except?: readonly string[] } = {},
+): Promise<number> {
+  assertShape(snapshot, specs);
+  await assertSystemRows(tx, snapshot);
+  let inserted = 0;
+  for (const name of LOAD_ORDER) {
+    const spec = specs.find((s) => s.name === name);
+    if (!spec || opts.except?.includes(name)) continue;
+    const table = snapshot[name];
+    const at = spec.columns.map((column) => table.columns.indexOf(column));
+    const idAt = table.columns.indexOf('id');
+    const sql = `INSERT INTO ${spec.name} (${spec.columns.join(', ')}) VALUES (${spec.columns.map(() => '?').join(', ')})`;
+    for (const row of table.rows) {
+      if (SYSTEM_ROW_IDS[name]?.includes(row[idAt] as string)) continue;
+      await tx.run(sql, at.map((i) => row[i]));
+      inserted += 1;
+    }
+  }
+  return inserted;
+}
+
+/**
  * Writes `snapshot` into `db` in one transaction, tables in LOAD_ORDER, rows in snapshot order. The target
  * holds the four system rows and nothing else; the file's copies of them are checked, then skipped. Foreign
  * keys are checked at COMMIT. Throws, and writes nothing, on any refusal or failed row.
@@ -128,19 +158,7 @@ export async function loadSnapshot(db: SqlDatabase, snapshot: Snapshot, specs: r
   assertShape(snapshot, specs);
   await db.transaction(async (tx) => {
     await tx.exec('PRAGMA defer_foreign_keys = ON');
-    await assertSystemRows(tx, snapshot);
-    for (const name of LOAD_ORDER) {
-      const spec = specs.find((s) => s.name === name);
-      if (!spec) continue;
-      const table = snapshot[name];
-      const at = spec.columns.map((column) => table.columns.indexOf(column));
-      const idAt = table.columns.indexOf('id');
-      const sql = `INSERT INTO ${spec.name} (${spec.columns.join(', ')}) VALUES (${spec.columns.map(() => '?').join(', ')})`;
-      for (const row of table.rows) {
-        if (SYSTEM_ROW_IDS[name]?.includes(row[idAt] as string)) continue;
-        await tx.run(sql, at.map((i) => row[i]));
-      }
-    }
+    await insertSnapshot(tx, snapshot, specs);
   });
 }
 

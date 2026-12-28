@@ -44,6 +44,7 @@ beforeEach(async () => {
     return result;
   };
   const writer: Writer = {
+    ...inner,
     run: async (prepare) => checked(await inner.run(prepare)),
     write: async (plan, fn) => checked(await inner.write(plan, fn)),
   };
