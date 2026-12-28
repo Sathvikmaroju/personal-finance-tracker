@@ -126,7 +126,7 @@ Task 32 logs each in design doc 32 (or `Requirements_Exceptions.md` where marked
 
 ### Close-out steps (referenced by every task as C0-C4)
 
-- **C0 (first step):** copy `docs/build/tasks/_TEMPLATE.md` to `docs/build/tasks/P7-Tnn.md` (`P7-T08a` and so on for split tasks). Fill Goal, Done when, Files, Mode. Mark it `[~]`. The main thread sets Task, Status `[~]` and Next action in `docs/build/PROGRESS.md`. Before Task 1, the main thread replaces the "Phase 5 tasks" checklist with a "Phase 7 tasks" checklist (the 35 titles below) and sets the Phases table row 7 to "in progress".
+- **C0 (first step):** copy `docs/build/tasks/_TEMPLATE.md` to `docs/build/tasks/P7-Tnn.md` (`P7-T08a` and so on for split tasks). Fill Goal, Done when, Files, Mode. Mark it `[~]`. The main thread sets Task, Status `[~]` and Next action in `docs/build/PROGRESS.md`. Before Task 1, the main thread replaces the "Phase 5 tasks" checklist with a "Phase 7 tasks" checklist (the 36 titles below) and sets the Phases table row 7 to "in progress".
 - **C1:** in `code/`, run `npm run check` (scans, typecheck, tests, perf gate). Expected: exit 0. Quote `Tests: N passed, N total` and the exit code in the task log. A re-pinned hash or read count is re-pinned on purpose, with old and new values in the log.
 - **C2:** mark the steps `[x]` in the task log with the evidence. The main thread marks the task `[x]` in PROGRESS.md, adds a "Last verified state" line and sets Next action.
 - **C3:** `git add` exactly the task's files plus its task log. Dispatch the reviewers with the diff. Normal risk: one combined reviewer (sonnet, high). High risk: a spec reviewer and a quality reviewer as separate agents; the spec reviewer is **opus, high** for Tasks 8b, 12, 13, 16, 18a and 18b (reason: they decide whether a person's data survives a restore, an import, a migration, an erase or a recovery). Every reviewer checks "no SQL outside `data/`, no file content used as a table or column name, every write in one transaction, no amount or name in a log" by reading the diff. Fix confirmed findings; re-run C1.
@@ -180,14 +180,14 @@ code/src/testfixtures/killMidWrite.js      Task 28  child-process entry with a T
 code/src/testfixtures/d16/                 Task 26a 11 CSV files, manifest.json, makeD16.ts
 code/src/testfixtures/registry.ts          Task 26b
 code/src/testfixtures/d15/                 Task 26b d02-v1.backup.json, manifest.json
-code/src/app/screens/data/                 Tasks 20-24  YourDataScreen, RestoreSheet, ExportSheet, ImportScreen, EraseSheet
+code/src/app/screens/data/                 Tasks 20a-24 YourDataScreen, BackupSheet, RestoreSheet, ExportSheet, ImportScreen, EraseSheet
 code/src/app/screens/recovery/             Task 25  RecoveryScreen, NewerVersionScreen
-code/src/app/viewmodels/yourDataModel.ts, importModel.ts   Tasks 20, 23
+code/src/app/viewmodels/yourDataModel.ts, importModel.ts   Tasks 20a, 23
 code/perf/portability.perf.ts              Task 29
 docs/build/design/phase-7-ui-brief.md      Task 7
 ```
 
-Changed: `data/bootstrap.ts` (Tasks 3, 13), `domain/defaultCategories.ts` (Task 3), `data/sqlite/{sqlDatabase,expoSqliteDatabase,nodeSqliteDatabase}.ts` (Task 9), `data/writer.ts` and `data/startupChecks.ts` (Task 12), `data/dump.ts` (Task 10), `domain/validation/transactionValidator.ts` (Task 8b, import context), `domain/entities.ts` and `data/repositories/preferencesRepository.ts` (Task 16, `lastBackupAt` read), the amount entry paths (Task 2), `app/screens/settings/{SettingsScreen,AboutScreen}.tsx` (Task 20), main-thread files as listed above.
+Changed: `data/bootstrap.ts` (Tasks 3, 13), `domain/defaultCategories.ts` (Task 3), `data/sqlite/{sqlDatabase,expoSqliteDatabase,nodeSqliteDatabase}.ts` (Task 9), `data/writer.ts` and `data/startupChecks.ts` (Task 12), `data/dump.ts` (Task 10), `domain/validation/transactionValidator.ts` (Task 8b, import context), `domain/entities.ts` and `data/repositories/preferencesRepository.ts` (Task 16, `lastBackupAt` read), the amount entry paths (Task 2), `app/screens/settings/SettingsScreen.tsx` (Task 20a), `app/screens/settings/AboutScreen.tsx` and `app/screens/onboarding/OnboardingScreen.tsx` (Task 20b), main-thread files as listed above.
 
 ## Order and parallel groups
 
@@ -206,9 +206,10 @@ Groups run in letter order. All tasks in one group start together and share no f
 | E | 8b ∥ 13 | Transaction planning (needs 8a) vs migrations (needs 9, 10 and 12's `checkDatabase`) |
 | F | 16 ∥ 17 ∥ 18a ∥ 18b, then 19 (inline) | Backup and restore (needs 6, 9-13) vs CSV (needs 4, 5, 8b, 11) vs erase (needs 12) vs recovery (needs 9, 12, 13); Task 19 wires all four after their diffs land |
 | G | 21 ∥ 22 ∥ 23 ∥ 24 | Restore, export, import (needs 26a's files) and erase flows (need 19, G7) |
-| H | 20 ∥ 25 ∥ 26b | Your data screen, which opens the four flows (needs 21-24), vs recovery screens vs D-15 corpus and registry (needs 16) |
-| I | 27 ∥ 28 ∥ 29 ∥ 30 (inline) | Portability acceptance (needs 26a, 26b) vs recovery acceptance vs timings vs App.tsx and the sweep |
-| J | 31 ∥ 32 (inline) | Polish review vs spec amendments and logs |
+| H | 20b ∥ 25 ∥ 26b | Backup sheet, About and onboarding sentence vs recovery screens vs D-15 corpus and registry (needs 16) |
+| I | 20a ∥ 27 ∥ 28 ∥ 29 | Your data screen, which opens the five flows (needs 20b, 21-24), vs portability acceptance (needs 26a, 26b) vs recovery acceptance vs timings |
+| J | 30 (inline) ∥ 32 (inline) | App.tsx and the sweep (needs 20a) vs spec amendments and logs |
+| K | 31 (alone) | Polish review over every Phase 7 screen |
 
 ## T-id coverage
 
@@ -318,6 +319,7 @@ export function withinEntryBound(amount: Money, kind: 'entry' | 'balance'): bool
 ```
 
 - The keypad caps (`calculator.ts:22-25`) and these constants must agree: a test derives both from the same digit counts.
+- **Where `amount_too_large` can appear** (D-C1): the keypad and the limit sheet drop extra digits, and the calculator caps its results (`over_cap`), so a person typing never reaches this guard. It appears only for a CSV import row (Task 8b; shown by Task 23) and for a programmatic service call (tests, or a future entry path). A restore never applies it (PL7-20). So no screen shows this message from typing; the guard is a last line of defence.
 
 - [ ] **Step 0: C0.**
 - [ ] **Step 1: Write the failing tests:** each path refuses `MAX + 1` with `amount_too_large` and accepts `MAX`; a move accepts `MAX_ENTRY + 1`; the keypad's largest typed value equals the bound; the add-flow perf pins are unchanged.
@@ -808,6 +810,9 @@ export interface EraseService { erase(typed: string): Promise<Result<void>> }   
 ```ts
 export type StartupOutcome = { kind: 'ok' } | { kind: 'recovery'; checks: readonly string[] } | { kind: 'newer' };
 export interface RecoveryService {
+  pickFolder(): Promise<Result<FolderRef | null>>;                     // FilePort.pickFolder (D-C3)
+  pickBackup(): Promise<Result<FileRef | null>>;                       // FilePort.pickFiles('backup', false)
+  inspect(file: FileRef): Promise<Result<{ createdAt: IsoTimestamp; transactions: number; schemaVersion: number; checksum: string }>>; // same decode as BackupService.inspect; needs no live database
   salvageCsv(folder: FolderRef): Promise<Result<{ files: readonly FileRef[]; unreadTables: readonly string[]; skippedRows: number }>>; // table by table; rawRecord
   restoreFromBackup(file: FileRef, confirmed: { checksum: string }): Promise<Result<void>>; // PL7-16 (2)
   reset(typed: string): Promise<Result<void>>;   // PL7-16 (3); typed word from G7
@@ -819,7 +824,7 @@ export interface RecoveryService {
 - Salvage reads raw rows (no domain decode: rows may be invalid) and writes them with Task 5's `rawRecord` and column sets; a row that fails to read is skipped and counted.
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** T-124 (service level): a database file of random bytes, opened through the Node adapter, gives `recovery` (from the open failure and from a bootstrap `write_failed`), not a throw; T-125 and T-126 (labelled): an FK violation and an out-of-band INV-06 give `recovery` with the check codes; salvage on a database with one unreadable table writes the others and names it; `restoreFromBackup` with a bad backup changes nothing and removes no file; with a good backup made on another install (different first-launch time) it keeps `recovery-damaged.db`, the live database then holds the four system rows, the damaged database's `install_id`, passes `runStartupChecks` and equals the backup's `portableDump`; `reset` with a wrong word does nothing; with the word it removes both files; a newer schema gives `newer` and no action can write.
+- [ ] **Step 1: Write the failing tests:** `pickBackup` and `pickFolder` return null on cancel; `inspect` on a damaged live database returns the backup's date, count, version and checksum, and refuses a cut file with `backup_corrupt`; `restoreFromBackup` refuses with `restore_stale` when the checksum differs from the inspected one; T-124 (service level): a database file of random bytes, opened through the Node adapter, gives `recovery` (from the open failure and from a bootstrap `write_failed`), not a throw; T-125 and T-126 (labelled): an FK violation and an out-of-band INV-06 give `recovery` with the check codes; salvage on a database with one unreadable table writes the others and names it; `restoreFromBackup` with a bad backup changes nothing and removes no file; with a good backup made on another install (different first-launch time) it keeps `recovery-damaged.db`, the live database then holds the four system rows, the damaged database's `install_id`, passes `runStartupChecks` and equals the backup's `portableDump`; `reset` with a wrong word does nothing; with the word it removes both files; a newer schema gives `newer` and no action can write.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest recoveryService`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -844,22 +849,41 @@ export interface RecoveryService {
 
 ---
 
-### Task 20: Your data screen, Settings and About rows, and the backup flow — dispatch (worker, sonnet, high) · Group H · gate G7
+### Task 20a: Your data screen and the Settings row — dispatch (worker, sonnet, high) · Group I · gate G7
 
 **Files:**
 - Create: `code/src/app/screens/data/YourDataScreen.tsx`, `code/src/app/viewmodels/yourDataModel.ts`
-- Modify: `code/src/app/screens/settings/SettingsScreen.tsx` ("Your data" first in "App"), `AboutScreen.tsx` (the G7 backup sentence); 4 source files, reason: two one-row edits.
+- Modify: `code/src/app/screens/settings/SettingsScreen.tsx` ("Your data" first in "App")
 - Test: `code/src/app/screens/data/__tests__/YourDataScreen.test.tsx`
 
-- Rows and sections as prototype 3900-3906 with the G7 sub-lines; no PDF row. **The screen opens the four flows built in Tasks 21-24** (restore sheet, export sheet, import screen, erase sheet). "Export a backup file" shows the disclosure (doc 20 §5) and the folder hint, then the folder picker, progress, then "Last one: {date}". Cancel in the picker leaves everything as it was. Hide all changes nothing here (D-05d).
+- Rows and sections as prototype 3900-3906 with the G7 sub-lines; no PDF row. **The screen opens the five flows built in Tasks 20b and 21-24** (backup sheet, restore sheet, export sheet, import screen, erase sheet). The "Export a backup file" row shows "Last one: {date}" or "Last one: never" from `lastBackupAt`. Hide all changes nothing here (D-05d).
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** Settings shows "Your data" / "Backup, export, erase" and opens the screen; "Last one: never" then, after a backup with the Node port, "Last one: {formatted date}"; the disclosure and the folder hint appear before the picker; a cancelled pick shows no error; a storage error shows the G7 message; each of the four rows opens its flow; no PDF row; About shows the backup sentence; Back returns to Settings (T-72).
-- [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest YourDataScreen SettingsScreen AboutScreen`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests:** Settings shows "Your data" / "Backup, export, erase" and opens the screen; "Last one: never" then, after a backup through the backup sheet with the Node port, "Last one: {formatted date}"; each of the five rows opens its flow; no PDF row; Back returns to Settings (T-72).
+- [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest YourDataScreen SettingsScreen`. Expected: FAIL.
 - [ ] **Step 3: Implement** (skill `frontend-design`).
 - [ ] **Step 4: Run to verify they pass.** Same command.
 - [ ] **Step 5: C1-C3.** Normal risk.
-- [ ] **Step 6: C4.** Message: `Add the Your data screen, its Settings and About rows and the backup flow (Phase 7 T20, S-27)`.
+- [ ] **Step 6: C4.** Message: `Add the Your data screen and its Settings row (Phase 7 T20a, S-27)`.
+
+---
+
+### Task 20b: Backup sheet, and the backup sentence in About and onboarding — dispatch (worker, sonnet, high) · Group H · gate G7
+
+**Files:**
+- Create: `code/src/app/screens/data/BackupSheet.tsx`
+- Modify: `code/src/app/screens/settings/AboutScreen.tsx` (the G7 sentence "only your own backup can recover the data", doc 16 §8, doc 20 §11), `code/src/app/screens/onboarding/OnboardingScreen.tsx` (the same sentence at the step the brief names)
+- Test: `code/src/app/screens/data/__tests__/BackupSheet.test.tsx`, `code/src/app/screens/settings/__tests__/Settings.test.tsx` and `code/src/app/screens/onboarding/__tests__/Onboarding.test.tsx` (extend)
+
+- A self-contained sheet with an `onClose` prop (Task 20a opens it): the disclosure (doc 20 §5) and the folder hint, then the folder picker, progress, then a result with the created file's name. Cancel in the picker leaves everything as it was.
+
+- [ ] **Step 0: C0.**
+- [ ] **Step 1: Write the failing tests:** the disclosure and the folder hint appear before the picker; a backup with the Node port shows the returned file name and sets `lastBackupAt`; a cancelled pick shows no error; a storage error shows the G7 message; About shows the backup sentence; onboarding shows it once, at its step.
+- [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest BackupSheet Settings Onboarding`. Expected: FAIL.
+- [ ] **Step 3: Implement** (skill `frontend-design`).
+- [ ] **Step 4: Run to verify they pass.** Same command.
+- [ ] **Step 5: C1-C3.** Normal risk.
+- [ ] **Step 6: C4.** Message: `Add the backup sheet and the backup sentence in About and onboarding (Phase 7 T20b, F-21, doc 16 §8)`.
 
 ---
 
@@ -869,7 +893,7 @@ export interface RecoveryService {
 - Create: `code/src/app/screens/data/RestoreSheet.tsx`
 - Test: `code/src/app/screens/data/__tests__/RestoreSheet.test.tsx`
 
-- A self-contained sheet with an `onClose` prop (Task 20 opens it). File first, then a sheet with the file's date, transaction count and schema version, then the prototype's warning (2724) and the G7 confirm label (P1-37). The destructive button is never shown before the metadata. On success: `reload()` and Home. On refusal: the G7 reason, and the screen stays as it was.
+- A self-contained sheet with an `onClose` prop (Task 20a opens it). File first, then a sheet with the file's date, transaction count and schema version, then the prototype's warning (2724) and the G7 confirm label (P1-37). The destructive button is never shown before the metadata. On success: `reload()` and Home. On refusal: the G7 reason, and the screen stays as it was.
 
 - [ ] **Step 0: C0.**
 - [ ] **Step 1: Write the failing tests:** no destructive button before a file is chosen; the sheet shows date, count and version; confirm restores D-06 into a D-02 app and Home shows D-06's figure; a newer backup shows "This backup was created by a newer version" and changes nothing; a corrupt or cut file shows its reason; cancel at each step writes nothing.
@@ -905,10 +929,10 @@ export interface RecoveryService {
 - Create: `code/src/app/screens/data/ImportScreen.tsx`, `code/src/app/viewmodels/importModel.ts`
 - Test: `code/src/app/screens/data/__tests__/ImportScreen.test.tsx`
 
-- Pick one to five files → preview (new, already here, invalid with row number and reason, warnings) → confirm → the prototype result (2728-2732: "Rows read", "Already here — skipped", "Added", and its body line) with real numbers. "Export the failures" when there are invalid rows. A long invalid list is a `FlatList`. Leaving the screen calls `csv.discard(token)`.
+- Pick one to five files → preview (new, already here, invalid with row number and reason, warnings) → confirm → the prototype result (2728-2732: "Rows read", "Already here — skipped", "Added", and its body line) with real numbers. "Export the failures" when there are invalid rows. A long invalid list is a `FlatList`. Leaving the screen calls `csv.discard(token)`. **Owns the cap hint** (D-C2): an `amount_too_large` row shows its reason and "The most is {max}.", with `{max}` filled from `MAX_ENTRY_PAISE` through `src/app/format/` in `importModel.ts`.
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** the D-16 "unknown account" file (Task 26a) shows "Row 7" and its reason before any write; confirm with only invalid rows is disabled; a valid file shows the right new and skipped counts, then the result; a second import shows "Added 0"; `import_stale` shows its message and writes nothing; "Export the failures" writes a file; leaving the screen discards the held texts.
+- [ ] **Step 1: Write the failing tests:** the D-16 "unknown account" file (Task 26a) shows "Row 7" and its reason before any write; confirm with only invalid rows is disabled; a valid file shows the right new and skipped counts, then the result; a second import shows "Added 0"; `import_stale` shows its message and writes nothing; "Export the failures" writes a file; leaving the screen discards the held texts; a row above the cap shows "The most is ₹99,99,99,999.99." (formatted by the app's money formatter, not by `errors.ts`).
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest ImportScreen`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -941,10 +965,10 @@ export interface RecoveryService {
 - Create: `code/src/app/screens/recovery/RecoveryScreen.tsx`, `code/src/app/screens/recovery/NewerVersionScreen.tsx`
 - Test: `code/src/app/screens/recovery/__tests__/RecoveryScreen.test.tsx`, `NewerVersionScreen.test.tsx`
 
-- Recovery: the G7 explanation, then three actions in order (doc 14 §9). Each action states what it does before it runs. Reset needs the typed word. Newer-version: the doc 27 §1 line and nothing that writes. Both work with no services tree (they receive `RecoveryService` only).
+- Recovery: the G7 explanation, then three actions in order (doc 14 §9). Each action states what it does before it runs. Salvage uses `recovery.pickFolder`; restore uses `recovery.pickBackup`, then shows the file's date, transaction count and schema version from `recovery.inspect` before the confirm (as Task 21, P1-37), and passes the inspected checksum to `restoreFromBackup`. Reset needs the typed word. Newer-version: the doc 27 §1 line and nothing that writes. Both work with no services tree (they receive `RecoveryService` only).
 
 - [ ] **Step 0: C0.**
-- [ ] **Step 1: Write the failing tests:** the three actions appear in order; salvage writes files and names any unread table; restore from a valid backup reloads into Home; a bad backup keeps the screen and the data; reset needs the word; the newer screen has no button that writes.
+- [ ] **Step 1: Write the failing tests:** the three actions appear in order; restore shows date, count and version before any destructive button; salvage writes files and names any unread table; restore from a valid backup reloads into Home; a bad backup keeps the screen and the data; reset needs the word; the newer screen has no button that writes.
 - [ ] **Step 2: Run to verify they fail.** Run: `cd code && npx jest RecoveryScreen NewerVersionScreen`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run to verify they pass.** Same command.
@@ -1030,7 +1054,7 @@ export interface RecoveryService {
 
 ---
 
-### Task 30: App startup states, navigation and the screen-state sweep — inline · Group I
+### Task 30: App startup states, navigation and the screen-state sweep — inline · Group J
 
 **Files:**
 - Modify: `code/App.tsx` (render `RecoveryScreen` or `NewerVersionScreen` from `StartupOutcome`; the plain-text line goes), the Settings stack navigator (`YourData`, `ImportReview`)
@@ -1046,7 +1070,7 @@ export interface RecoveryService {
 
 ---
 
-### Task 31: Polish and accessibility review — dispatch (reviewer, sonnet, high), fixes inline or by a worker · Group J
+### Task 31: Polish and accessibility review — dispatch (reviewer, sonnet, high), fixes inline or by a worker · Group K
 
 - `design-taste-frontend` (app-screen mode) over Tasks 20-25 against the briefs: hierarchy, the critical colour and its contrast in all 16 pairs (P1-57), 200 % text on 360 dp, screen-reader labels for row numbers and reasons, progress announcements. Fixes follow F4 (a RED test where behaviour changes).
 - [ ] **C0-C4.** Message: `Polish Phase 7 screens and fix accessibility findings (Phase 7 T31)`.
@@ -1074,7 +1098,7 @@ Log: `docs/build/tasks/P7-close.md`.
    - **27 Backup and restore:** back up (the download), see "Last one: {date}"; a pending Undo still works after the backup; add a transaction; restore the file (upload): the metadata sheet, then confirm; Home shows the earlier figure (hand sum); Undo is gone.
    - **28 CSV:** export everything and a period; import the export into the same app (all skipped, "Added 0"); import a hand-edited file with an unknown account ID (row and reason shown, nothing written); export the failures.
    - **29 Erase:** backup prompt; disabled until "erase everything"; Home empty with no negative figure; custom categories remain.
-   - **30 Amount bound:** typing past the cap on the keypad and in the limit sheet is refused with the G7 message.
+   - **30 Amount bound:** on the keypad and in the limit sheet, digits past the cap are not accepted (the existing silent cap, `typedDigitCap`; no message); importing a CSV with one row above the cap shows that row with the `amount_too_large` reason and the hint "The most is {max}.", and nothing is written until confirm (which then skips that row).
    The recovery and newer-version screens are covered by Jest only (a damaged database cannot be made from the web UI). A REAL failure is fixed with a RED test first, re-reviewed and re-checked; a web-only issue is logged only. Two failed attempts at one failure: stop and report.
 5. **Quiet perf re-measure.** On a quiet machine, `npm run perf`; record the Phase 7 timings and the Phase 5 rows in a table as in P5-close.
 6. **Sign-off.** Under the owner's authorisation, Phase 7 counts as signed off once every task passes check and review, the browser check passes and the reviews' HIGH findings are fixed. Record it in PROGRESS.md, with the owner questions taken by default under "REVIEW WHEN AWAKE". **No merge to `main`.**
@@ -1117,7 +1141,7 @@ Two reviews of the first draft, both "changes needed". F = feasibility (sonnet, 
 - **F-M B-FORMAT and `₹` in `errors.ts`.** Accepted: Tasks 2 and 7 and OQ7-2 keep figures out of messages; the screen fills a hint through `src/app/format/`.
 - **F-M no list or file-time API in `expo-sqlite` 58; `deleteDatabaseAsync` throws if missing or open.** Accepted: Task 9 drops `list` for `exists` by known name; PL7-15 ages copies by `last_migration_at`; `remove` closes first and swallows "missing" (PL7-28, also used by reset).
 - **F-M `createFile(name, null)` and renamed files; CSV MIME types.** Accepted: PL7-6, Task 14 (explicit MIME, returned name, extra CSV types); the Node port imitates ` (1)` (Task 11); the ".partial replace" step is gone with the rename.
-- **F-M Android 11+ picker roots.** Accepted: G7 folder hint (Task 7, OQ7-7), Task 20 test, close step 7 phone check.
+- **F-M Android 11+ picker roots.** Accepted: G7 folder hint (Task 7, OQ7-7), Task 20b test, close step 7 phone check.
 - **F-M NET rule gaps.** Accepted: `createDownloadTask` and `.upload(` added (Task 1).
 - **F-L 64 MiB may run out of memory.** Accepted: 32 MiB with a phone measurement (PL7-12).
 - **F-L Task 3 signature.** Accepted: `seedDefaults` in `deps` (Task 3, PL7-27; same as D-L13).
@@ -1140,6 +1164,10 @@ Two reviews of the first draft, both "changes needed". F = feasibility (sonnet, 
 - **D-L14 EX-13; a back whose parent row is invalid.** Accepted: EX-13 (Task 32); `parent_invalid` (PL7-11j, Task 8b).
 
 - **D-V1 (verifier, HIGH, found in revision 1): staging had no system rows.** `ddlFor` creates tables only and `loadSnapshot` skipped the four system rows, so any backup with a start, correction or outside move failed the deferred foreign-key check, and the recovery copy would install a database with no system rows and a placeholder `app_meta`. Second fault: the system rows carry each device's first-launch time (`systemSeedStatements(at)`), so `portableDump(live) === portableDump(staging)` would abort every restore from another phone. The tests missed it because Task 10 loaded into an `initializeDatabase`-seeded target and the fixtures share one clock. **Changed:** PL7-5 and Task 16 `stage` seed the system rows with `systemSeedStatements`; `loadSnapshot` checks the file's system rows on their fixed fields and skips them (PL7-4, Task 10); PL7-18 blanks the system rows' timestamps in `portableDump`, so T-75 and the replace compare ignore them; Task 18b writes the live `install_id` and `canonical_version` back after the copy; Tasks 10, 16 and 18b test a restore through the real `stage` path of a backup made on an install with a different first-launch time.
+
+- **D-C1 (copy brief §7.5): an over-cap amount cannot be typed.** The keypad and the limit sheet drop extra digits and the calculator caps its results, so the proposed browser group 30 tested a message that cannot appear. **Changed:** browser group 30 now checks the silent cap and the CSV-import path; Task 2 states where `amount_too_large` can appear (CSV import, programmatic calls; never restore).
+- **D-C2 (copy brief §7.5): three copy items had no owner.** **Changed:** Task 20 is split: 20a (Your data screen, Settings row; Group I) and 20b (BackupSheet, About and onboarding sentence; Group H), 3 source files each; the cap hint "The most is {max}." belongs to Task 23 (import reasons). Groups I-K re-ordered (Task 30 to J, Task 31 to K).
+- **D-C3 (copy brief §7.5): recovery could not show restore details.** `RecoveryService` had no picker and no inspect. **Changed:** Task 18b adds `pickFolder`, `pickBackup` and `inspect`, with tests; Task 25 shows date, count and version before the confirm.
 
 Disagreed: none in substance. One adaptation: D-H1's marker uses an allowed `event` value and does not rely on the safety copy's presence (reason above).
 
