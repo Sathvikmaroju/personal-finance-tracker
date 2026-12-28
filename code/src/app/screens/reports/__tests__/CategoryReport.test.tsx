@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Dimensions } from 'react-native';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { ReportReadUnstableError, type CategoryReport } from '../../../../application/reportService';
@@ -96,13 +96,24 @@ function rowPaise(label: string): number {
 }
 
 const rowButtons = () => screen.queryAllByRole('button', { name: /^₹[\d,.]+ (spent|came back), / });
-const rowSum = () => rowButtons().reduce((sum, b) => sum + rowPaise(b.props.accessibilityLabel as string), 0);
 
 function heroPaise(): number {
   const text = String(screen.getByTestId('category-hero').props.children);
   const match = /^(−?)₹([\d,]+)(?:\.(\d\d))?$/.exec(text)!;
   const value = Number(match[2]!.replace(/,/g, '')) * 100 + Number(match[3] ?? 0);
   return match[1] ? -value : value;
+}
+
+/** Every row the list holds, mounted or not (the DrillList precedent): the FlatList mounts only its first window. */
+const listed = (): { type: string; row?: { label: string; amount: string } }[] => screen.getByTestId('category-list').props.data;
+const listedLabels = () => listed().filter((i) => i.type === 'row').map((i) => i.row!.label);
+const listedSum = () => listedLabels().reduce((sum, label) => sum + rowPaise(label), 0);
+
+/** The mounted rows are the list's first rows, in order: what is in `data` is what is rendered. */
+function expectMountedRowsAreListed() {
+  const mounted = rowButtons().map((b) => b.props.accessibilityLabel as string);
+  expect(mounted.length).toBeGreaterThan(0);
+  expect(mounted).toEqual(listedLabels().slice(0, mounted.length));
 }
 
 async function loadAll() {
@@ -119,12 +130,17 @@ describe('CategoryReportScreen (S-32)', () => {
     const { navigation } = await renderScreen(services, food.id, JULY);
     expect(await screen.findByRole('header', { name: 'Food & Groceries in Jul 2026' })).toBeOnTheScreen();
     await loadAll();
-    expect(rowButtons().length).toBeGreaterThan(5);
-    expect(rowSum()).toBe(heroPaise());
-    expect(screen.getByRole('header', { name: `${rowButtons().length} transactions` })).toBeOnTheScreen();
+    expect(listedLabels().length).toBeGreaterThan(5);
+    expect(listedSum()).toBe(heroPaise());
+    expect(screen.getByRole('header', { name: `${listedLabels().length} transactions` })).toBeOnTheScreen();
     expect(navigation.setOptions).toHaveBeenCalledWith({ title: 'Food & Groceries' });
     expect(screen.queryByText(/₹[\d,.]+\s?k\b/i)).toBeNull();
     expect(screen.queryByLabelText(/₹[\d,.]+\s?k\b/i)).toBeNull();
+    // The two queries above see mounted rows only; this covers every row.
+    for (const { row } of listed().filter((i) => i.type === 'row')) {
+      expect(`${row!.label} ${row!.amount}`).not.toMatch(/\dk\b|\d\s?k\b/i);
+    }
+    expectMountedRowsAreListed();
   });
 
   it('pages with "Load more": all 60 rows sum to the hero', async () => {
@@ -132,10 +148,11 @@ describe('CategoryReportScreen (S-32)', () => {
     for (let i = 0; i < 60; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 6) + 1).padStart(2, '0')}`, 10 + i);
     await renderScreen(w.services, w.category);
     expect(await screen.findByRole('header', { name: '60 transactions' })).toBeOnTheScreen();
-    expect(rowButtons()).toHaveLength(50);
+    expect(listedLabels()).toHaveLength(50);
     await loadAll();
-    expect(rowButtons()).toHaveLength(60);
-    expect(rowSum()).toBe(heroPaise());
+    expect(listedLabels()).toHaveLength(60);
+    expect(listedSum()).toBe(heroPaise());
+    expectMountedRowsAreListed();
   });
 
   it('a failed page keeps the rows and Retry loads it', async () => {
@@ -146,9 +163,10 @@ describe('CategoryReportScreen (S-32)', () => {
     await renderScreen({ ...w.services, reports: { ...w.services.reports, drillDown } }, w.category);
     await fireEvent.press(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('More transactions could not be loaded.')).toBeOnTheScreen();
-    expect(rowButtons()).toHaveLength(50);
+    expect(listedLabels()).toHaveLength(50);
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    expect(rowButtons()).toHaveLength(51);
+    expect(listedLabels()).toHaveLength(51);
+    expectMountedRowsAreListed();
   });
 
   it('money back in July on a June purchase appears under its category, negative with its note', async () => {
@@ -324,10 +342,11 @@ describe('CategoryReportScreen (S-32)', () => {
     await act(async () => resolveReload(newer));
     await act(async () => resolvePage?.(stale));
     expect(drillDown).not.toHaveBeenCalled();
-    const labels = rowButtons().map((b) => b.props.accessibilityLabel as string);
+    const labels = listedLabels();
     // The reloaded page 1: today's row and the whole of 2 Aug.
     expect(labels).toHaveLength(51);
     expect(new Set(labels).size).toBe(51);
+    expectMountedRowsAreListed();
   });
 
   it('a day header shows its date only, no total', async () => {
@@ -389,5 +408,94 @@ describe('CategoryReportScreen (S-32)', () => {
     await screen.findByRole('header', { name: '0 transactions' });
     await act(async () => navigation.focus());
     expect(category).toHaveBeenCalledTimes(1);
+  });
+
+  it('200 rows: they sit in a FlatList that mounts only its first window', async () => {
+    const w = await world();
+    for (let i = 0; i < 200; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 6) + 1).padStart(2, '0')}`, 1);
+    await renderScreen(w.services, w.category);
+    await screen.findByRole('header', { name: '200 transactions' });
+    await loadAll();
+    expect(listedLabels()).toHaveLength(200);
+    expect(rowButtons().length).toBeGreaterThan(0);
+    expect(rowButtons().length).toBeLessThanOrEqual(12);
+    expect(screen.getByTestId('category-list').props).toMatchObject({ initialNumToRender: 12, maxToRenderPerBatch: 10, windowSize: 7 });
+  });
+
+  it('the end of the list asks for the next page; after a failed page only Retry asks again', async () => {
+    const w = await world();
+    // Ten a day over twelve days, so a page of 50 ends where a day ends (as in DrillList).
+    for (let i = 0; i < 120; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 12) + 1).padStart(2, '0')}`, 1);
+    const drillDown = jest.fn(w.services.reports.drillDown);
+    await renderScreen({ ...w.services, reports: { ...w.services.reports, drillDown } }, w.category);
+    await screen.findByRole('header', { name: '120 transactions' });
+    const endReached = () => fireEvent(screen.getByTestId('category-list'), 'endReached');
+    await endReached();
+    expect(listedLabels()).toHaveLength(100);
+    drillDown.mockRejectedValueOnce(new Error('gone'));
+    await endReached();
+    expect(await screen.findByText('More transactions could not be loaded.')).toBeOnTheScreen();
+    await endReached();
+    expect(drillDown).toHaveBeenCalledTimes(2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(listedLabels()).toHaveLength(120);
+  });
+
+  it('asks for the next page once when the end is reached twice before it arrives', async () => {
+    const w = await world();
+    for (let i = 0; i < 120; i += 1) await spend(w.services, w.account, w.category, `2026-08-${String((i % 12) + 1).padStart(2, '0')}`, 1);
+    const drillDown = jest.fn(w.services.reports.drillDown);
+    await renderScreen({ ...w.services, reports: { ...w.services.reports, drillDown } }, w.category);
+    await screen.findByRole('header', { name: '120 transactions' });
+    const view = screen.getByTestId('category-list');
+    await act(async () => {
+      view.props.onEndReached();
+      view.props.onEndReached();
+    });
+    expect(listedLabels()).toHaveLength(100);
+    expect(drillDown).toHaveBeenCalledTimes(1);
+  });
+
+  const BAR = /, ₹[\d,.]+ of ₹/;
+
+  it.each([
+    ['under', 1000, '₹300 left', '₹700 of ₹1,000, 70 per cent'],
+    ['over', 500, '₹200 over', '₹700 of ₹500, 140 per cent, ₹200 over'],
+  ])('a category %s its limit shows the limit section, with the hero as its spent', async (_name, limit, sub, spoken) => {
+    const w = await world();
+    await spend(w.services, w.account, w.category, '2026-08-02', 700);
+    unwrap(await w.services.limits.set(w.category, paise(limit * 100)));
+    await renderScreen(w.services, w.category);
+    const bar = await screen.findByLabelText(`${w.name}, ${spoken}`);
+    expect(screen.getByText(`Limit ₹${limit.toLocaleString('en-IN')}`)).toBeOnTheScreen();
+    expect(screen.getByText(sub)).toBeOnTheScreen();
+    expect(within(bar).getByText('₹700')).toBeOnTheScreen();
+    expect(screen.getByTestId('category-hero')).toHaveTextContent('₹700');
+    expect(screen.getByTestId('limit-marker', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: BAR })).toBeNull();
+    const headers = screen.getAllByRole('header').map((h) => h.props.children);
+    expect(headers.indexOf('Limit')).toBe(headers.indexOf(`${w.name} in Aug 2026`) + 1);
+  });
+
+  it('money back comes off the limit section as it does off the hero', async () => {
+    const w = await world();
+    const purchase = await spend(w.services, w.account, w.category, '2026-08-02', 700);
+    unwrap(await w.services.transactions.recordMoneyBack(purchase, paise(20000), '2026-08-05', w.account));
+    unwrap(await w.services.limits.set(w.category, paise(100000)));
+    await renderScreen(w.services, w.category);
+    const bar = await screen.findByLabelText(`${w.name}, ₹500 of ₹1,000, 50 per cent`);
+    expect(within(bar).getByText('₹500')).toBeOnTheScreen();
+    expect(screen.getByTestId('category-hero')).toHaveTextContent('₹500');
+    expect(screen.getByText('₹500 left')).toBeOnTheScreen();
+  });
+
+  it('a category with no limit has no limit section', async () => {
+    const w = await world();
+    await spend(w.services, w.account, w.category, '2026-08-02', 700);
+    await renderScreen(w.services, w.category);
+    await screen.findByTestId('category-hero');
+    expect(screen.queryByRole('header', { name: 'Limit' })).toBeNull();
+    expect(screen.queryByLabelText(BAR)).toBeNull();
+    expect(screen.queryByTestId('limit-marker', { includeHiddenElements: true })).toBeNull();
   });
 });

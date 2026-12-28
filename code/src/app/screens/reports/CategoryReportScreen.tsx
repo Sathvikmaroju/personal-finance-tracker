@@ -1,6 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { CategoryReport } from '../../../application/reportService';
 import type { TransactionCursor, TransactionPage } from '../../../application/transactionQueryService';
 import type { Account, Category, CategoryId } from '../../../domain/entities';
@@ -9,11 +9,13 @@ import type { MonthKey } from '../../../domain/reports';
 import { Button } from '../../components/Button';
 import { DayHeader } from '../../components/DayHeader';
 import { EmptyState } from '../../components/EmptyState';
+import { LimitBar } from '../../components/LimitBar';
 import { MonthColumns } from '../../components/MonthColumns';
 import { RevisedChip } from '../../components/RevisedChip';
 import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { ReportRoutes } from '../../navigation/routes';
+import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildCategoryReportModel, COLUMNS_CAPTION, LOAD_MORE, MORE_FAILED } from '../../viewmodels/categoryReportModel';
@@ -41,16 +43,24 @@ interface Loaded {
 
 type More = 'idle' | 'loading' | 'error';
 
+/** DrillList's settings (doc 21): a first screen of rows, then small batches. */
+const INITIAL_RENDER = 12;
+const RENDER_BATCH = 10;
+const WINDOW = 7;
+/** ScreenBody's centred column (brief §2.4). */
+const MAX_WIDTH = 560;
+
 /**
- * S-32: one category in one month, its six month columns and the transactions that add up to the figure. It reads again
+ * S-32: one category in one month, its limit, its six month columns and the transactions that add up to the figure. It reads again
  * after a write, and on focus only when the data or the date changed, back at the first page; a return with no change
  * keeps the pages and the scroll position. A column opens that month as a new screen, so Back returns
- * to this one (PC4-19). A failed read shows Error with Retry and drops the old figure; a category that is gone (merged or
+ * to this one (PC4-19). The rows are a FlatList under all of that (Phase 4 M4). A failed read shows Error with Retry and drops the old figure; a category that is gone (merged or
  * deleted) goes back instead. Nothing here throws.
  */
 export function CategoryReportScreen({ navigation, route }: Props) {
   const { reports, categories, accounts, preferences, clock } = useServices();
   const { colors, type, space } = useTheme();
+  const bottomClearance = useBottomClearance();
   const { month, categoryId } = route.params;
   const monthKey = typeof month === 'string' ? month : month.month;
   const [data, setData] = useState<Loaded | null>(null);
@@ -60,6 +70,8 @@ export function CategoryReportScreen({ navigation, route }: Props) {
   /** A newer load makes every older answer stale, a late failure and a late page included. */
   const generation = useRef(0);
   const paging = useRef(false);
+  /** True after a failed page: the list asks for no more by itself until the user presses Retry. */
+  const pageFailed = useRef(false);
   /** True while a read is in flight: a page asked for then would join the old cursor to the new rows. */
   const loading = useRef(false);
   /** The next page's cursor, set with the rows it follows. */
@@ -69,6 +81,7 @@ export function CategoryReportScreen({ navigation, route }: Props) {
   const load = useCallback(async (isLatest: () => boolean) => {
     ++generation.current;
     paging.current = false;
+    pageFailed.current = false;
     loading.current = true;
     try {
       const [report, categoryList, accountList, prefs] = await Promise.all([
@@ -133,10 +146,12 @@ export function CategoryReportScreen({ navigation, route }: Props) {
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  const loadMore = async () => {
+  const loadMore = async (retry: boolean) => {
     const query = data?.report.spent.drillQuery;
     const cursor = cursorRef.current;
     if (!query || !cursor || paging.current || loading.current) return;
+    if (pageFailed.current && !retry) return;
+    pageFailed.current = false;
     paging.current = true;
     const mine = generation.current;
     setMore('loading');
@@ -160,7 +175,10 @@ export function CategoryReportScreen({ navigation, route }: Props) {
       );
       setMore('idle');
     } catch {
-      if (mine === generation.current) setMore('error');
+      if (mine === generation.current) {
+        pageFailed.current = true;
+        setMore('error');
+      }
     } finally {
       if (mine === generation.current) paging.current = false;
     }
@@ -197,8 +215,10 @@ export function CategoryReportScreen({ navigation, route }: Props) {
   if (data === null || model === null) return showSkeleton ? <CategorySkeleton /> : null;
 
   const caption = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight } as const;
-  return (
-    <ScreenBody>
+  const { limit } = model;
+  // Everything above the rows. The rows carry their own 16 dp margin, so only the header and the footer are padded.
+  const header = (
+    <View style={{ paddingHorizontal: space[16], paddingTop: space[16], paddingBottom: space[12], gap: space[24] }}>
       <View style={{ gap: space[8] }}>
         <Text accessibilityRole="header" style={caption}>
           {model.heroLabel}
@@ -217,6 +237,21 @@ export function CategoryReportScreen({ navigation, route }: Props) {
         {model.revisedKey === null ? null : <RevisedChip key={model.revisedKey} />}
       </View>
 
+      {limit === null ? null : (
+        <Section title="Limit">
+          <LimitBar
+            name={limit.name}
+            amountText={limit.amountText}
+            sub={limit.sub}
+            fill={limit.fill}
+            markerAt={limit.markerAt}
+            over={limit.over}
+            warn={false}
+            accessibilityLabel={limit.label}
+          />
+        </Section>
+      )}
+
       <MonthColumns
         columns={model.columns}
         caption={COLUMNS_CAPTION}
@@ -226,31 +261,52 @@ export function CategoryReportScreen({ navigation, route }: Props) {
         }}
       />
 
-      <Section title={model.listTitle}>
-        {model.emptyText !== null ? (
-          <EmptyState message={model.emptyText} />
+      <Section title={model.listTitle}>{null}</Section>
+    </View>
+  );
+
+  return (
+    <FlatList
+      testID="category-list"
+      style={{ flex: 1, backgroundColor: colors.bg }}
+      contentContainerStyle={[styles.column, { paddingBottom: bottomClearance + space[16] }]}
+      data={items}
+      keyExtractor={(item) => item.key}
+      renderItem={({ item }) =>
+        item.type === 'day' ? (
+          <DayHeader label={item.label} paddingTop={space[12]} />
         ) : (
-          // The built rows and day headers carry their own 16 dp margin, so they step out of the body's padding.
-          <View style={{ marginHorizontal: -space[16] }}>
-            {items.map((item) =>
-              item.type === 'day' ? (
-                <DayHeader key={item.key} label={item.label} paddingTop={space[12]} />
-              ) : (
-                <TransactionRow key={item.key} row={item.row} first={item.first} last={item.last} onPress={openDetail} />
-              ),
+          <TransactionRow row={item.row} first={item.first} last={item.last} onPress={openDetail} />
+        )
+      }
+      ListHeaderComponent={header}
+      ListEmptyComponent={
+        model.emptyText === null ? undefined : (
+          <View style={{ paddingHorizontal: space[16] }}>
+            <EmptyState message={model.emptyText} />
+          </View>
+        )
+      }
+      ListFooterComponent={
+        data.page.nextCursor === null ? undefined : (
+          <View style={{ paddingHorizontal: space[16], paddingTop: space[12] }}>
+            {more === 'error' ? (
+              <View accessibilityLiveRegion="polite" style={{ gap: space[12], alignItems: 'center' }}>
+                <Text style={caption}>{MORE_FAILED}</Text>
+                <Button label="Retry" variant="secondary" fullWidth={false} onPress={() => void loadMore(true)} />
+              </View>
+            ) : (
+              <Button label={LOAD_MORE} variant="secondary" onPress={() => void loadMore(true)} disabled={more === 'loading'} />
             )}
           </View>
-        )}
-        {data.page.nextCursor === null ? null : more === 'error' ? (
-          <View accessibilityLiveRegion="polite" style={{ gap: space[12], alignItems: 'center' }}>
-            <Text style={caption}>{MORE_FAILED}</Text>
-            <Button label="Retry" variant="secondary" fullWidth={false} onPress={() => void loadMore()} />
-          </View>
-        ) : (
-          <Button label={LOAD_MORE} variant="secondary" onPress={() => void loadMore()} disabled={more === 'loading'} />
-        )}
-      </Section>
-    </ScreenBody>
+        )
+      }
+      onEndReached={() => void loadMore(false)}
+      onEndReachedThreshold={0.6}
+      initialNumToRender={INITIAL_RENDER}
+      maxToRenderPerBatch={RENDER_BATCH}
+      windowSize={WINDOW}
+    />
   );
 }
 
@@ -277,4 +333,5 @@ function CategorySkeleton() {
 
 const styles = StyleSheet.create({
   figures: { fontVariant: ['tabular-nums'] },
+  column: { width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center' },
 });
