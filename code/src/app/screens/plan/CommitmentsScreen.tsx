@@ -2,9 +2,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { storageError } from '../../../domain/errors';
-import { refundSummary } from '../../../domain/linked';
 import type { Result } from '../../../domain/result';
-import type { TransactionId } from '../../../domain/entities';
+import type { CommitmentId, TransactionId } from '../../../domain/entities';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { LoadingSkeleton, type SkeletonBar } from '../../components/LoadingSkeleton';
@@ -14,6 +13,7 @@ import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { useToast } from '../../components/ToastHost';
 import { formatDate } from '../../format/dates';
 import type { PlanRoutes } from '../../navigation/routes';
+import { readCandidateRows } from '../../readCandidateRows';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
@@ -27,7 +27,7 @@ import {
   type BillRow,
   type OverdueTarget,
 } from '../../viewmodels/commitmentsModel';
-import { buildRowModel, type TransactionRowModel } from '../../viewmodels/transactionListModel';
+import type { TransactionRowModel } from '../../viewmodels/transactionListModel';
 import { useAddSheet } from '../add/AddSheetHost';
 
 /** Route `Commitments` (S-23, title "Regular bills"), on the Plan and Settings stacks. */
@@ -107,38 +107,12 @@ export function CommitmentsScreen({ navigation }: Props) {
     setMessage(null);
     setCandidates(null);
     try {
-      const [found, accountList, categoryList, prefs] = await Promise.all([
-        commitments.linkCandidates(commitmentId, occurrence.dueDate),
-        accounts.listUser(true),
-        categories.list({ includeSystem: true }),
-        preferences.get(),
-      ]);
-      const details = await Promise.all(found.map((t) => transactionQuery.getDetail(t.id)));
-      if (mine !== sheetRead.current) return;
-      const accountMap = new Map(accountList.map((a) => [a.id, a] as const));
-      const categoryMap = new Map(categoryList.map((c) => [c.id, c] as const));
-      setCandidates(
-        details.flatMap((d) =>
-          d === null
-            ? []
-            : [
-                buildRowModel(d.transaction, {
-                  accounts: accountMap,
-                  categories: categoryMap,
-                  payeeNames: d.payeeNames,
-                  parentOf: {},
-                  // `getDetail` already holds the row's backs, so the "Came back" badge costs no read.
-                  refunds:
-                    d.transaction.kind === 'out' && d.backs.length > 0
-                      ? { [d.transaction.id]: refundSummary(d.transaction.amount, d.backs) }
-                      : {},
-                  hideAll: prefs.hideAll,
-                  showNotes: prefs.showNotes,
-                  today: clock.today(),
-                }),
-              ],
-        ),
+      const found = await readCandidateRows(
+        { commitments, accounts, categories, preferences, transactionQuery, clock },
+        commitmentId,
+        occurrence.dueDate,
       );
+      if (mine === sheetRead.current) setCandidates(found);
     } catch {
       if (mine === sheetRead.current) setMessage(LOAD_FAILED);
     }

@@ -3,7 +3,9 @@
  * only. It does no financial arithmetic (REPORT-ARITH); statuses come from `CommitmentService.list()`.
  */
 import type { CommitmentSummary } from '../../application/commitmentService';
+import type { TransactionDetail } from '../../application/transactionQueryService';
 import { SYSTEM_IDS, type Account, type AccountId, type Category, type CategoryId, type CommitmentId } from '../../domain/entities';
+import { refundSummary } from '../../domain/linked';
 import type { Money } from '../../domain/money';
 import { periodRange } from '../../domain/periods';
 import type { Cadence, OccurrenceView } from '../../domain/planning';
@@ -12,6 +14,7 @@ import type { OverdueOccurrence } from '../components/OverdueSheet';
 import { formatDate } from '../format/dates';
 import { formatMoneyRow } from '../format/money';
 import type { AddPreset } from './addSheetModel';
+import { buildRowModel, type RowContext, type TransactionRowModel } from './transactionListModel';
 
 export const BILLS_SECTION = 'Every regular bill';
 export const BILLS_NOTE =
@@ -70,42 +73,60 @@ function status({ commitment, current, overdue }: CommitmentSummary, today: IsoD
   }
 }
 
-function target(summary: CommitmentSummary, date: OccurrenceView, input: BillsInput): OverdueTarget {
+/** The Plan hub, this list and the bill screen build every overdue sheet and its add-sheet preset with this. */
+export function overdueTarget(
+  summary: CommitmentSummary,
+  date: OccurrenceView,
+  { accounts, today, periodStart }: Pick<BillsInput, 'accounts' | 'today'> & { periodStart: IsoDate },
+): OverdueTarget {
   const { commitment: c, payeeName } = summary;
   const dueNow = date.status === 'dueNow';
-  const shared = {
-    dueDate: date.dueDate,
-    beforeThisPeriod: date.dueDate < periodRange('this', input.today, input.monthStartDay).start,
-    dueNow,
-  };
+  const shared = { dueDate: date.dueDate, beforeThisPeriod: date.dueDate < periodStart, dueNow };
   const bill = { commitmentId: c.id, dueDate: date.dueDate, name: c.name, alreadyPaid: false };
-  const fromId = c.accountId ?? undefined;
+  // A field the bill does not have is left out of the preset.
+  const fromId = c.accountId === null ? {} : { fromId: c.accountId };
   return {
     commitmentId: c.id,
     name: c.name,
-    title: dueNow ? `${c.name} · due now` : `${c.name} · was due ${formatDate(date.dueDate, input.today, { relative: false })}`,
+    title: dueNow ? `${c.name} · due now` : `${c.name} · was due ${formatDate(date.dueDate, today, { relative: false })}`,
     occurrence:
       c.kind === 'move'
-        ? { ...shared, kind: 'move', toAccountName: accountName(c.toAccountId, input.accounts) }
+        ? { ...shared, kind: 'move', toAccountName: accountName(c.toAccountId, accounts) }
         : { ...shared, kind: 'out', hasPayee: c.payeeId !== null },
     preset:
       c.kind === 'move'
-        ? { chip: 'Moved', amount: date.expected, fromId, toId: c.toAccountId ?? undefined, bill }
+        ? { chip: 'Moved', amount: date.expected, ...fromId, ...(c.toAccountId === null ? {} : { toId: c.toAccountId }), bill }
         : {
             chip: 'Spent',
             amount: date.expected,
-            categoryId: c.categoryId ?? undefined,
-            fromId,
-            payeeName: payeeName ?? undefined,
+            ...(c.categoryId === null ? {} : { categoryId: c.categoryId }),
+            ...fromId,
+            ...(payeeName === null ? {} : { payeeName }),
             bill,
           },
   };
+}
+
+/** A payment drawn as a transaction row: a link candidate, or a matched payment of the bill screen. */
+export function buildPaymentRow(
+  detail: TransactionDetail,
+  ctx: Pick<RowContext, 'accounts' | 'categories' | 'hideAll' | 'showNotes' | 'today'>,
+): TransactionRowModel {
+  const row = detail.transaction;
+  return buildRowModel(row, {
+    ...ctx,
+    payeeNames: detail.payeeNames,
+    parentOf: {},
+    // `getDetail` already holds the row's backs, so the "Came back" badge costs no read.
+    refunds: row.kind === 'out' && detail.backs.length > 0 ? { [row.id]: refundSummary(row.amount, detail.backs) } : {},
+  });
 }
 
 const figure = (amount: Money) => formatMoneyRow(amount, 'none');
 
 /** The rows keep the service's order: bills that are on first, then by name (ND5-14). */
 export function buildBillRows(input: BillsInput): BillRow[] {
+  const periodStart = periodRange('this', input.today, input.monthStartDay).start;
   return input.bills.map((summary) => {
     const { commitment: c, current, overdue, payeeName } = summary;
     const who =
@@ -119,7 +140,7 @@ export function buildBillRows(input: BillsInput): BillRow[] {
       sub: [CADENCE[c.cadence], who, status(summary, input.today)].filter(Boolean).join(' · '),
       amount: figure(c.expected),
       overdue: c.isActive && overdue.length > 0,
-      action: c.isActive && open !== undefined ? target(summary, open, input) : null,
+      action: c.isActive && open !== undefined ? overdueTarget(summary, open, { ...input, periodStart }) : null,
     };
   });
 }

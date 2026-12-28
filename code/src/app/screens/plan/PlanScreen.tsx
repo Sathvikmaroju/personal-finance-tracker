@@ -17,13 +17,14 @@ import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { useToast } from '../../components/ToastHost';
 import { formatDate } from '../../format/dates';
 import type { PlanStackParamList } from '../../navigation/routes';
+import { readCandidateRows } from '../../readCandidateRows';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { periodTextOf } from '../../viewmodels/overviewModel';
-import { buildCandidateRow, buildPlanModel, type OverdueRowModel, type PlanModel } from '../../viewmodels/planModel';
+import { buildPlanModel, type OverdueRowModel, type PlanModel } from '../../viewmodels/planModel';
 import { SKELETON_DELAY_MS } from '../../viewmodels/screenState';
-import type { RowContext, TransactionRowModel } from '../../viewmodels/transactionListModel';
+import type { TransactionRowModel } from '../../viewmodels/transactionListModel';
 import { useAddSheet } from '../add/AddSheetHost';
 import { BufferSheet } from './BufferSheet';
 
@@ -36,8 +37,6 @@ type Data = {
   report: PlanReport;
   model: PlanModel;
   today: IsoDate;
-  /** What a link candidate's row needs. */
-  rowContext: Pick<RowContext, 'accounts' | 'categories' | 'hideAll' | 'showNotes' | 'today'>;
 };
 
 /** The open overdue sheet. */
@@ -55,7 +54,8 @@ const panelTotal = (report: PlanReport, id: Panel['id']): Money | null =>
  * only when there is a reason. A failed read shows Error with Retry and drops the old figures. Nothing here throws.
  */
 export function PlanScreen({ navigation }: Props) {
-  const { plan, commitments, accounts, categories, preferences, transactionQuery, clock } = useServices();
+  const services = useServices();
+  const { plan, commitments, accounts, categories, preferences, clock } = services;
   const { colors, type, space, radius } = useTheme();
   const toast = useToast();
   const addSheet = useAddSheet();
@@ -82,18 +82,10 @@ export function PlanScreen({ navigation }: Props) {
         ]);
         if (!isLatest()) return false;
         const today = clock.today();
-        const { hideAll, showNotes } = prefs;
         setData({
           report,
           today,
-          model: buildPlanModel({ report, bills, accounts: listed, categories: allCategories, hideAll, today }),
-          rowContext: {
-            accounts: new Map(listed.map((a) => [a.id, a])),
-            categories: new Map(allCategories.map((c) => [c.id, c])),
-            hideAll,
-            showNotes,
-            today,
-          },
+          model: buildPlanModel({ report, bills, accounts: listed, categories: allCategories, hideAll: prefs.hideAll, today }),
         });
         setLoadFailed(false);
         return true;
@@ -131,7 +123,7 @@ export function PlanScreen({ navigation }: Props) {
     );
   }
   if (data === null) return showSkeleton ? <PlanSkeleton /> : null;
-  const { report, model, today, rowContext } = data;
+  const { report, model, today } = data;
 
   const openOverdue = (row: OverdueRowModel) => {
     openKey.current = row.key;
@@ -149,11 +141,7 @@ export function PlanScreen({ navigation }: Props) {
     // A refused skip must not stay on the link step, where it would also hide the loader.
     patchOverdue(key, { candidates: null, message: null });
     try {
-      const found = await commitments.linkCandidates(commitmentId, dueDate);
-      const details = await Promise.all(found.map((t) => transactionQuery.getDetail(t.id)));
-      patchOverdue(key, {
-        candidates: details.flatMap((detail) => (detail === null ? [] : [buildCandidateRow(detail, rowContext)])),
-      });
+      patchOverdue(key, { candidates: await readCandidateRows(services, commitmentId, dueDate) });
     } catch {
       patchOverdue(key, { message: LOAD_FAILED });
     }

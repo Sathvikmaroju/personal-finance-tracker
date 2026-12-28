@@ -59,6 +59,8 @@ type RowProps = {
   role?: 'button' | 'radio' | 'switch';
   checked?: boolean;
   titleWeight?: '500' | '600';
+  /** The colour of the title, for a line that asks for attention; the words say it too (doc 19). */
+  titleColor?: string;
   minHeight?: number;
   /** For a pressable row that opens a sheet: focus returns here on close (doc 25 §8). */
   rowRef?: RefObject<HostInstance | null>;
@@ -85,6 +87,7 @@ export function Row({
   role = 'button',
   checked,
   titleWeight = '500',
+  titleColor,
   minHeight = 56,
   rowRef,
 }: RowProps) {
@@ -119,7 +122,7 @@ export function Row({
       <View style={styles.texts}>
         <Text
           style={{
-            color: colors.n900,
+            color: titleColor ?? colors.n900,
             fontSize: type.body.size,
             lineHeight: type.body.lineHeight,
             fontWeight: titleWeight,

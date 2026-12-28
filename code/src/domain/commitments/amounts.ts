@@ -49,6 +49,11 @@ export function priceChange(previous: Money, current: Money, cadence: Cadence): 
   };
 }
 
+/** What a year of payments comes to: the amount times 12, 4 or 1 payments (BD-71). */
+export function yearlyAmount(amount: Money, cadence: Cadence): Money {
+  return paise(paise(amount) * (12 / CADENCE_MONTHS[cadence]));
+}
+
 /** The editor's shortcuts: 10 per cent up and down, rounded half up to the rupee (prototype line 2622). */
 export function presetAmounts(expected: Money): { up: Money; down: Money } {
   const tenth = (percent: number) => paise(divideHalfUp(paise(paise(expected) * percent), 10_000) * 100);

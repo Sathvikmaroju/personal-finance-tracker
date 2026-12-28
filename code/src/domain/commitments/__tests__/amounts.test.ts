@@ -4,7 +4,7 @@
 import type { CommitmentId } from '../../entities';
 import { paise } from '../../money';
 import type { Cadence, OccurrenceStatus, OccurrenceView } from '../../planning';
-import { isPriceChange, monthlyLoad, presetAmounts, priceChange, setAside, setAsidePlan } from '../amounts';
+import { isPriceChange, monthlyLoad, presetAmounts, priceChange, setAside, setAsidePlan, yearlyAmount } from '../amounts';
 
 const rs = (rupees: number) => paise(rupees * 100);
 const bill = (rupees: number, cadence: Cadence = 'monthly') => ({ expected: rs(rupees), cadence });
@@ -43,6 +43,14 @@ describe('priceChange', () => {
 
   test('a yearly bill is paid once a year', () => {
     expect(priceChange(rs(12_000), rs(13_000), 'annual')).toEqual({ direction: 'up', perYear: rs(1_000) });
+  });
+});
+
+describe('yearlyAmount (BD-71: the amount times the payments in a year)', () => {
+  it('counts 12, 4 or 1 payments', () => {
+    expect(yearlyAmount(rs(549), 'monthly')).toBe(rs(6_588));
+    expect(yearlyAmount(rs(3_300), 'quarterly')).toBe(rs(13_200));
+    expect(yearlyAmount(rs(13_000), 'annual')).toBe(rs(13_000));
   });
 });
 

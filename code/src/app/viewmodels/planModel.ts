@@ -5,20 +5,16 @@
  */
 import type { CommitmentSummary } from '../../application/commitmentService';
 import type { PlanReport } from '../../application/planService';
-import type { TransactionDetail } from '../../application/transactionQueryService';
-import { SYSTEM_IDS, type Account, type AccountId, type Category, type CommitmentId } from '../../domain/entities';
-import { refundSummary } from '../../domain/linked';
+import type { Account, AccountId, Category, CommitmentId } from '../../domain/entities';
 import { isMaskedBalance } from '../../domain/masking';
 import { isNegative, isZero, type Money } from '../../domain/money';
 import { daysInRange } from '../../domain/periods';
 import type { OccurrenceView } from '../../domain/planning';
 import type { IsoDate } from '../../domain/time';
-import type { OverdueOccurrence } from '../components/OverdueSheet';
 import { formatDate } from '../format/dates';
 import { formatMoneyRow } from '../format/money';
-import type { AddPreset } from './addSheetModel';
+import { overdueTarget, type OverdueTarget } from './commitmentsModel';
 import { figure } from './overviewModel';
-import { buildRowModel, type RowContext, type TransactionRowModel } from './transactionListModel';
 
 const UNKNOWN_BILLS = 'I don’t know your bills yet — add them for a better picture';
 
@@ -32,22 +28,15 @@ export interface PlanInput {
   today: IsoDate;
 }
 
-export interface OverdueRowModel {
+export interface OverdueRowModel extends OverdueTarget {
   key: string;
-  commitmentId: CommitmentId;
   dueDate: IsoDate;
-  name: string;
   /** "Overdue · was due {d Mon}" (in the attention colour) or "Due now · {d Mon}". */
   sub: string;
   overdue: boolean;
   /** A card-paid date says how to clear it. */
   note?: string;
   amount: string;
-  /** The overdue sheet's title and what it needs to know about the date. */
-  title: string;
-  occurrence: OverdueOccurrence;
-  /** "Record it now": the add sheet prefilled for this date (P0-11). */
-  preset: AddPreset;
 }
 
 export interface LimitBarModel {
@@ -90,44 +79,23 @@ const money = (value: Money) => formatMoneyRow(value, 'none');
 
 export function buildPlanModel({ report, bills, accounts, categories, hideAll, today }: PlanInput): PlanModel {
   const day = (date: IsoDate) => formatDate(date, today, { relative: false });
-  const accountNames = new Map<AccountId, string>(accounts.map((a) => [a.id, a.name]));
+  const accountsById = new Map<AccountId, Account>(accounts.map((a) => [a.id, a]));
   const byId = new Map(bills.map((b) => [b.commitment.id, b]));
   const nameOf = (id: CommitmentId) => report.names.get(id) ?? '';
   const billsKnown = report.billsKnown;
 
-  const toName = (id: AccountId) => (id === SYSTEM_IDS.outside ? 'Somewhere else' : (accountNames.get(id) ?? ''));
-
   function overdueRow(o: OccurrenceView): OverdueRowModel {
-    const { commitment: c, payeeName } = byId.get(o.commitmentId)!;
-    const name = nameOf(o.commitmentId);
+    const summary = byId.get(o.commitmentId)!;
     const dueNow = o.status === 'dueNow';
-    const base = { dueDate: o.dueDate, beforeThisPeriod: o.dueDate < report.period.start, dueNow };
-    const bill = { commitmentId: o.commitmentId, dueDate: o.dueDate, name, alreadyPaid: false };
+    const cardName = () => accountsById.get(summary.commitment.accountId!)?.name ?? '';
     return {
+      ...overdueTarget(summary, o, { accounts: accountsById, today, periodStart: report.period.start }),
       key: `${o.commitmentId}|${o.dueDate}`,
-      commitmentId: o.commitmentId,
       dueDate: o.dueDate,
-      name,
       sub: dueNow ? `Due now · ${day(o.dueDate)}` : `Overdue · was due ${day(o.dueDate)}`,
       overdue: !dueNow,
-      ...(o.cardPaid
-        ? { note: `You pay this by card. Record it to add it to what ${accountNames.get(c.accountId!) ?? ''} owes` }
-        : {}),
+      ...(o.cardPaid ? { note: `You pay this by card. Record it to add it to what ${cardName()} owes` } : {}),
       amount: money(o.expected),
-      title: dueNow ? `${name} · due now` : `${name} · was due ${day(o.dueDate)}`,
-      occurrence:
-        c.kind === 'move'
-          ? { ...base, kind: 'move', toAccountName: toName(c.toAccountId!) }
-          : { ...base, kind: 'out', hasPayee: c.payeeId !== null },
-      preset: {
-        chip: c.kind === 'move' ? 'Moved' : 'Spent',
-        amount: o.expected,
-        ...(c.categoryId === null ? {} : { categoryId: c.categoryId }),
-        ...(c.accountId === null ? {} : { fromId: c.accountId }),
-        ...(c.toAccountId === null ? {} : { toId: c.toAccountId }),
-        ...(c.kind === 'out' && payeeName !== null ? { payeeName } : {}),
-        bill,
-      },
     };
   }
 
@@ -232,18 +200,4 @@ export function buildPlanModel({ report, bills, accounts, categories, hideAll, t
     },
     maskedCards: new Set(accounts.filter((a) => a.subtype === 'card' && isMaskedBalance(a, hideAll)).map((a) => a.id)),
   };
-}
-
-/** A payment the overdue sheet offers to link, drawn as a transaction row (brief §5.8). */
-export function buildCandidateRow(
-  detail: TransactionDetail,
-  ctx: Pick<RowContext, 'accounts' | 'categories' | 'hideAll' | 'showNotes' | 'today'>,
-): TransactionRowModel {
-  const row = detail.transaction;
-  return buildRowModel(row, {
-    ...ctx,
-    payeeNames: detail.payeeNames,
-    parentOf: {},
-    refunds: detail.backs.length === 0 ? {} : { [row.id]: refundSummary(row.amount, detail.backs) },
-  });
 }
