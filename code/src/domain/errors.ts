@@ -36,6 +36,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   reference_in_use: 'This is still in use, so it cannot be removed',
   invariant_failure: 'Something did not add up, so nothing was saved',
   write_failed: 'This could not be saved. Nothing was changed',
+  database_copy_unverified: 'This could not be saved. Nothing was changed', // Phase 7 T09: existing line until gate G7 (Task 7) approves the copy
   stale_write: 'This changed while you were looking at it. Nothing was saved. Try again.',
   not_recorded_correction_only: 'Not recorded is only for balance fixes. Choose another category',  // BD-31; copy from plan Task 5, queued for copy review
   below_refunded: 'The amount cannot be less than what already came back',  // P2-T08 (plan copy)

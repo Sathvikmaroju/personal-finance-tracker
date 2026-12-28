@@ -1,7 +1,19 @@
-import { DatabaseSync } from 'node:sqlite';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { CONNECTION_PRAGMAS } from './pragmas';
 import { createSerialisedLock } from './serialisedLock';
-import type { SqlDatabase, SqlExecutor, SqlValue } from './sqlDatabase';
+import {
+  createDatabaseFiles,
+  withBothLocked,
+  type DatabaseFiles,
+  type NativeHandle,
+  type SqlDatabase,
+  type SqlExecutor,
+  type SqlValue,
+} from './sqlDatabase';
+
+const natives = new WeakMap<SqlDatabase, NativeHandle<{ db: DatabaseSync; path: string }>>();
 
 /** `node:sqlite` returns null-prototype row objects; spread each into a plain object. */
 const plain = <R>(row: unknown): R => ({ ...(row as object) }) as R;
@@ -30,11 +42,16 @@ function executorFor(db: DatabaseSync): SqlExecutor {
 
 export function openNodeSqliteDatabase(path: string): SqlDatabase {
   const db = new DatabaseSync(path);
-  for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+  try {
+    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+  } catch (e) {
+    db.close(); // an open handle would keep the file locked on Windows
+    throw e;
+  }
   const executor = executorFor(db);
   // Serialise like the device adapter (see serialisedLock.ts); the callback gets the raw `executor`.
   const serialised = createSerialisedLock();
-  return {
+  const handle: SqlDatabase = {
     exec: (sql) => serialised(() => executor.exec(sql)),
     run: (sql, params) => serialised(() => executor.run(sql, params)),
     get: <R>(sql: string, params?: readonly SqlValue[]) => serialised(() => executor.get<R>(sql, params)),
@@ -57,4 +74,41 @@ export function openNodeSqliteDatabase(path: string): SqlDatabase {
       }),
     close: () => serialised(async () => db.close()),
   };
+  natives.set(handle, { native: { db, path }, serialised, raw: executor });
+  return handle;
+}
+
+/** The device rule: only a zero-byte file (no page) counts as missing, and is removed. */
+function databaseExists(path: string): boolean {
+  if (!existsSync(path)) return false;
+  let empty = false;
+  const db = new DatabaseSync(path);
+  try {
+    empty = db.prepare('PRAGMA page_count').get()?.page_count === 0;
+  } catch {
+    // unreadable, so present
+  } finally {
+    db.close();
+  }
+  if (empty) rmSync(path);
+  return !empty;
+}
+
+/** `DatabaseFiles` over one folder, for Jest. */
+export function createNodeDatabaseFiles(directory: string, liveName: string): DatabaseFiles {
+  return createDatabaseFiles(
+    {
+      open: async (name) => openNodeSqliteDatabase(join(directory, name)),
+      copy: (from, to) =>
+        withBothLocked(natives, from, to, async (source, destination) => {
+          // `node:sqlite` copies to a path; the open destination handle sees the new contents.
+          await backup(source.db, destination.path);
+        }),
+      exists: async (name) => databaseExists(join(directory, name)),
+      async delete(name) {
+        for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(join(directory, name + suffix), { force: true });
+      },
+    },
+    liveName,
+  );
 }
