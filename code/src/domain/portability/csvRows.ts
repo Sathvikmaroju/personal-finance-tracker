@@ -231,6 +231,13 @@ function integer(text: string, reason: ImportReason): number {
   return Number.isSafeInteger(n) ? n : refuse(reason);
 }
 
+/** The ID a refused row is reported with (PL7-10): a UUID or a system ID, else null. No other file text. */
+export function readableId(rec: CsvRecord, columns: readonly string[]): string | null {
+  const raw = rec[columns.indexOf('id')] ?? '';
+  if (SYSTEM_ID_SET.has(raw)) return raw;
+  return UUID_RE.test(raw) ? raw.toLowerCase() : null;
+}
+
 /** Typed readers over one record. Each refuses the row with its reason. */
 function cellsOf(rec: CsvRecord, columns: readonly string[]) {
   let formula = false;
