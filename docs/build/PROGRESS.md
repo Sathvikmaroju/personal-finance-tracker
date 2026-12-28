@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Group A: T01 contracts and scan rules, T02 amount bound, T03 default-category IDs
+- **Task:** Groups C-D: T10 snapshot and staging, T15 web file port, T08a reference import planning, T26a D-16 files building. Committed T01-T07, T09, T11 (latest a000c5f, check 4184 + perf 41, exit 0). T14 waits for gate P7 (expo-file-system install).
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
@@ -48,18 +48,18 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 
 ## Phase 7 tasks (plan: docs/build/plans/phase-7.md, approved 2026-12-28 by the main thread after two adversarial reviews and a verification pass; owner defaults OQ7-1..OQ7-9 taken, REVIEW WHEN AWAKE)
 
-- [ ] T01 Phase 7 contracts, app version, routes and scan rules
-- [ ] T02 An upper bound on every entered amount
-- [ ] T03 Fixed IDs for default categories and the empty-database option
-- [ ] T04 CSV codec
-- [ ] T05 CSV rows for transactions and the reference sheets
-- [ ] T06 Backup file format and checksum
-- [ ] T07 Phase 7 UI brief addendum, error messages and gate G7
+- [x] T01 Phase 7 contracts, app version, routes and scan rules
+- [x] T02 An upper bound on every entered amount
+- [x] T03 Fixed IDs for default categories and the empty-database option
+- [x] T04 CSV codec
+- [x] T05 CSV rows for transactions and the reference sheets
+- [x] T06 Backup file format and checksum
+- [x] T07 Phase 7 UI brief addendum, error messages and gate G7
 - [ ] T08a Import planning for the reference sheets
 - [ ] T08b Import planning for transactions
-- [ ] T09 Database file operations on the SQL port
+- [x] T09 Database file operations on the SQL port
 - [ ] T10 Snapshot read, staging load and the portable dump
-- [ ] T11 Node file port and its contract tests
+- [x] T11 Node file port and its contract tests
 - [ ] T12 The Writer's bulk path and the read-only database check
 - [ ] T13 Migration framework, safety copy and the bootstrap hook
 - [ ] T14 Device file port over expo-file-system
