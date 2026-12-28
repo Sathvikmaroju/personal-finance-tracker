@@ -38,6 +38,8 @@ export function RowGroup({ children, tone = 'surface' }: GroupProps) {
 type RowProps = {
   title: string;
   sub?: string;
+  /** The sub line's colour; default `n600`. Never the only signal (doc 19). */
+  subColor?: string;
   /** Already formatted by the money formatter (never formatted here, boundary 5). */
   amount?: string;
   /** What a screen reader says in place of `amount`, for a masked amount ("Amount hidden"). */
@@ -66,6 +68,7 @@ type RowProps = {
 export function Row({
   title,
   sub,
+  subColor,
   amount,
   amountLabel,
   amountColor,
@@ -119,7 +122,7 @@ export function Row({
           {title}
         </Text>
         {sub !== undefined ? (
-          <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
+          <Text style={{ color: subColor ?? colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
         ) : null}
         {narrow && figure !== null ? <View testID="stacked-amount">{figure}</View> : null}
       </View>
