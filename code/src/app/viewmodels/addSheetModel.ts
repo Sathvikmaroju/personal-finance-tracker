@@ -13,7 +13,7 @@
 import type { TransactionDetail } from '../../application/transactionQueryService';
 import type { EditTransactionCommand, RecordTransactionCommand } from '../../application/transactionService';
 import { evaluateExpression, parseAmountInput, typedDigitCap, type AmountChip } from '../../domain/calculator';
-import { SYSTEM_IDS, type Category, type CategoryId, type AccountId, type Transaction } from '../../domain/entities';
+import { SYSTEM_IDS, type Category, type CategoryId, type AccountId, type CommitmentId, type Transaction } from '../../domain/entities';
 import { refundSummary } from '../../domain/linked';
 import { rankQuickCategories } from '../../domain/listing';
 import { compareMoney, ZERO_MONEY, type Money } from '../../domain/money';
@@ -47,6 +47,19 @@ export interface AddPreset {
   fromId?: AccountId;
   toId?: AccountId;
   amount?: Money;
+  categoryId?: CategoryId;
+  payeeName?: string;
+  bill?: AddPresetBill;
+}
+
+/** The bill date a preset pays (P0-11, PL5-24). A date already paid or skipped is saved unlinked (BD-02). */
+export interface AddPresetBill {
+  commitmentId: CommitmentId;
+  dueDate: IsoDate;
+  /** For the BD-02 warning. */
+  name: string;
+  alreadyPaid: boolean;
+  skipped?: boolean;
 }
 
 /** The stored row an edit opens with. The caller maps the row and its payee name to this shape (S-09). */
@@ -123,6 +136,8 @@ export interface AddState extends Baseline {
   /** "To" is the user's (picked, named by a preset, or stored); else a new "From" equal to it re-runs the default. */
   toPicked: boolean;
   editing: EditingInfo | null;
+  /** The bill a new entry was opened from, or null. */
+  bill: AddPresetBill | null;
   baseline: Baseline;
   defaults: AddDefaults;
 }
@@ -210,12 +225,12 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
     base = {
       chip,
       typed: preset?.amount !== undefined ? typedFromMoney(preset.amount) : '',
-      categoryId: null,
+      categoryId: preset?.categoryId ?? null,
       fromId: chip === 'Received' ? null : primary,
       // A preset that names one side of a move leaves the other as it is: the archive guided move sets only From when
       // there is no other asset account (brief phase-3 §5.9).
       toId: chip === 'Received' ? primary : chip === 'Moved' ? (preset?.toId ?? (presetAccount === undefined ? defaultDestination(defaults, primary) : null)) : null,
-      payeeName: '',
+      payeeName: preset?.payeeName ?? '',
       note: '',
       date: defaults.today,
       time: defaults.nowTime,
@@ -244,6 +259,7 @@ export function initialAddState(input: { defaults: AddDefaults; preset?: AddPres
           masked: editing.masked ?? false,
         }
       : null,
+    bill: editing === undefined ? (preset?.bill ?? null) : null,
     baseline: base,
     defaults,
   };
@@ -397,15 +413,16 @@ export function saveBlock(state: AddState): SaveBlock | null {
 }
 
 /**
- * G-43: a new entry is dirty when digits other than "0", an expression, a payee or a note were typed. FX-29: an edit
+ * G-43: a new entry is dirty when digits other than "0", an expression, a payee or a note were typed. A bill preset's
+ * prefilled amount counts as typed (brief Phase 5 §5.9); another preset's does not. FX-29: an edit
  * is dirty when any field differs from the loaded values. Payee and note compare trimmed, and "0.0" counts as clean
  * (deliberate: the prototype, line 2327, tests raw truthiness; G-43 says "has digits"). `loaded` defaults to the values the sheet opened with.
  */
 export function isDirty(state: AddState, loaded: Baseline = state.baseline): boolean {
   if (state.expr !== '') return true;
-  const typedChanged =
-    state.typed !== loaded.typed &&
-    (state.editing ? amount(state) !== (parseAmountInput(loaded.typed) ?? ZERO_MONEY) : /[1-9]/.test(state.typed));
+  const typedChanged = state.editing
+    ? state.typed !== loaded.typed && amount(state) !== (parseAmountInput(loaded.typed) ?? ZERO_MONEY)
+    : /[1-9]/.test(state.typed) && (state.bill !== null || state.typed !== loaded.typed);
   if (typedChanged) return true;
   if (state.payeeName.trim() !== loaded.payeeName.trim() || state.note.trim() !== loaded.note.trim()) return true;
   if (!state.editing) return false;
@@ -445,6 +462,9 @@ export function toRecordCommand(state: AddState): RecordTransactionCommand | nul
   if (payeeName !== '') cmd.payeeName = payeeName;
   if (note !== '') cmd.note = note;
   if (state.chip === 'Spent' && state.essential !== null) cmd.essential = state.essential;
+  if (state.bill !== null && !state.bill.alreadyPaid && !state.bill.skipped) {
+    cmd.bill = { commitmentId: state.bill.commitmentId, dueDate: state.bill.dueDate };
+  }
   return cmd;
 }
 

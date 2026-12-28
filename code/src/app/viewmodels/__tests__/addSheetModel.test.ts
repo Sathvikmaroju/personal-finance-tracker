@@ -1,5 +1,5 @@
 import type { TransactionDetail } from '../../../application/transactionQueryService';
-import type { Transaction } from '../../../domain/entities';
+import type { CommitmentId, Transaction } from '../../../domain/entities';
 import { paise } from '../../../domain/money';
 import {
   CALC_BELOW_ZERO,
@@ -19,6 +19,7 @@ import {
   toRecordCommand,
   type AddDefaults,
   type AddEditing,
+  type AddPreset,
   type AddState,
 } from '../addSheetModel';
 
@@ -500,5 +501,48 @@ describe('edit mode (S-09, C-33)', () => {
     expect(amountHidden(press(s0, ['1']))).toBe(false);
     expect(amountHidden(initialAddState({ defaults, editing: addEditingFromDetail(detail(received)) }))).toBe(false);
     expect(amountHidden(fresh())).toBe(false);
+  });
+});
+
+describe('bill preset (P0-11, BD-02)', () => {
+  const bill = { commitmentId: 'b1' as CommitmentId, dueDate: '2026-12-28', name: 'Internet', alreadyPaid: false };
+  const out: AddPreset = { chip: 'Spent', amount: paise(99900), categoryId: 'net', payeeName: 'ACT', fromId: 'cash', bill };
+
+  it('opens with amount, category, payee and account, and the command carries the bill date', () => {
+    expect(toRecordCommand(initialAddState({ defaults, preset: out }))).toEqual({
+      chip: 'Spent',
+      amount: paise(99900),
+      date: '2026-12-25',
+      time: '09:07',
+      accountId: 'cash',
+      categoryId: 'net',
+      payeeName: 'ACT',
+      bill: { commitmentId: 'b1', dueDate: '2026-12-28' },
+    });
+  });
+
+  it('opens a move bill in Moved with both accounts and the bill date', () => {
+    const preset: AddPreset = { chip: 'Moved', amount: paise(500000), fromId: 'bank', toId: 'card', bill };
+    expect(toRecordCommand(initialAddState({ defaults, preset }))).toMatchObject({
+      chip: 'Moved',
+      accountId: 'bank',
+      destinationAccountId: 'card',
+      bill: { commitmentId: 'b1', dueDate: '2026-12-28' },
+    });
+  });
+
+  it.each([
+    ['already paid', { ...bill, alreadyPaid: true }],
+    ['skipped', { ...bill, skipped: true }],
+  ])('sends no bill when the date is %s', (_, held) => {
+    const cmd = toRecordCommand(initialAddState({ defaults, preset: { ...out, bill: held } }));
+    expect(cmd).not.toBeNull();
+    expect(cmd).not.toHaveProperty('bill');
+  });
+
+  it('is dirty while it holds the prefilled amount (G-43), and clean once cleared', () => {
+    const state = initialAddState({ defaults, preset: { chip: 'Spent', amount: paise(99900), bill } });
+    expect(isDirty(state)).toBe(true);
+    expect(isDirty(press(state, ['clear']))).toBe(false);
   });
 });

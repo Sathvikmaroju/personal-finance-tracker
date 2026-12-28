@@ -11,6 +11,7 @@ import { Button } from '../../components/Button';
 import { CategoryGrid, type CategoryTile } from '../../components/CategoryGrid';
 import { ChipGroup, type ChipOption } from '../../components/ChipGroup';
 import { Icon } from '../../components/Icon';
+import { InlineAlert } from '../../components/InlineAlert';
 import { Keypad } from '../../components/Keypad';
 import { OptionList } from '../../components/OptionList';
 import { PressOverlay } from '../../components/PressOverlay';
@@ -84,6 +85,12 @@ const TRIED_LINE: Partial<Record<SaveBlock, string>> = {
 
 /** New copy (not in the brief; for the owner's review): the pre-warm read failed and the sheet cannot show its data. */
 const PREWARM_FAILED = 'Accounts and categories could not be loaded. Close this sheet and open it again.';
+
+/** NC5-80 and NC5-81 (BD-02, OQ5-4): the bill date is held, so this payment will not be linked. */
+function billWarning(bill: AddState['bill']): string | null {
+  if (bill === null || (!bill.alreadyPaid && !bill.skipped)) return null;
+  return `${bill.name} is ${bill.skipped ? 'skipped' : 'already paid'} this month. You can still save; this payment will not be linked to the bill.`;
+}
 
 /** Prototype 2076 and 2080 (C-33): the line under an amount that breaks a refund rule. Amounts come from the formatter. */
 function editBlockLine(block: SaveBlock | null, editing: AddState['editing']): string | null {
@@ -282,6 +289,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
   // S-09, NC-12: a kind change lists what it clears before Save. It warns; it does not block.
   const cleared = chipChangeClears(state);
   const clearsLine = cleared.length === 0 ? null : `Changing the kind clears: ${cleared.join(', ')}.`;
+  const heldBillLine = billWarning(state.bill);
   const fixedLabel = state.editing?.fixed === 'back' ? 'Came back' : 'Balance fix';
 
   /** G-33: a known payee's usual category fills an empty category when its kind fits the chip. */
@@ -420,7 +428,9 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
     try {
       const result = await timedMark('save_ms', () => services.transactions.record(cmd));
       if (result.ok) {
-        toast.show(successMessage(cmd), { undoable: true });
+        // OQ5-5: say "matched" only when the link was stored. A save with no bill reads nothing more.
+        const match = cmd.bill === undefined ? null : await services.commitments.billFor(result.value).catch(() => null);
+        toast.show(`${successMessage(cmd)}${match === null ? '' : ` · matched to ${match.name}`}`, { undoable: true });
         onSaved?.();
       } else {
         setMessage(result.error.message);
@@ -504,6 +514,8 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
             }}
           >
             <Keypad compact={compact} onKey={(k) => dispatch({ type: 'key', key: k })} />
+            {/* ND5-10: in the footer, so it stays in view above Save. */}
+            {heldBillLine !== null ? <InlineAlert>{heldBillLine}</InlineAlert> : null}
             <Button
               label={block === null ? (state.editing === null ? 'Save' : 'Save changes') : SAVE_REASON[block].label}
               accessibilityLabel={
