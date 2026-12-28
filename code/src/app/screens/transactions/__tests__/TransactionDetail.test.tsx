@@ -32,7 +32,7 @@ function unwrap<T>(r: Result<T>): T {
 }
 
 function mockNavigation() {
-  return { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
+  return { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), getState: jest.fn(() => ({ routeNames: [] as string[] })) };
 }
 
 describe('TransactionDetailScreen over D-02 (doc 23)', () => {
@@ -478,5 +478,152 @@ describe('TransactionDetailScreen while loading', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
     await act(() => jest.advanceTimersByTime(1));
     expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeOnTheScreen();
+  });
+});
+
+/** Phase 5 T26 (brief 5.16, NC5-87 to 89a, FX-46): a row that pays a regular bill names it. */
+describe('TransactionDetailScreen: a row that pays a bill', () => {
+  const DUE = '2026-08-20';
+
+  async function world() {
+    const clock = testClock(ANCHOR_TIMESTAMP);
+    const db = openNodeSqliteDatabase(':memory:');
+    const s = unwrap(await createServices({ db, clock, newId: seededIdGenerator('detail-bill') }));
+    const bank = unwrap(await s.accounts.create({ name: 'Bank', subtype: 'bank', openingBalance: paise(10000000) }));
+    const category = (await s.categories.list()).find((c) => c.kind === 'out')!.id;
+    const bill = unwrap(
+      await s.commitments.create({ name: 'Rent', kind: 'out', categoryId: category, payeeName: 'Landlord', accountId: bank, expected: paise(1800000), cadence: 'monthly', nextDue: DUE }),
+    );
+    const pay = async (amount: number, linked = false) =>
+      unwrap(
+        await s.transactions.record({
+          chip: 'Spent',
+          amount: paise(amount),
+          accountId: bank,
+          categoryId: category,
+          payeeName: 'Landlord',
+          date: clock.today(),
+          ...(linked ? { bill: { commitmentId: bill, dueDate: DUE } } : {}),
+        }),
+      );
+    return { s, db, clock, bill, pay };
+  }
+
+  async function renderDetail(s: AppServices, id: string, routeNames: string[] = []) {
+    const navigation = { ...mockNavigation(), getState: () => ({ routeNames }) };
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={s}>
+          <ToastHost>
+            <AddSheetHost>
+              <TransactionDetailScreen navigation={navigation as never} route={{ params: { id } }} />
+            </AddSheetHost>
+          </ToastHost>
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    await screen.findByLabelText('Paid from, Bank');
+    return navigation;
+  }
+
+  const press = async (name: string | RegExp) => fireEvent.press(await screen.findByRole('button', { name }));
+
+  beforeEach(() => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('an automatically matched payment shows the bill and its due date', async () => {
+    const w = await world();
+    await renderDetail(w.s, await w.pay(1800000));
+    expect(screen.getByLabelText('Bill, Rent · due 20 Aug')).toBeOnTheScreen();
+    await w.db.close();
+  });
+
+  it('a manual link says "linked by you"', async () => {
+    const w = await world();
+    await renderDetail(w.s, await w.pay(500000, true));
+    expect(screen.getByLabelText('Bill, Rent · due 20 Aug · linked by you')).toBeOnTheScreen();
+    await w.db.close();
+  });
+
+  it('a row that pays no bill shows no Bill row, and its delete sheet no bill line', async () => {
+    const w = await world();
+    await renderDetail(w.s, await w.pay(500000));
+    expect(screen.queryByLabelText(/^Bill, /)).toBeNull();
+    await press('Delete');
+    await screen.findByRole('header', { name: 'Delete this?' });
+    expect(screen.queryByText(/will no longer count this payment/)).toBeNull();
+    await w.db.close();
+  });
+
+  it('the Bill row opens Bill where the stack has it', async () => {
+    const w = await world();
+    const navigation = await renderDetail(w.s, await w.pay(1800000), ['TransactionDetail', 'Bill']);
+    await press('Bill, Rent · due 20 Aug');
+    expect(navigation.push).toHaveBeenCalledWith('Bill', { commitmentId: w.bill });
+    await w.db.close();
+  });
+
+  it('the Bill row is not a button where the stack has no Bill', async () => {
+    const w = await world();
+    await renderDetail(w.s, await w.pay(1800000), ['TransactionDetail']);
+    expect(screen.getByLabelText('Bill, Rent · due 20 Aug')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Bill, / })).toBeNull();
+    await w.db.close();
+  });
+
+  /** A linked payment of the August date, read in September, so that the date is overdue once unpaid. */
+  async function paidInAugust() {
+    const w = await world();
+    const id = await w.pay(1800000, true);
+    w.clock.set('2026-09-05T10:00:00+05:30');
+    const navigation = await renderDetail(w.s, id);
+    await press('Delete');
+    return { w, id, navigation };
+  }
+
+  it('the delete sheet says the bill will no longer count the payment', async () => {
+    const { w } = await paidInAugust();
+    expect(await screen.findByText(/The Rent bill for 20 Aug will no longer count this payment\./)).toBeOnTheScreen();
+    await w.db.close();
+  });
+
+  it('after Delete the bill is overdue', async () => {
+    const { w, id, navigation } = await paidInAugust();
+    await fireEvent.press(within(await screen.findByTestId('sheet')).getAllByRole('button', { name: 'Delete' }).pop()!);
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalledTimes(1));
+    expect(await w.s.commitments.billFor(id)).toBeNull();
+    const bill = (await w.s.commitments.detail(w.bill))!;
+    expect(bill.matched).toEqual([]);
+    expect((await w.s.commitments.list())[0].overdue.map((o) => o.dueDate)).toContain(DUE);
+    await w.db.close();
+  });
+
+  it('a changed amount asks first and names the bill, even with nothing else linked', async () => {
+    const w = await world();
+    const id = await w.pay(1800000, true);
+    await renderDetail(w.s, id);
+    await press('Edit');
+    for (const key of ['Clear amount', '1', '7', '0', '0', '0']) await press(key);
+    await press('Save changes');
+    expect(await screen.findByRole('header', { name: 'Change a linked amount?' })).toBeOnTheScreen();
+    expect(screen.getByText('This entry is linked to the Rent bill it pays.')).toBeOnTheScreen();
+    await press(/^Save the new amount/);
+    expect(await screen.findByText('−₹17,000.00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Bill, Rent · due 20 Aug · linked by you')).toBeOnTheScreen();
+    await w.db.close();
+  });
+
+  it('an automatically matched payment keeps its Bill row after an amount change of more than 20 %', async () => {
+    const w = await world();
+    await renderDetail(w.s, await w.pay(1800000));
+    await press('Edit');
+    for (const key of ['Clear amount', '1', '0', '0', '0', '0']) await press(key);
+    await press('Save changes');
+    await press(/^Save the new amount/);
+    expect(await screen.findByText('−₹10,000.00')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Bill, Rent · due 20 Aug')).toBeOnTheScreen();
+    await w.db.close();
   });
 });

@@ -5,8 +5,9 @@
  * "Amount hidden" (BD-46), and no line of the screen or the delete confirmation carries the figure.
  * Copy follows prototype `detailVals` (4402-4444) and the delete sheet (2502-2521).
  */
+import type { CommitmentService } from '../../application/commitmentService';
 import type { TransactionDetail } from '../../application/transactionQueryService';
-import type { Account, AccountId, Category, CategoryId, Transaction } from '../../domain/entities';
+import type { Account, AccountId, Category, CategoryId, CommitmentId, Transaction } from '../../domain/entities';
 import { refundSummary } from '../../domain/linked';
 import { isMaskedAmount, isMaskedBalance } from '../../domain/masking';
 import type { IsoDate } from '../../domain/time';
@@ -20,13 +21,19 @@ export interface DetailLookups {
   categories: ReadonlyMap<CategoryId, Category>;
   hideAll: boolean;
   today: IsoDate;
+  /** The bill date the row pays (`commitments.billFor`); absent or null when it pays none. */
+  bill?: BillLink | null;
 }
+
+export type BillLink = NonNullable<Awaited<ReturnType<CommitmentService['billFor']>>>;
 
 export interface DetailRow {
   key: string;
   value: string;
   /** What a screen reader says for the value, when it differs (a masked figure). */
   spoken?: string;
+  /** The "Bill" row only: the bill it opens. */
+  commitmentId?: CommitmentId;
 }
 
 export interface LinkedRowModel {
@@ -122,6 +129,12 @@ export function buildDetailModel(detail: TransactionDetail, lookups: DetailLooku
   if (t.note !== null && t.note !== '') add('Note', t.note);
   // Only a Spent row carries the must-pay and repeats flags.
   if (t.essential !== null) add('Kind', (t.essential ? 'Must-pay' : 'Flexible') + (t.repeating === true ? ' · repeats' : ''));
+  // Brief 5.16 (NC5-87, NC5-88): after "Kind".
+  if (lookups.bill) {
+    const { name, dueDate, manual, commitmentId } = lookups.bill;
+    const due = formatDate(dueDate, lookups.today, { relative: false });
+    rows.push({ key: 'Bill', value: `${name} · due ${due}${manual ? ' · linked by you' : ''}`, commitmentId });
+  }
   if (refund !== null) {
     const refunds = refund.count > 1 ? ` · ${refund.count} refunds` : '';
     add(refund.inFull ? 'Came back in full' : 'Came back in part', `${formatMoneyRow(refund.cameBack, 'none')} of ${formatMoneyRow(t.amount, 'none')}${refunds}`);
@@ -178,9 +191,13 @@ export function buildDeleteConfirm(detail: TransactionDetail, lookups: DetailLoo
       : others.length === 1
         ? `\nThis will also delete ${describeLinked(others[0], detail, lookups)}.`
         : `\nThis will also delete:\n${others.map((x) => `· ${describeLinked(x, detail, lookups)}`).join('\n')}`;
+  // FX-46, NC5-89a.
+  const unpays = lookups.bill
+    ? `\nThe ${lookups.bill.name} bill for ${formatDate(lookups.bill.dueDate, lookups.today, { relative: false })} will no longer count this payment.`
+    : '';
   return {
     title: 'Delete this?',
-    body: `${first}${also}\nYour balances will change to match. You can undo straight after.`,
+    body: `${first}${also}${unpays}\nYour balances will change to match. You can undo straight after.`,
     confirmLabel: others.length === 0 ? 'Delete' : others.length === 1 ? 'Delete both' : `Delete all ${others.length + 1}`,
   };
 }

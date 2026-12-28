@@ -322,3 +322,141 @@ describe('edit of a linked payment (PL5-24)', () => {
     expect(await stored()).toEqual([]);
   });
 });
+
+/** A match the app derived has no stored row, so an amount edit would drop it (prototype 2124: the link stays). */
+describe('edit of an automatically matched payment (D-29)', () => {
+  const RENT_PAID = paise(1800000);
+  const pay = async () => unwrap(await s.transactions.record(spent({ amount: RENT_PAID })));
+
+  test('an amount more than 20 % off keeps the match: the date is not owed and Promised is unchanged', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = await pay();
+    expect(await stored()).toEqual([]);
+    const before = await promisedAndLeft();
+    unwrap(await editRow(id, { amount: paise(1000000) }));
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id, manual: false });
+    expect(await stored()).toMatchObject([{ commitmentId: RENT, dueDate: '2026-08-20', expected: RENT_PAID, status: 'matched', transactionId: id, matchedAt: null }]);
+    expect((await promisedAndLeft()).promised).toBe(before.promised);
+  });
+
+  test('Undo takes the amount and the stored row back', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = await pay();
+    unwrap(await editRow(id, { amount: paise(1000000) }));
+    unwrap(await s.undo.apply());
+    expect(await stored()).toEqual([]);
+    expect((await get(id)).amount).toBe(RENT_PAID);
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id });
+  });
+
+  test('a smaller change keeps the same payment although another now fits better', async () => {
+    await addBill({ expected: RENT_PAID });
+    const first = await pay();
+    const second = await pay();
+    const matched = (await occurrence('2026-08-20'))!.transactionId!;
+    expect([first, second]).toContain(matched);
+    unwrap(await editRow(matched, { amount: paise(1700000) }));
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: matched });
+  });
+
+  test('a stored open row on the date becomes the match', async () => {
+    await addBill();
+    await addRow(1);
+    const id = unwrap(await s.transactions.record(spent({ amount: RENT_PAID, date: '2026-07-20' })));
+    expect(await occurrence('2026-07-20')).toMatchObject({ status: 'matched', transactionId: id });
+    unwrap(await editRow(id, { amount: paise(1000000) }));
+    expect(await stored()).toEqual([row(1, { status: 'matched', transactionId: id })]);
+    unwrap(await s.undo.apply());
+    expect(await stored()).toEqual([row(1)]);
+  });
+
+  test('a new kind still releases the match, whatever the amount', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = await pay();
+    unwrap(await editRow(id, { kind: 'in', categoryId: salary, toAccountId: bank, amount: paise(1000000) }));
+    expect(await stored()).toEqual([]);
+    expect(await occurrence('2026-08-20')).toMatchObject({ transactionId: null });
+  });
+});
+
+describe('a derived match is kept only while the row still has the bill key', () => {
+  const RENT_PAID = paise(1800000);
+  const groceries = async () => (await s.categories.list()).find((c) => c.name === 'Food & Groceries')!.id;
+  const pay = async (over: Partial<RecordTransactionCommand> = {}) => unwrap(await s.transactions.record(spent({ amount: RENT_PAID, ...over })));
+  /** A bill keyed on the payee the payment created. */
+  const payeeBill = async () => {
+    const id = await pay({ payeeName: 'Landlord' });
+    await addBill({ expected: RENT_PAID, payeeId: (await get(id)).payeeId, categoryId: home });
+    return id;
+  };
+
+  test('a new category and amount release the match: the date is owed again and Promised goes back up', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = await pay();
+    expect((await promisedAndLeft()).promised).toBe(ZERO_MONEY);
+    unwrap(await editRow(id, { categoryId: await groceries(), amount: paise(200000) }));
+    expect(await stored()).toEqual([]);
+    expect(await occurrence('2026-08-20')).toMatchObject({ transactionId: null });
+    expect((await promisedAndLeft()).promised).toBe(RENT_PAID);
+  });
+
+  test('a new payee and amount release the match', async () => {
+    const id = await payeeBill();
+    unwrap(await editRow(id, { payeeName: 'Corner Shop', amount: paise(200000) }));
+    expect(await stored()).toEqual([]);
+    expect((await promisedAndLeft()).promised).toBe(RENT_PAID);
+  });
+
+  test('a stored automatic match is released by a later category change; Undo restores it', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = await pay();
+    unwrap(await editRow(id, { amount: paise(1000000) }));
+    const rows = await stored();
+    expect(rows).toHaveLength(1);
+    unwrap(await editRow(id, { categoryId: await groceries() }));
+    expect(await stored()).toEqual([]);
+    expect((await promisedAndLeft()).promised).toBe(RENT_PAID);
+    unwrap(await s.undo.apply());
+    expect(await stored()).toEqual(rows);
+    expect((await get(id)).categoryId).toBe(home);
+  });
+
+  test('a manual link survives a category change', async () => {
+    await addBill({ expected: RENT_PAID });
+    const id = unwrap(await s.transactions.record(payRent('2026-08-20', { amount: RENT_PAID })));
+    const rows = await stored();
+    unwrap(await editRow(id, { categoryId: await groceries(), amount: paise(200000) }));
+    expect(await stored()).toEqual(rows);
+  });
+
+  test('a date moved 10 days keeps the match; Undo restores the no-row state', async () => {
+    await addBill({ expected: RENT_PAID, anchor: '2026-07-20' });
+    const id = await pay({ date: '2026-07-20' });
+    unwrap(await editRow(id, { date: '2026-07-30' }));
+    expect(await occurrence('2026-07-20')).toMatchObject({ status: 'matched', transactionId: id, manual: false });
+    unwrap(await s.undo.apply());
+    expect(await stored()).toEqual([]);
+    expect((await get(id)).date).toBe('2026-07-20');
+  });
+
+  test('a payee bill keeps its match past 20 %', async () => {
+    const id = await payeeBill();
+    unwrap(await editRow(id, { amount: paise(1000000) }));
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id });
+  });
+
+  test.each(['savings', 'card'] as const)('a move bill into a %s account keeps its match past 20 %%', async (subtype) => {
+    const into = unwrap(
+      await s.accounts.create(
+        subtype === 'card'
+          ? { name: 'Card', subtype, openingBalance: paise(500000), dueDay: 20 }
+          : { name: 'Savings', subtype, openingBalance: ZERO_MONEY },
+      ),
+    );
+    await addBill({ kind: 'move', categoryId: null, toAccountId: into, expected: paise(500000) });
+    const id = await pay({ chip: 'Moved', amount: paise(500000), categoryId: undefined, destinationAccountId: into });
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id });
+    unwrap(await editRow(id, { amount: paise(100000) }));
+    expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id, manual: false });
+  });
+});

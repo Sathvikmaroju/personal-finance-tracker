@@ -7,12 +7,13 @@ import { isMaskedAmount } from '../../../domain/masking';
 import { canDuplicate } from '../../../domain/validation/editRules';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
+import { Icon } from '../../components/Icon';
 import { InlineAlert } from '../../components/InlineAlert';
 import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { PressOverlay } from '../../components/PressOverlay';
 import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
-import type { ReportRoutes } from '../../navigation/routes';
+import type { PlanRoutes, ReportRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useAddSheet } from '../add/AddSheetHost';
@@ -34,7 +35,8 @@ import { MoneyBackSheet } from './MoneyBackSheet';
  * opens the add sheet in edit mode (S-09) with the row this screen has read. A row that no longer exists shows "Deleted" (4404). Errors show inline.
  */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<Pick<ReportRoutes, 'TransactionDetail'>, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener'>;
+  /** ND5-13: `Bill` is not on every stack that has this screen; the "Bill" row opens it only where it is. */
+  navigation: Pick<NativeStackNavigationProp<Pick<ReportRoutes, 'TransactionDetail'> & Pick<PlanRoutes, 'Bill'>, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener' | 'getState'>;
   route: { params: { id: string } };
 };
 
@@ -45,7 +47,7 @@ type State = { status: 'loading' } | { status: 'error' } | { status: 'missing' }
 
 export function TransactionDetailScreen({ navigation, route }: Props) {
   const { id } = route.params;
-  const { transactions, transactionQuery, accounts, categories, preferences, clock } = useServices();
+  const { transactions, transactionQuery, accounts, categories, commitments, preferences, clock } = useServices();
   const toast = useToast();
   const addSheet = useAddSheet();
   const { colors, type, space, radius } = useTheme();
@@ -68,11 +70,12 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
     try {
       // Read before the data, so a write that lands mid-load leaves the stored version behind and the next focus reloads.
       const version = await transactionQuery.dataVersion();
-      const [detail, accountList, categoryList, prefs] = await Promise.all([
+      const [detail, accountList, categoryList, prefs, bill] = await Promise.all([
         transactionQuery.getDetail(id),
         accounts.listUser(true),
         categories.list({ includeSystem: true }),
         preferences.get(),
+        commitments.billFor(id),
       ]);
       if (mine !== generation.current) return;
       loadedVersion.current = version;
@@ -85,13 +88,14 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         categories: new Map(categoryList.map((c) => [c.id, c] as const)),
         hideAll: prefs.hideAll,
         today: clock.today(),
+        bill,
       };
       setState({ status: 'ready', detail, lookups, model: buildDetailModel(detail, lookups), monthStartDay: prefs.monthStartDay });
     } catch {
       // A storage failure: plain words and Retry (doc 18 §5), never an exception.
       if (mine === generation.current) setState({ status: 'error' });
     }
-  }, [id, transactionQuery, accounts, categories, preferences, clock]);
+  }, [id, transactionQuery, accounts, categories, commitments, preferences, clock]);
 
   useEffect(() => {
     void load();
@@ -133,6 +137,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const { detail, lookups, model, monthStartDay } = state;
   const moneyBack = moneyBackAction(detail.transaction, detail.backs);
   const categoryId = detail.transaction.categoryId;
+  const hasBillScreen = navigation.getState().routeNames.includes('Bill') === true;
   const confirm = buildDeleteConfirm(detail, lookups);
   // The service refuses a copy that would touch an archived account (`archive_account_selected`), so it is not offered.
   const touchesArchived = [detail.transaction.fromAccountId, detail.transaction.toAccountId].some(
@@ -153,7 +158,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
       const masked = maskedRowIds.has(detail.transaction.id);
       // Reload after the save and after an Undo of it, so this screen never holds a stale `updatedAt` (S-09, D-02).
       const reload = () => void load();
-      addSheet.openEdit({ detail, parentBacks, accountNames, masked, maskedRowIds }, { onSaved: reload, onUndone: reload });
+      addSheet.openEdit({ detail, parentBacks, accountNames, masked, maskedRowIds, bill: lookups.bill }, { onSaved: reload, onUndone: reload });
     } catch {
       setActionError('This transaction could not be loaded.');
     } finally {
@@ -222,17 +227,38 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
         </View>
 
         <RowGroup>
-          {model.rows.map((r) => (
-            <View
-              key={r.key}
-              accessible
-              accessibilityLabel={`${r.key}, ${r.spoken ?? r.value}`}
-              style={[styles.detailRow, { paddingVertical: space[12], paddingHorizontal: space[16], gap: space[16] }]}
-            >
-              <Text style={{ flexShrink: 1, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>
-              <Text style={{ flex: 1, minWidth: 96, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{r.value}</Text>
-            </View>
-          ))}
+          {model.rows.map((r) => {
+            const label = `${r.key}, ${r.spoken ?? r.value}`;
+            const style = [styles.detailRow, { paddingVertical: space[12], paddingHorizontal: space[16], gap: space[16] }];
+            const content = (
+              <>
+                <Text style={{ flexShrink: 1, color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{r.key}</Text>
+                <Text style={{ flex: 1, minWidth: 96, textAlign: 'right', color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{r.value}</Text>
+              </>
+            );
+            const { commitmentId } = r;
+            return commitmentId !== undefined && hasBillScreen ? (
+              <Pressable
+                key={r.key}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                onPress={() => navigation.push('Bill', { commitmentId })}
+                style={[style, styles.billRow]}
+              >
+                {({ pressed }) => (
+                  <>
+                    <PressOverlay pressed={pressed} radius={0} />
+                    {content}
+                    <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} />
+                  </>
+                )}
+              </Pressable>
+            ) : (
+              <View key={r.key} accessible accessibilityLabel={label} style={style}>
+                {content}
+              </View>
+            );
+          })}
         </RowGroup>
 
         {model.linked !== null ? (
@@ -334,6 +360,7 @@ function OutlineAction({ label, onPress, danger = false, filled = false, buttonR
 
 const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  billRow: { minHeight: 48, alignItems: 'center' },
   linkedRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   action: { minHeight: 48, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });

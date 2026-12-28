@@ -29,7 +29,8 @@ import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { PreparedWrite, Writer } from '../data/writer';
 import { differenceAfterEdit } from '../domain/balanceCheck';
 import type { RowChange } from '../domain/changeSet';
-import { fitsBill, isOpen, releasedRow } from '../domain/commitments/matching';
+import { fitsBill, hasBillKey, isOpen, matchedRow, releasedRow } from '../domain/commitments/matching';
+import { addDays } from '../domain/listing';
 import type { AccountId, BalanceCheck, CategoryId, CommitmentId, OccurrenceId, PayeeId, Transaction, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
 import { sumMoney, ZERO_MONEY, type Money } from '../domain/money';
@@ -45,7 +46,7 @@ import {
   type EditFields,
 } from '../domain/validation/editRules';
 import { validateTransaction, type TransactionValidationContext } from '../domain/validation/transactionValidator';
-import { readBillState } from './billState';
+import { BILL_DAYS_AHEAD, readBillState } from './billState';
 import { reachLinked } from './linkedRows';
 import type { UndoLabel, UndoService } from './undoService';
 
@@ -261,6 +262,15 @@ const occurrenceChange = (before: StoredOccurrence | null, after: StoredOccurren
   after: after === null ? null : occurrenceSnapshot(after),
 });
 
+/** Stores `next`: in place of `open`, or as a new row. */
+const storeRow = (open: StoredOccurrence | null, next: StoredOccurrence): BillPlan => ({
+  otherRows: [occurrenceChange(open, next)],
+  write: async (ex) => {
+    const repo = commitmentRepository(ex);
+    await (open === null ? repo.insertStored(next) : repo.updateStored(next));
+  },
+});
+
 /**
  * PL5-24: the link a new row makes to the bill date `bill` names. The bills are resolved before the row is stored, so an
  * occurrence that another payment already matches is not open, and the row stays unlinked.
@@ -297,13 +307,29 @@ async function planBillLink(
           ...link,
         }
       : { ...open, ...link };
-  return ok({
-    otherRows: [occurrenceChange(open, linked)],
-    write: async (ex) => {
-      const repo = commitmentRepository(ex);
-      await (open === null ? repo.insertStored(linked) : repo.updateStored(linked));
-    },
-  });
+  return ok(storeRow(open, linked));
+}
+
+/**
+ * Prototype 2124 (D-29): an edited amount or date keeps the bill, while the new row `after` still has the bill's key.
+ * A match the app derived has no stored row and would be lost
+ * past the tolerance or the date window, so it is stored as it stands, `matched` with no `matchedAt`: still not
+ * "linked by you". Call it before the row is updated.
+ */
+async function planBillFreeze(
+  tx: SqlExecutor,
+  deps: { clock: Clock; newId: IdGenerator },
+  after: Transaction,
+): Promise<BillPlan> {
+  const { id } = after;
+  const repo = commitmentRepository(tx);
+  if ((await repo.storedByTransactions([id])).length > 0) return NO_BILL_ROWS;
+  const { monthStartDay } = await preferencesRepository(tx).get();
+  const state = await readBillState(tx, { clock: deps.clock, monthStartDay }, { to: addDays(deps.clock.today(), BILL_DAYS_AHEAD) });
+  const match = state.occurrences.find((o) => o.transactionId === id);
+  if (match === undefined || !hasBillKey(state.commitments.find((c) => c.id === match.commitmentId)!, after)) return NO_BILL_ROWS;
+  const open = state.stored.find((s) => s.commitmentId === match.commitmentId && s.dueDate === match.dueDate) ?? null;
+  return storeRow(open, matchedRow(match, open, () => deps.newId() as OccurrenceId));
 }
 
 /**
@@ -313,13 +339,13 @@ async function planBillLink(
 async function planBillRelease(
   tx: SqlExecutor,
   ids: readonly TransactionId[],
-  drops: (c: Commitment) => boolean = () => true,
+  drops: (c: Commitment, row: StoredOccurrence) => boolean = () => true,
 ): Promise<BillPlan> {
   const repo = commitmentRepository(tx);
   const released: { before: StoredOccurrence; after: StoredOccurrence | null }[] = [];
   for (const row of await repo.storedByTransactions(ids)) {
     const commitment = (await repo.get(row.commitmentId))!; // the row's foreign key names a stored bill
-    if (drops(commitment)) released.push({ before: row, after: releasedRow(commitment, row) });
+    if (drops(commitment, row)) released.push({ before: row, after: releasedRow(commitment, row) });
   }
   return {
     otherRows: released.map((r) => occurrenceChange(r.before, r.after)),
@@ -328,6 +354,28 @@ async function planBillRelease(
       for (const r of released) await (r.after === null ? target.deleteStored(r.before.id) : target.updateStored(r.after));
     },
   };
+}
+
+/** What one edit does to the stored bill dates. Call it before the row is updated. */
+async function planEditBills(
+  tx: SqlExecutor,
+  deps: { clock: Clock; newId: IdGenerator },
+  before: Transaction,
+  after: Transaction,
+): Promise<BillPlan> {
+  // PL5-24: a new kind or destination releases every link the bill cannot hold, a link the user made too.
+  if (after.kind !== before.kind || after.toAccountId !== before.toAccountId) {
+    return planBillRelease(tx, [after.id], (c) => !fitsBill(c, after));
+  }
+  // A new payee or category releases a stored automatic match that lost the bill's key; a link the user made stays.
+  if (after.payeeId !== before.payeeId || after.categoryId !== before.categoryId) {
+    const released = await planBillRelease(tx, [after.id], (c, row) => row.matchedAt === null && !hasBillKey(c, after));
+    if (released.otherRows.length > 0) return released;
+  }
+  // A new amount or date could lose a derived match, so it is stored (`planBillFreeze`).
+  const amountOrDateChanged = after.amount !== before.amount || after.date !== before.date;
+  if (amountOrDateChanged && (after.kind === 'out' || after.kind === 'move')) return planBillFreeze(tx, deps, after);
+  return NO_BILL_ROWS;
 }
 
 export function createTransactionService(deps: {
@@ -539,11 +587,7 @@ export function createTransactionService(deps: {
         const checkUpdate =
           check === null ? null : { before: check, after: { ...check, difference: differenceAfterEdit(check.difference, after.amount) } };
 
-        // PL5-24: a bill keeps its link unless this edit changes the kind or the destination to one it cannot hold.
-        const bills =
-          after.kind === before.kind && after.toAccountId === before.toAccountId
-            ? NO_BILL_ROWS
-            : await planBillRelease(tx, [id], (c) => !fitsBill(c, after));
+        const bills = await planEditBills(tx, { clock, newId }, before, after);
 
         return ok({
           plan: {

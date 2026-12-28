@@ -25,6 +25,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { radiusFull } from '../../theme/tokens';
 import {
   addEditingFromDetail,
+  type AddEditing,
   addSheetReducer,
   amount,
   amountChanged,
@@ -152,7 +153,16 @@ export type EditSource = {
   masked: boolean;
   /** Ids of the rows above whose amount is masked: the linked-amount sheet shows the mask for them. */
   maskedRowIds: ReadonlySet<string>;
+  /** The bill the row pays, if any: a changed amount then asks first and names it (prototype 2087). */
+  bill?: { name: string } | null;
 };
+
+/** A row that pays a bill is linked too, whatever else it links to. */
+const withBill = (editing: AddEditing, source: EditSource): AddEditing => ({
+  ...editing,
+  linked: editing.linked === true || source.bill != null,
+  masked: source.masked,
+});
 
 /** `onSaved` belongs to one open: it runs after that entry is saved. A session with `edit` opens the edit sheet. */
 export type AddSheetSession = { id: number; preset?: AddPreset; edit?: EditSource; onSaved?: () => void; onUndone?: () => void };
@@ -204,7 +214,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
       ? fresh(s.preset)
       : initialAddState({
           defaults: defaults(),
-          editing: { ...addEditingFromDetail(s.edit.detail, s.edit.parentBacks), masked: s.edit.masked },
+          editing: withBill(addEditingFromDetail(s.edit.detail, s.edit.parentBacks), s.edit),
         });
 
   const [state, dispatchRaw] = useReducer(sheetReducer, undefined, () => start(session));
@@ -711,7 +721,7 @@ export function AddSheet({ visible, session, saving, onClose, onReopen, returnFo
 
       <LinkedAmountSheet
         visible={linkedOpen}
-        records={session.edit === undefined ? [] : linkedRecordList(session.edit.detail, { hidden: (id) => session.edit?.maskedRowIds.has(id) === true, account: accountName, category: (id) => prewarm.categories.find((c) => c.id === id)?.name ?? null })}
+        records={session.edit === undefined ? [] : linkedRecordList(session.edit.detail, { hidden: (id) => session.edit?.maskedRowIds.has(id) === true, account: accountName, category: (id) => prewarm.categories.find((c) => c.id === id)?.name ?? null }, session.edit.bill?.name)}
         onSave={() => {
           setLinkedOpen(false);
           void onSave(false, true);

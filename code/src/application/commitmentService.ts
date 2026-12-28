@@ -63,7 +63,7 @@ import {
   type CommitmentContext,
   type CommitmentDraft,
 } from '../domain/validation/commitmentRules';
-import { readBillState, type BillState } from './billState';
+import { BILL_DAYS_AHEAD, readBillState, type BillState } from './billState';
 import type { UndoLabel, UndoService } from './undoService';
 
 /** The bill form. On an update, a missing `payeeName` or `accountId` keeps the stored one; `null` removes it. */
@@ -279,7 +279,7 @@ export function createCommitmentService(deps: {
   /** Every bill resolved. It reads a month past the horizon, so a yearly bill paid early still has its next date. */
   async function billState(ex: SqlExecutor) {
     const cal = await calendar(ex);
-    const state = await readBillState(ex, { clock, monthStartDay: cal.monthStartDay }, { to: addDays(yearAhead(cal.today), 31) });
+    const state = await readBillState(ex, { clock, monthStartDay: cal.monthStartDay }, { to: addDays(cal.today, BILL_DAYS_AHEAD) });
     return { ...cal, state };
   }
 

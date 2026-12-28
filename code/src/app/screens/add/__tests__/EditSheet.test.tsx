@@ -116,7 +116,7 @@ async function world(): Promise<World> {
 const noop = () => () => {};
 
 async function renderDetail(w: World, id: TransactionId) {
-  const navigation = { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(noop) };
+  const navigation = { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(noop), getState: jest.fn(() => ({ routeNames: [] as string[] })) };
   await render(
     <ThemeProvider>
       <ServicesProvider services={w.services}>

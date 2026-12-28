@@ -56,12 +56,18 @@ const isFact = (o: OccurrenceView) => o.status === 'skipped' || o.transactionId 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A move into `accountId` from another account. */
-export function movesInto(t: MatchCandidate, accountId: AccountId | null): boolean {
+export function movesInto(
+  t: Pick<MatchCandidate, 'toAccountId' | 'fromAccountId'> & { kind: string },
+  accountId: AccountId | null,
+): boolean {
   return t.kind === 'move' && t.toAccountId === accountId && t.fromAccountId !== accountId;
 }
 
 /** The bill's kind and key: its payee, else its category; for a move bill, its account (P5-4, PL5-5). */
-function hasBillKey(c: Commitment, t: MatchCandidate): boolean {
+export function hasBillKey(
+  c: Commitment,
+  t: Pick<MatchCandidate, 'toAccountId' | 'fromAccountId' | 'payeeId' | 'categoryId'> & { kind: string },
+): boolean {
   if (c.kind === 'move') return movesInto(t, c.toAccountId);
   return t.kind === 'out' && (c.payeeId !== null ? t.payeeId === c.payeeId : t.categoryId === c.categoryId);
 }
@@ -293,6 +299,14 @@ export function freezeRows(i: {
   return { insert, update, remove };
 }
 
+/** The stored form of a derived match: `row`, or a new one, `matched` to the view's payment with no `matchedAt`. */
+export function matchedRow(view: OccurrenceView, row: StoredOccurrence | null, newId: () => OccurrenceId): StoredOccurrence {
+  const match = { status: 'matched', transactionId: view.transactionId, matchedAt: null } as const;
+  return row
+    ? { ...row, ...match }
+    : { id: newId(), commitmentId: view.commitmentId, dueDate: view.dueDate, expected: view.expected, ...match };
+}
+
 /**
  * BD-75: a bill write must not take a paid month from ANOTHER bill. A derived match is stored first when the new
  * state could take its payment away: the key of the written bill covers it (which includes a payee it newly names,
@@ -325,9 +339,7 @@ export function keepOtherMatches(i: {
     const covered = i.after.isActive && hasBillKey(i.after, payment);
     const byCardTest = MOVE_TO_CARD_USES_CARD_TEST && owner.kind === 'move' && isCard(owner.toAccountId);
     if (!covered && !byCardTest) continue;
-    const match = { status: 'matched', transactionId: o.transactionId, matchedAt: null } as const;
-    if (row) update.push({ ...row, ...match });
-    else insert.push({ id: i.newId(), commitmentId: o.commitmentId, dueDate: o.dueDate, expected: o.expected, ...match });
+    (row ? update : insert).push(matchedRow(o, row ?? null, i.newId));
   }
   return { insert, update, remove: [] };
 }

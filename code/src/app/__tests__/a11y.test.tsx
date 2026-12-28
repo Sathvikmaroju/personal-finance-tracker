@@ -309,6 +309,7 @@ function mockNavigation() {
     setOptions: jest.fn(),
     addListener: jest.fn(() => () => {}),
     isFocused: jest.fn(() => true),
+    getState: jest.fn(() => ({ routeNames: [] as string[] })),
   };
 }
 type MockNavigation = Omit<ReturnType<typeof mockNavigation>, 'setOptions'> & { setOptions: (options: Record<string, unknown>) => void };

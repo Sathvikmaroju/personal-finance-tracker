@@ -17,11 +17,11 @@ export interface LinkedNames {
 }
 
 /**
- * Prototype `linkedRecords` (2086-2099), without the bill and split lines (bills are Phase 3, split is P2): what this
- * entry is linked to, in plain words. Group rows first, then money that came back, then the purchase it came back from.
+ * Prototype `linkedRecords` (2086-2099), without the split line (split is P2): what this entry is linked to, in plain
+ * words. The bill it pays first, then group rows, money that came back, and the purchase it came back from.
  */
-export function linkedRecordList(detail: TransactionDetail, names: LinkedNames): string[] {
-  const out: string[] = [];
+export function linkedRecordList(detail: TransactionDetail, names: LinkedNames, billName?: string): string[] {
+  const out: string[] = billName === undefined ? [] : [`the ${billName} bill it pays`];
   const money = (value: Money, rowId?: string) => (rowId !== undefined && names.hidden(rowId) ? MASKED : formatMoneyRow(value, 'none'));
   if (detail.group.length > 0) {
     const parts = detail.group.map((x) => {
