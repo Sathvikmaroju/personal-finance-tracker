@@ -8,9 +8,9 @@
  * balance carries it), or an open row left on a turned-off bill (P5-9). It is derived, so it is never stored and it
  * does not settle a period for an edit.
  */
-import type { Account, AccountId, CommitmentId, OccurrenceId, PayeeId, TransactionId } from '../entities';
+import type { Account, AccountId, CategoryId, CommitmentId, OccurrenceId, PayeeId, TransactionId } from '../entities';
 import { addDays } from '../listing';
-import { absMoney, compareMoney, paise, subtractMoney, type Money } from '../money';
+import { absMoney, addMoney, compareMoney, paise, subtractMoney, type Money } from '../money';
 import { daysInRange, periodRange, type PeriodRange } from '../periods';
 import {
   CARD_WINDOW_AFTER_DAYS,
@@ -43,6 +43,11 @@ export interface ResolveInput {
   monthStartDay: number;
   /** The last derived due date. Stored rows are returned whatever their date. */
   to: IsoDate;
+  /**
+   * For a caller that no move into a card can answer: pass 3 does not run, `cardAmountDueAt` is never asked, and the
+   * open move-to-card dates are left out. Every other date is unchanged.
+   */
+  withoutCardTest?: boolean;
 }
 
 /** Not paid by a transaction, not skipped and not settled. */
@@ -104,6 +109,11 @@ export function releasedRow(c: Commitment, row: StoredOccurrence): StoredOccurre
 
 const daysApart = (a: IsoDate, b: IsoDate) => daysInRange(a <= b ? { start: a, end: b } : { start: b, end: a }) - 1;
 
+/** doc 07 §7, Q-4: how far from `target` a payment may be, in whole paise: `off ≤ floor(target × 20 / 100)`. */
+export function toleranceBand(target: Money): Money {
+  return paise(Math.floor(paise(target * MATCH_TOLERANCE_PCT) / 100));
+}
+
 /**
  * The payment for one due date: inside `[due − before, due + after]` and within 20 per cent of `target`, both
  * inclusive. The smallest day distance wins, then the smallest amount difference, the earliest date and the lowest id.
@@ -117,12 +127,12 @@ export function bestPayment(
 ): MatchCandidate | undefined {
   const from = addDays(due, -window.before);
   const to = addDays(due, window.after);
-  const tolerance = paise(target * MATCH_TOLERANCE_PCT);
+  const band = toleranceBand(target);
   let best: { t: MatchCandidate; days: number; off: Money } | undefined;
   for (const t of payments) {
     if (t.date < from || t.date > to || !eligible(t)) continue;
     const off = absMoney(subtractMoney(t.amount, target));
-    if (compareMoney(paise(off * 100), tolerance) > 0) continue;
+    if (compareMoney(off, band) > 0) continue;
     const days = daysApart(t.date, due);
     const order =
       best === undefined
@@ -133,24 +143,33 @@ export function bestPayment(
   return best?.t;
 }
 
-interface Slot {
+export interface Slot {
   bill: Commitment;
   view: OccurrenceView;
 }
 
+/** What decides which dates a bill has and which of them are open. */
+export type SlotInput = Pick<ResolveInput, 'commitments' | 'stored' | 'accountsById' | 'today' | 'monthStartDay' | 'to'>;
+
 const slotKey = (id: CommitmentId, due: IsoDate) => `${id}|${due}`;
 
-export function resolveOccurrences(i: ResolveInput): OccurrenceView[] {
-  const bills = new Map(i.commitments.map((c) => [c.id, c]));
-  const payments = new Map(i.candidates.map((t) => [t.id, t]));
-  const free = new Map(payments);
-  for (const s of i.stored) if (s.transactionId !== null) free.delete(s.transactionId);
-  const period = periodRange('this', i.today, i.monthStartDay);
+const isCard = (accountsById: ReadonlyMap<AccountId, Account>, id: AccountId | null) =>
+  id !== null && accountsById.get(id)?.subtype === 'card';
 
-  const isCard = (id: AccountId | null) => id !== null && i.accountsById.get(id)?.subtype === 'card';
+/** PL5-29: a move bill to a card is matched by the card test, after every other bill. */
+const byCardTest = (accountsById: ReadonlyMap<AccountId, Account>, c: Commitment) =>
+  MOVE_TO_CARD_USES_CARD_TEST && c.kind === 'move' && isCard(accountsById, c.toAccountId);
+
+/**
+ * Every date of every bill before any matching, sorted by due date then bill: the one place that decides which dates
+ * are open (`isOpen`). A stored row replaces the derived date it names; an open row of an active bill off the schedule
+ * is a date of its own, at its own amount. `payments` only fills in what a row's payment paid.
+ */
+export function buildSlots(i: SlotInput, payments: ReadonlyMap<TransactionId, MatchCandidate> = new Map()): Slot[] {
+  const bills = new Map(i.commitments.map((c) => [c.id, c]));
+
   const cardPaid = (c: Commitment) =>
-    c.kind === 'out' && isCard(c.accountId) && !i.accountsById.get(c.accountId as AccountId)?.isArchived;
-  const byCardTest = (c: Commitment) => MOVE_TO_CARD_USES_CARD_TEST && c.kind === 'move' && isCard(c.toAccountId);
+    c.kind === 'out' && isCard(i.accountsById, c.accountId) && !i.accountsById.get(c.accountId as AccountId)?.isArchived;
 
   const openStatus = (c: Commitment, due: IsoDate): OccurrenceStatus => {
     if (isDueNowWindow(c, due, i.today, i.monthStartDay)) return 'dueNow';
@@ -186,10 +205,83 @@ export function resolveOccurrences(i: ResolveInput): OccurrenceView[] {
     const bill = bills.get(s.commitmentId);
     if (bill) slots.set(slotKey(bill.id, s.dueDate), slot(bill, s.dueDate, s.expected, s));
   }
-  const all = [...slots.values()].sort(
+  return [...slots.values()].sort(
     (a, b) => compareText(a.view.dueDate, b.view.dueDate) || compareText(a.bill.id, b.bill.id),
   );
+}
+
+export type MatchKey =
+  | { kind: 'payee'; payeeId: PayeeId }
+  | { kind: 'category'; categoryId: CategoryId }
+  | { kind: 'moveTo'; toAccountId: AccountId };
+
+/** The key `hasBillKey` tests, as a value a read can ask for. */
+function matchKey(c: Commitment): MatchKey {
+  if (c.kind === 'move' && c.toAccountId !== null) return { kind: 'moveTo', toAccountId: c.toAccountId };
+  if (c.kind === 'out' && c.payeeId !== null) return { kind: 'payee', payeeId: c.payeeId };
+  if (c.kind === 'out' && c.categoryId !== null) return { kind: 'category', categoryId: c.categoryId };
+  // Validation forbids such a bill, and leaving it out of a read would silently unpay it.
+  throw new Error('A bill has nothing to match by');
+}
+
+export interface BillWindows {
+  commitmentId: CommitmentId;
+  key: MatchKey;
+  /** One per open date, both ends included. */
+  windows: PeriodRange[];
+  /** Both ends included, wide enough for every open date of the bill. Null: any amount. */
+  band: { min: Money; max: Money } | null;
+}
+
+export interface MatchWindows {
+  /** Bills with an open date. */
+  bills: BillWindows[];
+  /** Per card: no date before this is asked of what the card owed (D − 1 of its earliest open card-test date). */
+  cardOwedFrom: Map<AccountId, IsoDate>;
+}
+
+/**
+ * The payments `resolveOccurrences` can need besides the ones stored rows hold (Task 28b): per bill, those with its key,
+ * inside a window of an open date and inside the band. It is a superset: resolving over them gives what resolving over
+ * every payment gives. The card test takes any amount, as what a card owes is known only after the read.
+ */
+export function matchWindows(i: SlotInput & Pick<ResolveInput, 'withoutCardTest'>): MatchWindows {
+  const bills = new Map<CommitmentId, BillWindows>();
+  const cardOwedFrom = new Map<AccountId, IsoDate>();
+  for (const { bill, view } of buildSlots(i)) {
+    const cardTest = byCardTest(i.accountsById, bill);
+    if (!isOpen(view) || (cardTest && i.withoutCardTest)) continue;
+    const cardId = bill.toAccountId as AccountId;
+    // Slots are sorted by due date, so a card's first one is its earliest.
+    if (cardTest && !cardOwedFrom.has(cardId)) cardOwedFrom.set(cardId, addDays(view.dueDate, -1));
+
+    let found = bills.get(bill.id);
+    if (!found) bills.set(bill.id, (found = { commitmentId: bill.id, key: matchKey(bill), windows: [], band: null }));
+    // Covers the card test's [D − 5, D + 7] too.
+    found.windows.push({
+      start: addDays(view.dueDate, -MATCH_WINDOW_DAYS),
+      end: addDays(view.dueDate, MATCH_WINDOW_DAYS),
+    });
+    if (cardTest) continue;
+    const off = toleranceBand(view.expected);
+    const min = subtractMoney(view.expected, off);
+    const max = addMoney(view.expected, off);
+    found.band = {
+      min: found.band && compareMoney(found.band.min, min) < 0 ? found.band.min : min,
+      max: found.band && compareMoney(found.band.max, max) > 0 ? found.band.max : max,
+    };
+  }
+  return { bills: [...bills.values()], cardOwedFrom };
+}
+
+export function resolveOccurrences(i: ResolveInput): OccurrenceView[] {
+  const payments = new Map(i.candidates.map((t) => [t.id, t]));
+  const free = new Map(payments);
+  for (const s of i.stored) if (s.transactionId !== null) free.delete(s.transactionId);
+  const period = periodRange('this', i.today, i.monthStartDay);
+  const all = buildSlots(i, payments);
   const open = all.filter((s) => isOpen(s.view));
+  const cardTest = new Set(open.filter((s) => byCardTest(i.accountsById, s.bill)));
 
   const take = (view: OccurrenceView, t: MatchCandidate) => {
     free.delete(t.id);
@@ -206,12 +298,14 @@ export function resolveOccurrences(i: ResolveInput): OccurrenceView[] {
   };
 
   // Pass 1: payee bills and move bills. Pass 2: category bills.
-  for (const s of open) if (!byCategory(s.bill) && !byCardTest(s.bill)) matchBill(s);
+  for (const s of open) if (!byCategory(s.bill) && !byCardTest(i.accountsById, s.bill)) matchBill(s);
   for (const s of open) if (byCategory(s.bill)) matchBill(s);
 
+  // Without the card test these dates have no answer, so they are left out rather than shown as open.
+  if (i.withoutCardTest) return all.filter((s) => !cardTest.has(s)).map((s) => s.view);
+
   // Pass 3: move bills to a card, after the card-paid occurrences their amount due covers (PL5-29).
-  for (const { bill, view } of open) {
-    if (!byCardTest(bill)) continue;
+  for (const { bill, view } of cardTest) {
     const cardId = bill.toAccountId as AccountId;
     const covered = all
       .filter((s) => s.view.cardPaid && s.bill.kind === 'out' && s.bill.accountId === cardId)
@@ -337,7 +431,6 @@ export function keepOtherMatches(i: {
   const bills = new Map(i.commitments.map((c) => [c.id, c]));
   const payments = new Map(i.candidates.map((t) => [t.id, t]));
   const rows = new Map(i.stored.map((s) => [slotKey(s.commitmentId, s.dueDate), s]));
-  const isCard = (id: AccountId | null) => id !== null && i.accountsById.get(id)?.subtype === 'card';
   const insert: StoredOccurrence[] = [];
   const update: StoredOccurrence[] = [];
   for (const o of i.occurrences) {
@@ -347,8 +440,7 @@ export function keepOtherMatches(i: {
     const payment = payments.get(o.transactionId)!;
     const owner = bills.get(o.commitmentId)!;
     const covered = i.after.isActive && hasBillKey(i.after, payment);
-    const byCardTest = MOVE_TO_CARD_USES_CARD_TEST && owner.kind === 'move' && isCard(owner.toAccountId);
-    if (!covered && !byCardTest) continue;
+    if (!covered && !byCardTest(i.accountsById, owner)) continue;
     (row ? update : insert).push(matchedRow(o, row ?? null, i.newId));
   }
   return { insert, update, remove: [] };
