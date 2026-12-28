@@ -333,6 +333,21 @@ function hideAccounts(ids: readonly AccountId[], where: string[], params: SqlVal
 }
 
 /**
+ * Keeps a row whose own category, or its purchase's for money back (BD-73), is in `ids`; the statement must join the
+ * purchase as `p`. No ids keeps no row, never every row: a zero Must-pay must not drill to all spending. The drill list
+ * and the report read share it.
+ */
+function inCategories(ids: readonly CategoryId[], where: string[], params: SqlValue[]): void {
+  if (ids.length === 0) {
+    where.push('0');
+    return;
+  }
+  const marks = marksFor(ids);
+  where.push(`(t.category_id IN (${marks}) OR p.category_id IN (${marks}))`);
+  params.push(...ids, ...ids);
+}
+
+/**
  * One chunk of a period read. `idx_tx_date` (date DESC, then rowid) gives both the range and the order, so nothing
  * is sorted; `after` is the last row of the chunk before and moves the upper bound down to its day.
  */
@@ -341,11 +356,13 @@ function buildPeriodQuery(
   start: IsoDate,
   end: IsoDate,
   hideAccountIds: readonly AccountId[],
+  categoryIds?: readonly CategoryId[],
   after?: { date: IsoDate; row_no: number },
 ): { sql: string; params: SqlValue[] } {
   const where = [`t.kind <> 'start'`, 't.date >= ?', 't.date <= ?'];
   const params: SqlValue[] = [start, after?.date ?? end];
   if (shape.only !== undefined) where.push(shape.only);
+  if (categoryIds !== undefined) inCategories(categoryIds, where, params);
   hideAccounts(hideAccountIds, where, params);
   if (after !== undefined) {
     where.push('(t.date < ? OR t.rowid > ?)');
@@ -368,11 +385,12 @@ async function readPeriod<R extends { date: IsoDate; row_no: number }, T>(
   start: IsoDate,
   end: IsoDate,
   hideAccountIds: readonly AccountId[],
+  categoryIds?: readonly CategoryId[],
 ): Promise<T[]> {
   const found: T[] = [];
   let after: R | undefined;
   for (;;) {
-    const { sql, params } = buildPeriodQuery(shape, start, end, hideAccountIds, after);
+    const { sql, params } = buildPeriodQuery(shape, start, end, hideAccountIds, categoryIds, after);
     const rows = await ex.all<R>(sql, params);
     for (const r of rows) found.push(map(r));
     if (rows.length < shape.chunk) return found;
@@ -454,14 +472,7 @@ export function buildPageQuery(
     where.push('(t.category_id = ? OR p.category_id = ?)');
     params.push(filter.categoryId, filter.categoryId);
   }
-  if (filter.categoryIds !== undefined) {
-    const ids = filter.categoryIds;
-    if (ids.length === 0) where.push('0'); // no ids is no rows: a zero Must-pay must not drill to all spending
-    else {
-      where.push(`(t.category_id IN (${marksFor(ids)}) OR p.category_id IN (${marksFor(ids)}))`);
-      params.push(...ids, ...ids);
-    }
-  }
+  if (filter.categoryIds !== undefined) inCategories(filter.categoryIds, where, params);
   if (filter.payeeId !== undefined) {
     where.push('(t.payee_id = ? OR p.payee_id = ?)');
     params.push(filter.payeeId, filter.payeeId);
@@ -534,10 +545,11 @@ export interface TransactionRepository {
   queryPage(filter: TransactionPageFilter, limit: number, after?: TransactionCursor): Promise<TransactionListEntry[]>;
   /**
    * Every row from `start` to `end`, both included, `start` rows excluded, with its purchase's category and payee for
-   * money back; in no set order for the caller. `hideAccountIds` hides rows as `queryPage` does. One statement per 500
-   * rows; no aggregate and no arithmetic (the domain adds).
+   * money back; in no set order for the caller. `hideAccountIds` hides rows as `queryPage` does. `categoryIds` keeps the
+   * rows of those categories only (own, or the purchase's for money back; an empty list keeps none). One statement per
+   * 500 rows; no aggregate and no arithmetic (the domain adds).
    */
-  reportRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[]): Promise<ReportRow[]>;
+  reportRows(start: IsoDate, end: IsoDate, hideAccountIds: readonly AccountId[], categoryIds?: readonly CategoryId[]): Promise<ReportRow[]>;
   /**
    * The rows of `reportRows` with only the fields that Spent, the comparison and the reliability facts read: no id, no
    * category, no purchase lookup. One statement per 2,000 rows. The Home read.
@@ -689,7 +701,8 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         parentPayeeName: r.parent_payee_name,
       }));
     },
-    reportRows: (start, end, hideAccountIds) => readPeriod(ex, REPORT_SHAPE, mapReportRow, start, end, hideAccountIds),
+    reportRows: (start, end, hideAccountIds, categoryIds) =>
+      readPeriod(ex, REPORT_SHAPE, mapReportRow, start, end, hideAccountIds, categoryIds),
     figureRows: (start, end, hideAccountIds) => readPeriod(ex, FIGURE_SHAPE, mapFigureRow, start, end, hideAccountIds),
     async firstAndLastEntry(hideAccountIds = []) {
       const where = [`t.kind <> 'start'`];

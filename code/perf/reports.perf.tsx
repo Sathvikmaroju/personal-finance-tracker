@@ -81,6 +81,20 @@ function percentile(sorted: number[], p: number): number {
 }
 const ms = (n: number): string => (Math.round(n * 10) / 10).toString();
 
+/**
+ * S-32, the category screen (Phase 4 M2, Phase 5 Task 30): the oldest month of D-14 and its busiest category. That month
+ * lies before the six columns, so it is the case with the most reads. Before the category filter it read 12 statements,
+ * 1,045 rows and 13,669 cells at 1k, and 31, 10,234 and 134,827 at 10k.
+ */
+const OLDEST_MONTH = '2025-07';
+const categoryScreen = (s: AppServices, d: LoadedD14) => s.reports.category({ month: OLDEST_MONTH }, d.categoryIds['Food & Groceries']!);
+/** Doc 21 has no S-32 line: the report budget of section 2 is assumed. */
+const CATEGORY_BUDGET_P95_MS = 120;
+const PINNED_CATEGORY: Record<Size, Cost> = {
+  1000: { reads: 11, rows: 160, cells: 2164 },
+  10000: { reads: 14, rows: 1615, cells: 22780 },
+};
+
 const table: string[] = [];
 const extra: string[] = [];
 /** One untimed warm-up, then `SAMPLES` timed runs. `budget` is compared at 10k only, and never fails. */
@@ -147,8 +161,18 @@ describe.each(SIZES)('report reads on D-14 at %i rows', (size) => {
     expect(found).toEqual(PINNED[size]);
   });
 
+  // Before the wall-clock test, which records rows.
+  test('category() for the oldest month reads exactly the pinned statements, rows and cells', async () => {
+    counted.reset();
+    expect((await categoryScreen(services, data))!.count).toBeGreaterThan(0);
+    const found = costOf(counted);
+    extra.push(`${size} rows: category(${OLDEST_MONTH}) reads ${JSON.stringify(found)}`);
+    expect(found).toEqual(PINNED_CATEGORY[size]);
+  });
+
   test('records the wall-clock of each report, and of the Home reads after a save', async () => {
     for (const name of READS) await time(size, `reports.${name}()`, () => run[name](plain), BUDGET_P95_MS[name]);
+    await time(size, `reports.category(${OLDEST_MONTH})`, () => categoryScreen(plain, data), CATEGORY_BUDGET_P95_MS);
     // What the Home screen reads again after a write (service reads only; `addFlow.perf.tsx` times the rendered load).
     await time(
       size,

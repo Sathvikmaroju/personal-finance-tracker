@@ -22,6 +22,7 @@ import { testClock } from '../../testfixtures/clock';
 import { countingExecutor } from '../../testfixtures/countingExecutor';
 import { buildD02 } from '../../testfixtures/d02';
 import { loadD14 } from '../../testfixtures/d14';
+import { sha256Hex } from '../../testfixtures/hash';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset } from '../../testfixtures/load';
 import { drillRows, expectDrillsAgree as expectDrillsAgreeIn } from '../../testfixtures/reportWalk';
@@ -627,6 +628,91 @@ describe('the lean Home read gives the figures of the full report read', () => {
   });
 });
 
+describe('category() on D-02 gives the Phase 4 results (Task 30, Phase 4 M2)', () => {
+  /** Doc 23: 2025-07 to 2026-08. The first eight months lie before the six columns (2026-03 to 2026-08). */
+  const MONTHS = [
+    '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12', '2026-01',
+    '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08',
+  ] as const;
+  /** Computed with the unfiltered read, before the change. `shown` is "spent/count/cameBack" in paise, per month. */
+  const PHASE_4: Record<string, { shown: string; columns: string }> = {
+    'Food & Groceries': {
+      shown: '952500/30/0 718200/21/0 990600/28/0 596300/17/0 571400/21/0 649100/23/0 583400/20/0 486000/15/0 728500/25/0 689700/20/0 819000/23/0 611200/20/0 597800/20/0 274700/9/0',
+      columns: '2026-03:728500 2026-04:689700 2026-05:819000 2026-06:611200 2026-07:597800 2026-08:274700',
+    },
+    'Eating Out': {
+      shown: '565700/13/0 363100/9/0 570900/14/0 694500/17/4200 744000/17/21700 508800/14/16500 418600/12/0 537800/15/0 337900/13/15400 689600/11/0 544800/13/0 602700/12/0 522500/18/9700 220900/5/0',
+      columns: '2026-03:337900 2026-04:689600 2026-05:544800 2026-06:602700 2026-07:522500 2026-08:220900',
+    },
+    Transport: {
+      shown: '131600/11/0 212600/15/0 299800/17/0 245400/11/0 55500/5/0 260800/12/0 266900/13/0 281200/12/0 140000/9/0 118700/12/0 139900/11/0 258900/13/0 151500/11/0 130800/8/0',
+      columns: '2026-03:140000 2026-04:118700 2026-05:139900 2026-06:258900 2026-07:151500 2026-08:130800',
+    },
+    'Home & Rent': {
+      shown: '2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0 2200000/1/0',
+      columns: '2026-03:2200000 2026-04:2200000 2026-05:2200000 2026-06:2200000 2026-07:2200000 2026-08:2200000',
+    },
+    'Bills & Utilities': {
+      shown: '304200/2/0 293100/2/0 287600/2/0 272700/2/0 298200/2/0 296700/2/0 260400/2/0 249400/2/0 308200/2/0 316800/2/0 312500/2/0 301200/2/0 242400/2/0 263100/2/0',
+      columns: '2026-03:308200 2026-04:316800 2026-05:312500 2026-06:301200 2026-07:242400 2026-08:263100',
+    },
+    Health: {
+      shown: '50800/2/0 237800/4/0 75100/2/0 16000/1/0 323400/5/0 538600/6/0 335800/3/0 330400/8/0 231200/5/0 60900/2/0 272300/4/0 262400/7/0 463300/9/0 152700/2/0',
+      columns: '2026-03:231200 2026-04:60900 2026-05:272300 2026-06:262400 2026-07:463300 2026-08:152700',
+    },
+    Shopping: {
+      shown: '1428300/10/0 725200/8/0 462600/5/0 1432000/15/0 870100/10/138400 575300/7/0 739800/9/0 1082800/13/43900 738500/7/0 726900/12/0 981000/9/0 684200/8/0 584600/7/0 93000/2/0',
+      columns: '2026-03:738500 2026-04:726900 2026-05:981000 2026-06:684200 2026-07:584600 2026-08:93000',
+    },
+    Entertainment: {
+      shown: '106500/2/0 246600/6/0 251600/5/0 233600/7/0 157100/5/0 217000/5/0 431700/7/0 62300/3/0 157700/3/0 211300/6/0 282900/5/0 256500/7/0 217500/6/0 98700/1/0',
+      columns: '2026-03:157700 2026-04:211300 2026-05:282900 2026-06:256500 2026-07:217500 2026-08:98700',
+    },
+    Subscriptions: {
+      shown: '64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0 64900/1/0',
+      columns: '2026-03:64900 2026-04:64900 2026-05:64900 2026-06:64900 2026-07:64900 2026-08:64900',
+    },
+    'Family & Gifts': {
+      shown: '293600/2/0 141900/3/0 130300/3/0 291900/5/0 813400/9/0 233300/3/0 209100/6/0 315200/4/0 359900/5/0 406100/7/0 285300/4/0 457700/5/0 89500/2/0 371600/4/0',
+      columns: '2026-03:359900 2026-04:406100 2026-05:285300 2026-06:457700 2026-07:89500 2026-08:371600',
+    },
+    Other: {
+      shown: '170400/10/0 350000/14/0 103100/6/0 87500/7/0 258600/8/0 177900/10/0 250200/10/0 240600/10/0 380000/13/0 142900/10/0 233000/11/0 167700/8/0 187100/7/0 188800/8/0',
+      columns: '2026-03:380000 2026-04:142900 2026-05:233000 2026-06:167700 2026-07:187100 2026-08:188800',
+    },
+  };
+  /** Every field of every result (rows, cursor, ratios, ranges and drills too), from the same run. */
+  const PHASE_4_SHA = '8bb6cb79d06c645b412a326b65288deafcbb6ef811898f50edcffd885a49e59e';
+
+  test('for every category and month', async () => {
+    const loaded = await loadDataset(buildD02());
+    try {
+      const reports = loaded.services.reports;
+      const all: unknown[] = [];
+      const found: typeof PHASE_4 = {};
+      for (const category of await loaded.services.categories.list({ includeSystem: true })) {
+        const shown: string[] = [];
+        const columns = new Set<string>();
+        let entries = 0;
+        for (const month of MONTHS) {
+          const r = (await reports.category({ month }, category.id))!;
+          all.push(r);
+          entries += r.count;
+          shown.push(`${r.spent.value}/${r.count}/${r.cameBack}`);
+          columns.add(r.months.map((m) => `${m.month}:${m.spent.value}`).join(' '));
+        }
+        // The columns end at the current month, so the shown month never changes them.
+        expect(columns.size).toBe(1);
+        if (entries > 0) found[category.name] = { shown: shown.join(' '), columns: [...columns][0]! };
+      }
+      expect(found).toEqual(PHASE_4);
+      expect(sha256Hex(JSON.stringify(all))).toBe(PHASE_4_SHA);
+    } finally {
+      await loaded.db.close();
+    }
+  });
+});
+
 describe('review fixes (Task 8 reviews)', () => {
   test('G1: chips are the months that hold a visible entry, the current month always first, newest first', async () => {
     clock.set('2026-01-01T09:00:00+05:30');
@@ -668,24 +754,37 @@ describe('review fixes (Task 8 reviews)', () => {
     await expectDrillsAgree({ spent: o.spent, mustPay: o.mustPay, flexible: o.flexible, categories: o.categories });
   });
 
-  test('d: category() reads the rows once, also for a month before its six columns', async () => {
+  test('d: category() reads its own category only: once for the columns, and once more for a month before them', async () => {
     await spend('2026-01-15', 70, fun);
+    await spend('2026-01-15', 5000, food);
     await spend('2026-08-03', 30, fun);
-    let reads = 0;
+    let reads: (readonly SqlValue[])[] = [];
     const ex: SqlExecutor = {
       exec: (sql) => db.exec(sql),
       run: (sql, params) => db.run(sql, params),
       get: (sql, params) => db.get(sql, params),
       all: <R,>(sql: string, params?: readonly SqlValue[]) => {
-        if (sql.includes('AS row_no')) reads += 1;
+        if (sql.includes('AS row_no')) reads.push(params ?? []);
         return db.all<R>(sql, params);
       },
     };
     const tracker = createRevisionTracker({ db, clock, monthStartDay: async () => 1 });
     const reports = createReportService({ db: ex, clock, tracker, balanceChecks: s.balanceChecks });
+
+    const aug = (await reports.category(AUG, fun))!;
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain(fun);
+    expect(aug.spent.value).toBe(rs(30));
+
+    reads = [];
     const jan = (await reports.category({ month: '2026-01' }, fun))!;
-    expect(reads).toBe(1);
+    expect(reads).toHaveLength(2);
+    // The columns, then the shown month alone.
+    expect(reads[0]!.slice(0, 2)).toEqual(['2026-03-01', '2026-08-31']);
+    expect(reads[1]!.slice(0, 2)).toEqual(['2026-01-01', '2026-01-31']);
+    for (const params of reads) expect(params).toContain(fun);
     expect(jan.spent.value).toBe(rs(70));
+    expect(jan.count).toBe(1);
     expect(jan.months.map((m) => m.month)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08']);
     expect(jan.months.map((m) => m.spent.value)).toEqual([0, 0, 0, 0, 0, rs(30)]);
   });

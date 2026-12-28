@@ -496,14 +496,13 @@ export function createReportService(
         const range = rangeOf(ctx, month);
         const columns = periodsThrough(ctx.today, ctx.monthStartDay, CATEGORY_COLUMNS, ctx.first);
         const span = { start: columns[0]!.range.start, end: columns[columns.length - 1]!.range.end };
-        // One read over the shown month and the columns; each figure then takes its own range (`drillFigures`).
-        const rows = await repo.reportRows(
-          range.start < span.start ? range.start : span.start,
-          range.end > span.end ? range.end : span.end,
-          ctx.hide,
-        );
+        // This category's rows only: one read over the columns, and one over the shown month when it lies outside them
+        // (a whole period, so never partly inside). Each figure then takes its own range (`drillFigures`).
+        const rows = await repo.reportRows(span.start, span.end, ctx.hide, [categoryId]);
+        const shown =
+          range.start >= span.start && range.end <= span.end ? rows : await repo.reportRows(range.start, range.end, ctx.hide, [categoryId]);
         const query = spentDrill(range, [categoryId]);
-        const header = drillFigures(rows, query, ctx.accounts);
+        const header = drillFigures(shown, query, ctx.accounts);
         const columnTotals = columns.map((c) => drillFigures(rows, spentDrill(c.range, [categoryId]), ctx.accounts).total);
         const columnWidths = widthRatios(columnTotals);
         const limits = await readLimitRows(db, { clock, monthStartDay: ctx.monthStartDay }, month);

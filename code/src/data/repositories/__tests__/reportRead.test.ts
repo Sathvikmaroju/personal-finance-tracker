@@ -221,6 +221,56 @@ describe('reportRows', () => {
   });
 });
 
+describe('reportRows with categoryIds (Task 30, Phase 4 M2)', () => {
+  const only = async (ids: readonly string[], hidden: readonly string[] = []) =>
+    (await transactionRepository(db).reportRows('2026-08-01', '2026-08-31', hidden, ids)).map((r) => r.id).sort();
+
+  test("money back follows its purchase's category (BD-73): a back of a Food purchase is returned for Food and no other", async () => {
+    const meal = out(201, food, 4000, { date: '2026-07-20' });
+    const flat = out(202, rent, 9000);
+    const dinner = out(203, eating, 500);
+    const mealBack = back(301, meal, 100);
+    const dinnerBack = back(302, dinner, 100);
+    const lost = correction(204, 'from', CASH, 20);
+    await insert(meal, flat, dinner, mealBack, dinnerBack, lost, income(205, 5000), move(206, BANK, CASH));
+    expect(await only([food])).toEqual(idsOf(mealBack)); // the July purchase is outside the range
+    expect(await only([eating])).toEqual(idsOf(dinner, dinnerBack));
+    expect(await only([rent])).toEqual(idsOf(flat));
+    expect(await only([food, rent])).toEqual(idsOf(flat, mealBack));
+    expect(await only(['not_recorded'])).toEqual(idsOf(lost));
+    expect(await only([salary])).toHaveLength(1);
+    const [row] = await transactionRepository(db).reportRows('2026-08-01', '2026-08-31', [], [food]);
+    expect(row).toMatchObject({ categoryId: null, parentCategoryId: food, backOfId: meal.id });
+  });
+
+  test('an empty categoryIds matches no rows: it is never read as no filter', async () => {
+    await insert(out(201, food, 4000), income(202, 5000), move(203, BANK, CASH));
+    expect(await only([])).toEqual([]);
+  });
+
+  test('keeps the hidden-account rule, the keyset across chunks and the date index', async () => {
+    const mine = Array.from({ length: 1200 }, (_, i) =>
+      out(1000 + i, food, i + 1, { date: i < 700 ? '2026-08-10' : `2026-08-${String(11 + (i % 7)).padStart(2, '0')}` }),
+    );
+    const others = Array.from({ length: 300 }, (_, i) => out(3000 + i, rent, i + 1));
+    const hidden = out(4000, food, 1, { fromAccountId: OLD });
+    await db.transaction(async (ex) => {
+      for (const t of [...mine, ...others, hidden]) await transactionRepository(ex).insert(t);
+    });
+    const counted = countingExecutor(db);
+    const found = await transactionRepository(counted.executor).reportRows('2026-08-01', '2026-08-31', [OLD], [food]);
+    expect(counted.reads.map((r) => r.rows)).toEqual([500, 500, 200]);
+    expect(found.map((r) => r.id).sort()).toEqual(idsOf(...mine));
+    for (const statement of counted.reads) {
+      const plan = (await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params))
+        .map((p) => p.detail)
+        .join(' | ');
+      expect(plan).toMatch(/SEARCH t USING INDEX idx_tx_date \(date>\? AND date<\?\)/);
+      expect(plan).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});
+
 describe('figureRows (the lean Home read)', () => {
   const figureFields = (rows: readonly FigureRow[]): string[] =>
     rows.map((r) => [r.date, r.kind, r.amount, r.fromAccountId, r.toAccountId].join('|')).sort();
