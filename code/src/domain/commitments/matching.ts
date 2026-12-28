@@ -72,6 +72,21 @@ export function hasBillKey(
   return t.kind === 'out' && (c.payeeId !== null ? t.payeeId === c.payeeId : t.categoryId === c.categoryId);
 }
 
+/** A spending bill with no payee: it matches by its category. */
+const byCategory = (c: Commitment) => c.kind === 'out' && c.payeeId === null;
+
+/**
+ * Whether bill `c` may hold `t` without the user's link: it has the bill's key, and (H3) a category bill never takes a
+ * payment whose payee another active spending bill names. `commitments` is every bill.
+ */
+export function automaticHold(commitments: readonly Commitment[]) {
+  const named = new Set<PayeeId>(
+    commitments.flatMap((c) => (c.isActive && c.kind === 'out' && c.payeeId !== null ? [c.payeeId] : [])),
+  );
+  return (c: Commitment, t: Parameters<typeof hasBillKey>[1]): boolean =>
+    hasBillKey(c, t) && !(byCategory(c) && t.payeeId !== null && named.has(t.payeeId));
+}
+
 /** PL5-24: the kind of payment a bill can hold, `out` for a spending bill and a move into its account for a move bill. */
 export function fitsBill(c: Commitment, t: { kind: string; toAccountId: AccountId | null }): boolean {
   return c.kind === 'out' ? t.kind === 'out' : t.kind === 'move' && t.toAccountId === c.toAccountId;
@@ -183,21 +198,16 @@ export function resolveOccurrences(i: ResolveInput): OccurrenceView[] {
     view.paidAmount = t.amount;
     view.paidOn = t.date;
   };
-  const matchBill = ({ bill, view }: Slot, allowed: (t: MatchCandidate) => boolean) => {
+  const mayHold = automaticHold(i.commitments);
+  const matchBill = ({ bill, view }: Slot) => {
     const window = { before: MATCH_WINDOW_DAYS, after: MATCH_WINDOW_DAYS };
-    const found = bestPayment(free.values(), view.dueDate, view.expected, window, (t) => hasBillKey(bill, t) && allowed(t));
+    const found = bestPayment(free.values(), view.dueDate, view.expected, window, (t) => mayHold(bill, t));
     if (found) take(view, found);
   };
 
-  const byCategory = (c: Commitment) => c.kind === 'out' && c.payeeId === null;
-  // H3: a category bill never takes a payment whose payee another active spending bill names.
-  const named = new Set<PayeeId>(
-    i.commitments.flatMap((c) => (c.isActive && c.kind === 'out' && c.payeeId !== null ? [c.payeeId] : [])),
-  );
-
   // Pass 1: payee bills and move bills. Pass 2: category bills.
-  for (const s of open) if (!byCategory(s.bill) && !byCardTest(s.bill)) matchBill(s, () => true);
-  for (const s of open) if (byCategory(s.bill)) matchBill(s, (t) => t.payeeId === null || !named.has(t.payeeId));
+  for (const s of open) if (!byCategory(s.bill) && !byCardTest(s.bill)) matchBill(s);
+  for (const s of open) if (byCategory(s.bill)) matchBill(s);
 
   // Pass 3: move bills to a card, after the card-paid occurrences their amount due covers (PL5-29).
   for (const { bill, view } of open) {

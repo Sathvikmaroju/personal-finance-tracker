@@ -460,3 +460,51 @@ describe('a derived match is kept only while the row still has the bill key', ()
     expect(await occurrence('2026-08-20')).toMatchObject({ status: 'matched', transactionId: id, manual: false });
   });
 });
+
+/** PL5-4 H3 with BD-79: a category bill never keeps, by itself, a payment whose payee another active bill names. */
+describe('a category bill’s payment that gains a payee another bill names (H3)', () => {
+  const RENT_PAID = paise(1800000);
+  const LANDLORD = '00000000-0000-4000-8000-000000000902' as CommitmentId;
+  const holder = async (id: CommitmentId) =>
+    (await state()).occurrences.find((o) => o.commitmentId === id && o.dueDate === '2026-08-20')!.transactionId;
+
+  /** RENT is the category bill; LANDLORD names the payee. Both are due on 20 August at the same amount. */
+  async function arrange() {
+    // An old payment outside every bill window creates the payee.
+    const old = unwrap(await s.transactions.record(spent({ amount: paise(100), date: '2026-05-01', payeeName: 'Landlord' })));
+    await addBill({ expected: RENT_PAID });
+    await addBill({ id: LANDLORD, name: 'Landlord', expected: RENT_PAID, payeeId: (await get(old)).payeeId });
+  }
+
+  test('a payee and amount edit in one save does not freeze it to the category bill', async () => {
+    await arrange();
+    const id = unwrap(await s.transactions.record(spent({ amount: RENT_PAID })));
+    expect(await holder(RENT)).toBe(id);
+    unwrap(await editRow(id, { payeeName: 'Landlord', amount: paise(1900000) }));
+    expect(await stored()).toEqual([]);
+    expect([await holder(RENT), await holder(LANDLORD)]).toEqual([null, id]);
+  });
+
+  test('a stored automatic match is released to the payee bill; Undo restores the category bill’s row', async () => {
+    await arrange();
+    const id = unwrap(await s.transactions.record(spent({ amount: RENT_PAID })));
+    unwrap(await editRow(id, { amount: paise(1900000) }));
+    const rows = await stored();
+    expect(rows).toMatchObject([{ commitmentId: RENT, transactionId: id, matchedAt: null }]);
+    unwrap(await editRow(id, { payeeName: 'Landlord' }));
+    expect(await stored()).toEqual([]);
+    expect([await holder(RENT), await holder(LANDLORD)]).toEqual([null, id]);
+    unwrap(await s.undo.apply());
+    expect(await stored()).toEqual(rows);
+    expect(await holder(RENT)).toBe(id);
+  });
+
+  test('a manual link to the category bill is not released (PL5-24)', async () => {
+    await arrange();
+    const id = unwrap(await s.transactions.record(payRent('2026-08-20', { amount: RENT_PAID })));
+    const rows = await stored();
+    unwrap(await editRow(id, { payeeName: 'Landlord', amount: paise(1900000) }));
+    expect(await stored()).toEqual(rows);
+    expect(await holder(RENT)).toBe(id);
+  });
+});

@@ -29,7 +29,7 @@ import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { PreparedWrite, Writer } from '../data/writer';
 import { differenceAfterEdit } from '../domain/balanceCheck';
 import type { RowChange } from '../domain/changeSet';
-import { fitsBill, hasBillKey, isOpen, matchedRow, releasedRow } from '../domain/commitments/matching';
+import { automaticHold, fitsBill, isOpen, matchedRow, releasedRow } from '../domain/commitments/matching';
 import { addDays } from '../domain/listing';
 import type { AccountId, BalanceCheck, CategoryId, CommitmentId, OccurrenceId, PayeeId, Transaction, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, referenceInUse, validationError, type DomainError } from '../domain/errors';
@@ -311,7 +311,8 @@ async function planBillLink(
 }
 
 /**
- * Prototype 2124 (D-29): an edited amount or date keeps the bill, while the new row `after` still has the bill's key.
+ * Prototype 2124 (D-29): an edited amount or date keeps the bill, while the bill may still hold the new row `after`
+ * (its key, and H3).
  * A match the app derived has no stored row and would be lost
  * past the tolerance or the date window, so it is stored as it stands, `matched` with no `matchedAt`: still not
  * "linked by you". Call it before the row is updated.
@@ -327,7 +328,9 @@ async function planBillFreeze(
   const { monthStartDay } = await preferencesRepository(tx).get();
   const state = await readBillState(tx, { clock: deps.clock, monthStartDay }, { to: addDays(deps.clock.today(), BILL_DAYS_AHEAD) });
   const match = state.occurrences.find((o) => o.transactionId === id);
-  if (match === undefined || !hasBillKey(state.commitments.find((c) => c.id === match.commitmentId)!, after)) return NO_BILL_ROWS;
+  if (match === undefined) return NO_BILL_ROWS;
+  const bill = state.commitments.find((c) => c.id === match.commitmentId)!;
+  if (!automaticHold(state.commitments)(bill, after)) return NO_BILL_ROWS;
   const open = state.stored.find((s) => s.commitmentId === match.commitmentId && s.dueDate === match.dueDate) ?? null;
   return storeRow(open, matchedRow(match, open, () => deps.newId() as OccurrenceId));
 }
@@ -367,9 +370,10 @@ async function planEditBills(
   if (after.kind !== before.kind || after.toAccountId !== before.toAccountId) {
     return planBillRelease(tx, [after.id], (c) => !fitsBill(c, after));
   }
-  // A new payee or category releases a stored automatic match that lost the bill's key; a link the user made stays.
+  // A new payee or category releases a stored automatic match the bill may no longer hold; a link the user made stays.
   if (after.payeeId !== before.payeeId || after.categoryId !== before.categoryId) {
-    const released = await planBillRelease(tx, [after.id], (c, row) => row.matchedAt === null && !hasBillKey(c, after));
+    const mayHold = automaticHold(await commitmentRepository(tx).list());
+    const released = await planBillRelease(tx, [after.id], (c, row) => row.matchedAt === null && !mayHold(c, after));
     if (released.otherRows.length > 0) return released;
   }
   // A new amount or date could lose a derived match, so it is stored (`planBillFreeze`).
