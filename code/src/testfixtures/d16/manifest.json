@@ -1,0 +1,223 @@
+{
+  "dataset": "D-16",
+  "about": "Written by hand from each defect (doc 23 generator requirement 7). Never regenerate it from the code under test.",
+  "source": "D-02 (seed pf-tracker-v1), its export of 2025-11-01 to 2025-11-30 with the four reference sheets: clean/*.csv",
+  "clock": "2026-08-16T12:00:00+05:30",
+  "howToImport": "One defect file (as the transaction sheet) together with the four clean reference sheets.",
+  "targets": {
+    "intoEmpty": "initializeDatabase with seedDefaults: false. Every reference row is new.",
+    "intoD02": "loadDataset(buildD02()). Every reference row is already here."
+  },
+  "counts": "Transaction sheet only. read = added + skipped + issues. A preview that totals all sheets adds 43 read, and 43 added (intoEmpty) or 43 skipped (intoD02).",
+  "rows": "The row a spreadsheet shows: header line 1, column row 2, first data row 3. A warning with row null does not pin a row.",
+  "cleanRows": 90,
+  "references": { "accounts": 4, "categories": 14, "payees": 25, "commitments": 0 },
+  "defects": [
+    {
+      "file": "01-unknown-account.csv",
+      "defect": "One added row is paid from an account that no sheet and no database holds (T-114).",
+      "changes": [{ "op": "insert", "row": 7 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 7, "id": "d1600000-0000-4000-8000-000000000001", "reason": "unknown_account" }],
+      "warnings": []
+    },
+    {
+      "file": "02-renamed-account.csv",
+      "defect": "The account name on one row differs from the account that its ID names; the ID decides (T-115).",
+      "changes": [{ "op": "modify", "row": 7 }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "03-partial-group.csv",
+      "defect": "One added row has a group_id that no other row, in the file or the database, holds (T-116, EX-03, doc 26).",
+      "changes": [{ "op": "insert", "row": 8 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 8, "id": "d1600000-0000-4000-8000-000000000003", "reason": "partial_group" }],
+      "warnings": []
+    },
+    {
+      "file": "04-refund-over-parent.csv",
+      "defect": "An added money-back row of 49800 paise against a purchase of 49700 paise.",
+      "changes": [{ "op": "insert", "row": 12 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 12, "id": "d1600000-0000-4000-8000-000000000004", "reason": "over_refund" }],
+      "warnings": []
+    },
+    {
+      "file": "05-refund-before-parent.csv",
+      "defect": "A money-back row stands above its purchase; it imports all the same (T-117).",
+      "changes": [{ "op": "move", "from": 11, "row": 6 }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "06-invalid-kind.csv",
+      "defect": "An added row of kind 'transfer'.",
+      "changes": [{ "op": "insert", "row": 9 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 9, "id": "d1600000-0000-4000-8000-000000000006", "reason": "invalid_kind" }],
+      "warnings": []
+    },
+    {
+      "file": "07-negative-amount.csv",
+      "defect": "An added row with amount_paise -25000.",
+      "changes": [{ "op": "insert", "row": 10 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 10, "id": "d1600000-0000-4000-8000-000000000007", "reason": "invalid_amount" }],
+      "warnings": []
+    },
+    {
+      "file": "08-future-date.csv",
+      "defect": "An added row dated 2026-08-17, one day after the clock (D-21).",
+      "changes": [{ "op": "insert", "row": 11 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 11, "id": "d1600000-0000-4000-8000-000000000008", "reason": "future_date" }],
+      "warnings": []
+    },
+    {
+      "file": "09-missing-header.csv",
+      "defect": "The header line is gone. The file imports with a warning, and its column row is row 1.",
+      "changes": [{ "op": "removeHeader" }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": [{ "file": "transactions", "row": null, "warning": "no_header" }]
+    },
+    {
+      "file": "10-newer-schema.csv",
+      "defect": "The header names schema_version 2; this build knows 1. The whole file is refused.",
+      "changes": [{ "op": "modify", "row": 1 }],
+      "refused": "csv_newer",
+      "intoEmpty": null,
+      "intoD02": null,
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "11-formula-text.csv",
+      "defect": "An added row whose note begins with '=' and is not escaped; it imports as plain text with a warning (T-123, PL7-8).",
+      "changes": [{ "op": "insert", "row": 13 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 91, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 1, "skipped": 90 },
+      "issues": [],
+      "warnings": [{ "file": "transactions", "row": 13, "warning": "formula_text" }]
+    },
+    {
+      "file": "12-nul-in-field.csv",
+      "defect": "An added row with a NUL character in its note (PL7-11f).",
+      "changes": [{ "op": "insert", "row": 14 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 14, "id": "d1600000-0000-4000-8000-000000000012", "reason": "invalid_text" }],
+      "warnings": []
+    },
+    {
+      "file": "13-blank-line.csv",
+      "defect": "An empty line in the middle of the file; the rows below it keep their spreadsheet numbers.",
+      "changes": [{ "op": "insert", "row": 15 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 15, "id": null, "reason": "invalid_shape" }],
+      "warnings": []
+    },
+    {
+      "file": "14-over-cap-entry.csv",
+      "defect": "An added spend of 100000000000 paise, one paisa over the entry cap (OQ7-2).",
+      "changes": [{ "op": "insert", "row": 16 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 16, "id": "d1600000-0000-4000-8000-000000000014", "reason": "amount_too_large" }],
+      "warnings": []
+    },
+    {
+      "file": "15-over-cap-balance.csv",
+      "defect": "An added move of 100000000000000 paise, one paisa over the balance cap (OQ7-2).",
+      "changes": [{ "op": "insert", "row": 17 }],
+      "refused": null,
+      "intoEmpty": { "read": 91, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 91, "added": 0, "skipped": 90 },
+      "issues": [{ "file": "transactions", "row": 17, "id": "d1600000-0000-4000-8000-000000000015", "reason": "amount_too_large" }],
+      "warnings": []
+    },
+    {
+      "file": "16-uppercase-uuid.csv",
+      "defect": "One row has its id and from_account_id in upper case; it is the same row, not a new one.",
+      "changes": [{ "op": "modify", "row": 5 }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "17-uppercase-booleans.csv",
+      "defect": "Two rows have upper-case booleans, as a spreadsheet saves them: FALSE on row 8, TRUE (essential) on row 42.",
+      "changes": [{ "op": "modify", "row": 8 }, { "op": "modify", "row": 42 }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "18-trailing-blank-cells.csv",
+      "defect": "Saved again by a spreadsheet: every line, the header line too, is padded to 25 cells with blanks.",
+      "changes": [{ "op": "pad" }],
+      "refused": null,
+      "intoEmpty": { "read": 90, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 90, "added": 0, "skipped": 90 },
+      "issues": [],
+      "warnings": []
+    },
+    {
+      "file": "19-invalid-parent.csv",
+      "defect": "An added purchase with a negative amount, and money back against it (PL7-11j).",
+      "changes": [{ "op": "insert", "row": 18 }, { "op": "insert", "row": 19 }],
+      "refused": null,
+      "intoEmpty": { "read": 92, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 92, "added": 0, "skipped": 90 },
+      "issues": [
+        { "file": "transactions", "row": 18, "id": "d1600000-0000-4000-8000-000000000191", "reason": "invalid_amount" },
+        { "file": "transactions", "row": 19, "id": "d1600000-0000-4000-8000-000000000192", "reason": "parent_invalid" }
+      ],
+      "warnings": []
+    },
+    {
+      "file": "20-partial-group-refused-member.csv",
+      "defect": "Two added rows share a group_id; the second is paid from an unknown account, so the first cannot import alone (T-116, EX-03).",
+      "changes": [{ "op": "insert", "row": 8 }, { "op": "insert", "row": 9 }],
+      "refused": null,
+      "intoEmpty": { "read": 92, "added": 90, "skipped": 0 },
+      "intoD02": { "read": 92, "added": 0, "skipped": 90 },
+      "issues": [
+        { "file": "transactions", "row": 8, "id": "d1600000-0000-4000-8000-000000000031", "reason": "partial_group" },
+        { "file": "transactions", "row": 9, "id": "d1600000-0000-4000-8000-000000000032", "reason": "unknown_account" }
+      ],
+      "warnings": []
+    }
+  ]
+}

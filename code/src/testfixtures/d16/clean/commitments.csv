@@ -1,0 +1,2 @@
+﻿# personal-finance-tracker,schema_version=1,app_version=1.0.0,exported_at=2026-08-16T12:00:00+05:30,scope=period,rows=0,from=2025-11-01,to=2025-11-30
+id,name,kind,payee_id,category_id,account_id,to_account_id,expected_amount_paise,cadence,cadence_days,next_due,is_active,source,created_at,updated_at

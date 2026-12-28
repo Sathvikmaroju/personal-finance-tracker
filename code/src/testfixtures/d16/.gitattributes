@@ -1,0 +1,2 @@
+# The corpus is checked byte for byte: no line-ending conversion.
+*.csv -text

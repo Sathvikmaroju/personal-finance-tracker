@@ -1,0 +1,6 @@
+﻿# personal-finance-tracker,schema_version=1,app_version=1.0.0,exported_at=2026-08-16T12:00:00+05:30,scope=period,rows=4,from=2025-11-01,to=2025-11-30
+id,name,icon,class,subtype,counts_as_available,due_day,is_system,is_archived,is_private,sort_order,created_at,updated_at
+0a43cdd6-037f-41d7-bd5e-64806ac3d3b8,Card,wallet,owed,card,false,20,false,false,false,4,2025-07-01T12:00:00+05:30,2025-07-01T12:00:00+05:30
+3ffe92cc-925b-4bc0-82c2-0375ff914fe7,UPI wallet,wallet,asset,upi_wallet,true,,false,false,false,3,2025-07-01T12:00:00+05:30,2025-07-01T12:00:00+05:30
+822221c0-b12e-4f45-af6c-240f512af846,Bank,wallet,asset,bank,true,,false,false,false,1,2025-07-01T12:00:00+05:30,2025-07-01T12:00:00+05:30
+b585c39b-632e-4d44-bab1-a21d357eff52,Cash,wallet,asset,cash,true,,false,false,false,2,2025-07-01T12:00:00+05:30,2025-07-01T12:00:00+05:30
