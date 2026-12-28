@@ -1,4 +1,6 @@
 /** The thin async SQL port (engineering doc 25 §11). Two adapters: `node:sqlite` in Jest, `expo-sqlite` on the device. */
+import { storageError } from '../../domain/errors';
+import { err, ok, type Result } from '../../domain/result';
 import { canonicalDump, DUMP_TABLES } from '../dump';
 
 export type SqlValue = string | number | null;
@@ -38,6 +40,41 @@ export interface DatabaseFiles {
   exists(name: string): Promise<boolean>;
   /** Closes the live handle, if open, and opens a new one (PL7-16). */
   reopenLive(): Promise<SqlDatabase>;
+  /**
+   * Moves the bytes of a database that cannot be read out of the way (PL7-16, D-C6): `<name>-wal`,
+   * `<name>-journal`, then `<name>`, to the same suffixes of `toName`. `moved` lists the source
+   * files that were there. Refusals, in `error.rule`: `move_database_open` (a handle on `name`),
+   * `move_target_exists` (any of the three targets; nothing moved), `move_size_mismatch` and
+   * `move_failed`. Every refusal leaves the files as they were: files already moved are renamed
+   * back (D-C8), because opening `toName` or `name` beside a lone `-wal` deletes it. If that fails
+   * too, the rule is `move_partial` and `cause` lists what is still under `toName`
+   * (`move_partial:main,-wal`).
+   * Absent where the platform has no file primitives (the device until gate P7).
+   */
+  moveAside?(name: string, toName: string): Promise<Result<{ moved: readonly string[] }>>;
+  /** Which files are there under each name, by size only. It opens nothing. Absent like `moveAside`. */
+  asideState?(name: string, toName: string): Promise<AsideState>;
+  /**
+   * Renames what is under `toName` back to `name`, as after a move that a killed process left half
+   * done. The caller says that it was one: nothing here tells these files from an older incident's.
+   * Refusals: `move_database_open` (a handle on either name), `move_partial` (as `moveAside`; also,
+   * with nothing moved, when both names have a database) and `move_failed`. Absent like `moveAside`.
+   */
+  undoMoveAside?(name: string, toName: string): Promise<Result<void>>;
+}
+
+export type AsideFile = 'main' | '-wal' | '-journal';
+export interface AsideState {
+  name: readonly AsideFile[];
+  toName: readonly AsideFile[];
+}
+
+/** The file primitives `moveAside` needs, by file name in the adapter's database folder. */
+export interface DatabaseFileMover {
+  /** `null` when there is no such file. */
+  size(fileName: string): Promise<number | null>;
+  /** A rename. `moveAside` has checked that `toName` is free. */
+  move(fromName: string, toName: string): Promise<void>;
 }
 
 /** What each adapter supplies. `exists` and `delete` are only called for a name with no open handle. */
@@ -46,6 +83,92 @@ export interface DatabaseFileBackend {
   copy(from: SqlDatabase, to: SqlDatabase): Promise<void>;
   exists(name: string): Promise<boolean>;
   delete(name: string): Promise<void>;
+  mover?: DatabaseFileMover;
+}
+
+/** Sidecars first: SQLite deletes a `-wal` or hot journal that sits beside a zero-page file (PL7-16). */
+const MOVE_ORDER = ['-wal', '-journal', ''];
+
+/** The message is the recovery restore's own line; `rule` says which check refused. */
+const refuseMove = (rule: string, code?: unknown) =>
+  err({ ...storageError('recovery_copy_failed', code === undefined ? rule : `${rule}:${String(code)}`), rule });
+
+const codeOf = (suffix: string) => (suffix === '' ? 'main' : suffix) as AsideFile;
+
+/** The suffixes that have a file under `name`, in move order. */
+async function presentSuffixes(mover: DatabaseFileMover, name: string) {
+  const present: string[] = [];
+  for (const suffix of MOVE_ORDER) {
+    if ((await mover.size(name + suffix)) !== null) present.push(suffix);
+  }
+  return present;
+}
+
+/**
+ * Undoes the attempted moves, last first, and returns the codes of those it could not undo. It never
+ * renames onto a file, and sidecars do not come back without their database.
+ */
+async function moveBack(mover: DatabaseFileMover, name: string, toName: string, attempted: readonly string[]) {
+  const left: string[] = [];
+  let databaseAway = false;
+  for (const suffix of [...attempted].reverse()) {
+    let aside = true; // assumed until both sizes are read
+    let home = false;
+    try {
+      aside = (await mover.size(toName + suffix)) !== null;
+      home = (await mover.size(name + suffix)) !== null;
+      if (home && !aside) continue; // it never left
+      if (aside && !home && !databaseAway) {
+        await mover.move(toName + suffix, name + suffix);
+        continue;
+      }
+    } catch {
+      // Listed below: the caller's `move_partial` is the report.
+    }
+    left.push(codeOf(suffix));
+    if (suffix === '' && !home) databaseAway = true;
+  }
+  return left;
+}
+
+async function moveFilesAside(mover: DatabaseFileMover, name: string, toName: string) {
+  const attempted: string[] = [];
+  const undo = async (rule: string, code?: unknown) => {
+    const left = await moveBack(mover, name, toName, attempted);
+    return left.length === 0 ? refuseMove(rule, code) : refuseMove('move_partial', left.join(','));
+  };
+  try {
+    for (const suffix of MOVE_ORDER) {
+      if ((await mover.size(toName + suffix)) !== null) return refuseMove('move_target_exists');
+    }
+    const moved: string[] = [];
+    for (const suffix of MOVE_ORDER) {
+      const size = await mover.size(name + suffix);
+      if (size === null) continue;
+      attempted.push(suffix); // before the move: one that throws may still have moved something
+      await mover.move(name + suffix, toName + suffix);
+      if ((await mover.size(toName + suffix)) !== size) return undo('move_size_mismatch');
+      moved.push(name + suffix);
+    }
+    return ok({ moved });
+  } catch (e) {
+    return undo('move_failed', (e as { code?: unknown }).code);
+  }
+}
+
+async function undoFilesAside(mover: DatabaseFileMover, name: string, toName: string) {
+  try {
+    const home = await presentSuffixes(mover, name);
+    const aside = await presentSuffixes(mover, toName);
+    // With a database under both names, the sidecars aside may belong to the one aside.
+    const left =
+      home.includes('') && aside.includes('')
+        ? [...aside].reverse().map(codeOf) // the order `moveBack` lists them in
+        : await moveBack(mover, name, toName, aside);
+    return left.length === 0 ? ok(undefined) : refuseMove('move_partial', left.join(','));
+  } catch (e) {
+    return refuseMove('move_failed', (e as { code?: unknown }).code);
+  }
 }
 
 /** The handle tracking that both adapters share, so Jest runs the same code as the device. */
@@ -95,9 +218,26 @@ export function createDatabaseFiles(backend: DatabaseFileBackend, liveName: stri
     }
   };
 
+  const { mover } = backend;
+  const aside: Pick<DatabaseFiles, 'moveAside' | 'asideState' | 'undoMoveAside'> = mover
+    ? {
+        moveAside: async (name, toName) =>
+          handles.has(name) ? refuseMove('move_database_open') : moveFilesAside(mover, name, toName),
+        asideState: async (name, toName) => ({
+          name: (await presentSuffixes(mover, name)).map(codeOf),
+          toName: (await presentSuffixes(mover, toName)).map(codeOf),
+        }),
+        undoMoveAside: async (name, toName) =>
+          handles.has(name) || handles.has(toName)
+            ? refuseMove('move_database_open')
+            : undoFilesAside(mover, name, toName),
+      }
+    : {};
+
   return {
     open,
     copy,
+    ...aside,
     async copyToName(from, toName) {
       const to = await open(toName);
       try {

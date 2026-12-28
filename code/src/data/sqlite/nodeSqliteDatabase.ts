@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { CONNECTION_PRAGMAS } from './pragmas';
@@ -107,6 +107,11 @@ export function createNodeDatabaseFiles(directory: string, liveName: string): Da
       exists: async (name) => databaseExists(join(directory, name)),
       async delete(name) {
         for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(join(directory, name + suffix), { force: true });
+      },
+      mover: {
+        size: async (name) => statSync(join(directory, name), { throwIfNoEntry: false })?.size ?? null,
+        // One folder, so a rename always works and needs no copy.
+        move: async (from, to) => renameSync(join(directory, from), join(directory, to)),
       },
     },
     liveName,
