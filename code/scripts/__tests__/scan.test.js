@@ -156,3 +156,38 @@ test('check.js --scan-only exits 1 and names the rule', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Phase 7 Task 1 (PL7-2, PL7-6): no transfer calls, no share sheet, one file that touches the file package, and the
+// database file operations stay under src/data/sqlite.
+test.each([
+  ['NET', 'src/app/x.ts', 'await File.downloadFileAsync(url, folder);'],
+  ['NET', 'src/app/x.ts', 'const d = createDownloadResumable(url, uri);'],
+  ['NET', 'src/app/x.ts', 'const d = createDownloadTask(url, folder);'],
+  ['NET', 'src/app/x.ts', 'const u = file.createUploadTask(url);'],
+  ['NET', 'src/app/x.ts', 'await uploadAsync(url, uri);'],
+  ['NET', 'src/app/x.ts', 'NetworkTasks.cancelAll();'],
+  ['NET', 'src/app/x.ts', 'await file.upload(url);'],
+  ['NET', 'src/app/x.ts', 'await FileSystem.downloadAsync(url, uri);'],
+  ['B-FILES', 'src/application/csvService.ts', "import { File } from 'expo-file-system';"],
+  ['B-FILES', 'App.tsx', "import * as fs from 'expo-file-system/legacy';"],
+  ['B-FILES', 'src/application/files/webFilePort.ts', "const { File } = require('expo-file-system');"],
+  ['B-SQLFILE', 'src/application/x.ts', "await deleteDatabaseAsync('a.db');"],
+  ['B-SQLFILE', 'src/data/migrations/runner.ts', 'await backupDatabaseAsync({ sourceDatabase, destDatabase });'],
+  ['B-SQLFILE', 'src/application/x.ts', "deleteDatabaseSync('a.db');"],
+  ['B-SQLFILE', 'src/data/migrations/runner.ts', 'backupDatabaseSync({ sourceDatabase, destDatabase });'],
+])('%s fails on %s: %s', (rule, p, source) => {
+  expect(rules([{ path: p, source }])).toContain(rule);
+});
+
+test('B-FILES and B-SQLFILE allow their own files and tests', () => {
+  expect(scanSources([
+    { path: 'src/application/files/expoFilePort.ts', source: "import { Directory, File } from 'expo-file-system';" },
+    { path: 'src/application/__tests__/x.test.ts', source: "import { File } from 'expo-file-system';" },
+    { path: 'src/data/sqlite/expoSqliteDatabase.ts', source: "import { backupDatabaseAsync, deleteDatabaseAsync } from 'expo-sqlite';" },
+    { path: 'src/application/__tests__/y.test.ts', source: 'const deleteDatabaseAsync = jest.fn();' },
+  ])).toEqual([]);
+});
+
+test('NET-PKG fails on expo-sharing', () => {
+  expect(scanPackageJson({ dependencies: { 'expo-sharing': '~58.0.0' } }).map((v) => v.rule)).toEqual(['NET-PKG']);
+});

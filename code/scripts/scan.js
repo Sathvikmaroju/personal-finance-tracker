@@ -16,7 +16,11 @@ const NODE_BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('node:'
 const isNodeBuiltin = (spec) => spec.startsWith('node:') || NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0]);
 const NODE_ADAPTER = 'src/data/sqlite/nodeSqliteDatabase.ts';
 const NET_MODULES = ['http', 'https', 'net', 'tls', 'dgram', 'http2', 'axios', 'expo-updates', 'expo-network', '@react-native-community/netinfo'];
-const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-community/netinfo'];
+const NET_PKGS = ['expo-updates', 'expo-network', 'axios', '@react-native-community/netinfo', 'expo-sharing'];
+// B-FILES (PL7-2): one adapter touches the file package, which can also reach the network.
+const FILE_ADAPTER = 'src/application/files/expoFilePort.ts';
+// B-SQLFILE (PL7-5, PL7-16): whole-database delete and copy stay in the SQL adapters.
+const SQLFILE_RE = /\b(deleteDatabase|backupDatabase)(Async|Sync)\b/;
 // SQL-AGG and REPORT-ARITH (Phase 4 Task 1, doc 25 §6): the reporting engine does no arithmetic in SQL, and the report
 // service and view models get every figure from domain/. COUNT and MIN/MAX on dates stay allowed.
 const SQL_AGG_RE = /\b(SUM|TOTAL|AVG)\s*\(/i;
@@ -33,7 +37,12 @@ const MONEY_REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"][^'"]*domain\/money['"
 const MONEY_ARITH_NAME_RE = /\b(addMoney|subtractMoney|sumMoney|negateMoney|absMoney)\b/;
 // A namespace import or `export *` reaches every helper, so it counts as importing them.
 const NAMESPACE_RE = /^\s*(?:type\s+)?\*/;
-const NET_PATTERNS = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/];
+const NET_PATTERNS = [
+  /\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/,
+  // The file package's transfer calls (doc 20 §3): it is a dependency for local files only.
+  /\bdownloadFileAsync\b/, /\bcreateDownloadResumable\b/, /\bcreateDownloadTask\b/, /\bcreateUploadTask\b/,
+  /\buploadAsync\b/, /\bdownloadAsync\b/, /\bNetworkTasks\b/, /\.upload\s*\(/,
+];
 
 const isTest = (p) => p.includes('/__tests__/') || p.includes('.test.');
 const isSource = (p) => SOURCE_EXT.test(p);
@@ -98,6 +107,9 @@ function scanSources(files) {
       if (!test && !inDir(p, 'src/testfixtures') && target && inDir(target, 'src/testfixtures')) {
         add('B-FIXTURES', index, spec);
       }
+      if (!test && /^expo-file-system(\/|$)/.test(spec) && p !== FILE_ADAPTER) {
+        add('B-FILES', index, spec);
+      }
       if (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p)) {
         if (NET_MODULES.includes(spec.replace(/^node:/, ''))) add('NET', index, spec);
       }
@@ -129,6 +141,11 @@ function scanSources(files) {
       }
       MONEY_REQUIRE_RE.lastIndex = 0;
       while ((m = MONEY_REQUIRE_RE.exec(source))) add('REPORT-ARITH', m.index, m[0]);
+    }
+
+    if (!test && !inDir(p, 'src/data/sqlite')) {
+      const m = SQLFILE_RE.exec(source);
+      if (m) add('B-SQLFILE', m.index, m[0]);
     }
 
     if (!test && !inDir(p, 'src/app/format')) {

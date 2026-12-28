@@ -73,6 +73,8 @@ export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'Tran
   Onboarding: undefined;
   About: undefined;
   Limitations: undefined;
+  YourData: undefined;
+  ImportReview: undefined;
 };
 
 /** `Limits` opens from the limits report, and its "Regular bills" button needs the bill screens. */
