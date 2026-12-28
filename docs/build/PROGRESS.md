@@ -5,8 +5,8 @@
 ## Current position
 
 - **Phase:** 5 (Planning)
-- **Task:** Group F (T17 building) and Group G (T19, T20, T21 building; T22 next)
-- **Status:** [~] Phase 5 T01-T16, T14b and T18 committed (latest 65ffb0c, check 3260 + perf 25, exit 0)
+- **Task:** Group I-J: T27 (Plan tab and stacks), T28b T1 (bounded bill reads, characterization) and T31 (acceptance) building; then T28b T2-T6, T33, phase close
+- **Status:** [~] Phase 5 T01-T26, T14b, T28, T29, T30, T32 committed (latest 8c11446, check 3493 + perf 37, exit 0)
 - **Updated:** 2026-12-28
 
 ## Next action
@@ -14,6 +14,7 @@
 - **Owner instruction (2026-12-28, replaces the holds):** the UI/UX redesign is ON HOLD (analysis kept in docs/build/design/redesign/; 30-design-plan.md awaits a later owner decision; do not build it). Continue the initial plan: Phase 5 Group F onward to the current prototype look, then sign off each phase after its reviews, green checks and browser check, and build on through Phase 10. Owner away about 12 hours from 2026-12-28 morning. Task 11 (a5a7676) and Task 14 (979679f) are committed.
 - **Owner rule (2026-12-28, final):** per-task commits need green `npm run check` + an approving review. The browser check (all groups in docs/build/browser-scenarios.md) runs once per phase, at the phase close, not per commit.
 - **Awaiting owner (REVIEW WHEN AWAKE, 2026-12-28):** (1) BD-76 as revised: an unrecorded card-paid charge counts once, in the first card statement after its date; a charge on or before the previous statement is not counted again even if that statement was never paid (an unpaid earlier statement is open, not built); a card that a move bill pays holds its charges inside the move bill. (2) A card with no due day lists every unrecorded card-paid charge as its own item until it is linked or skipped, so the list grows if charges are never recorded. (3) Redesign plan docs/build/design/redesign/30-design-plan.md (on hold). (4) Copy questions: NC5-42 skip line for a due-now date; non-bill preset silent close (G-43).
+- **Added 2026-12-28 (REVIEW WHEN AWAKE):** (5) Task 28b, bounded bill-state reads: the Task 28 gate found Home reading 21,720 rows and every transaction detail 11,566 rows at 10k, because the bill logic reads all history. Design docs/build/tasks/P5-T28b-design.md; results stay identical. Going below the balance-read floor (about 10,000 rows on Home at 10k) needs the doc-15 rollup cache: owner decision. (6) Decisions logged in design doc 32: BD-77 (bill year line compares with the price before the last recorded change), BD-78 (limit sheet refuses an empty amount; D-29 exception), BD-79 (an automatic match survives an amount or date edit; a payee or category change releases it).
 - **Owner answers 2026-12-28:** BD-76: an unpaid card-paid bill from an earlier period counts in Promised until recorded or skipped (fix task P5-T14b, test first, before Group F screens use the figure). BD-75 (6) price-history restart on a cadence change: confirmed.
 - **Owner instruction (2026-12-27, replaces the same day's "stop before Phase 5"):** every phase close adds a browser check (Expo web via Playwright) after the reviews and green checks; if the app works as intended, sign off and build the next phase, through Phase 10. A failure is fixed with a test, re-reviewed and re-checked; ask only for an owner decision or after two failed attempts. Web is a test tool only: fix only what would also be wrong on Android. The senior review at each close uses Opus (replaces fable). No merge to `main`.
 
