@@ -107,6 +107,21 @@ const WRITE_SCOPES: Record<string, Record<string, (args: unknown[]) => Scope>> =
     submit: () => ({}),
     undo: () => ({}),
   },
+  // Bills and limits change no quick grid, default account or payee; they still bump the tick (Phase 5).
+  commitments: {
+    create: () => ({}),
+    update: () => ({}),
+    setActive: () => ({}),
+    link: () => ({}),
+    skip: () => ({}),
+  },
+  // The buffer moves Left to spend on Home and Plan; it changes nothing else in the cache (PL5-13).
+  preferences: { setBuffer: () => ({}) },
+  limits: {
+    set: () => ({}),
+    create: () => ({}),
+    remove: () => ({}),
+  },
   // An undo can reverse any of the above.
   undo: { apply: () => ALL },
 };
