@@ -3,28 +3,19 @@ import { type HostInstance, Text, View } from 'react-native';
 import { isMaskedBalance } from '../../domain/masking';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
-import { buildLeftToSpendModel, buildPromisedModel, type SheetModel } from '../viewmodels/homeModel';
+import {
+  buildLeftToSpendModel,
+  buildPromisedModel,
+  LEFT_TO_SPEND_COPY,
+  LEFT_TO_SPEND_STATE,
+  type SheetModel,
+} from '../viewmodels/homeModel';
 import { BottomSheet } from './BottomSheet';
 import { EmptyState } from './EmptyState';
 import { PanelBox, PanelLine, PanelLoading } from './ExplanationSheet';
 import { LOAD_FAILED } from './ScreenParts';
 
-/** Brief §5.2 and §5.12: the maths, and the itemised list it opens (PL5-14). BD-09's card sentence; no loan word. */
-const COPY = {
-  sheet: {
-    title: 'Left to spend',
-    definition:
-      'A rough guide, not a rule. Bills, regular moves and card dues still to come are estimates, at the amounts you gave me, so this figure is never added to your actual spending anywhere. A bill paid by card is counted once, when the card is due.',
-  },
-  promised: {
-    title: 'Bills and dues still to come',
-    definition:
-      'An estimate of what is still to pay before this period ends: bills, regular moves and card dues. Overdue ones are included, except earlier months\u2019 bills paid by card and regular payments into a card. A bill paid by card counts when the card is due.',
-  },
-} as const;
-const STATE_LINE = 'An estimate, from your balances and bills.';
-
-type SheetView = keyof typeof COPY;
+type SheetView = keyof typeof LEFT_TO_SPEND_COPY;
 
 type Props = {
   visible: boolean;
@@ -97,8 +88,8 @@ export function LeftToSpendSheet({ visible, onClose, returnFocusTo }: Props) {
   const body = { color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight } as const;
 
   return (
-    <BottomSheet visible={visible} title={COPY[view].title} onRequestClose={onClose} returnFocusTo={returnFocusTo}>
-      <Text style={body}>{COPY[view].definition}</Text>
+    <BottomSheet visible={visible} title={LEFT_TO_SPEND_COPY[view].title} onRequestClose={onClose} returnFocusTo={returnFocusTo}>
+      <Text style={body}>{LEFT_TO_SPEND_COPY[view].definition}</Text>
       {model !== null ? (
         <>
           {model.note !== null ? <Text style={body}>{model.note}</Text> : null}
@@ -115,7 +106,7 @@ export function LeftToSpendSheet({ visible, onClose, returnFocusTo }: Props) {
             }))}
           />
           <PanelLine label="Period" value={model.periodText} />
-          <Text style={caption}>{STATE_LINE}</Text>
+          <Text style={caption}>{LEFT_TO_SPEND_STATE}</Text>
         </>
       ) : failed ? (
         <View accessibilityLiveRegion="assertive">

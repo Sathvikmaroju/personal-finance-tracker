@@ -139,6 +139,21 @@ export function buildHomeModel({ plan, accountCount, entryCount, today, report }
   };
 }
 
+/** Brief §5.2 and §5.12: the maths, and the itemised list it opens (PL5-14). BD-09's card sentence; no loan word. */
+export const LEFT_TO_SPEND_COPY = {
+  sheet: {
+    title: 'Left to spend',
+    definition:
+      'A rough guide, not a rule. Bills, regular moves and card dues still to come are estimates, at the amounts you gave me, so this figure is never added to your actual spending anywhere. A bill paid by card is counted once, when the card is due.',
+  },
+  promised: {
+    title: 'Bills and dues still to come',
+    definition:
+      'An estimate of what is still to pay before this period ends: bills, regular moves and card dues. Overdue ones are included, except earlier months\u2019 bills paid by card and regular payments into a card. A bill paid by card counts when the card is due.',
+  },
+} as const;
+export const LEFT_TO_SPEND_STATE = 'An estimate, from your balances and bills.';
+
 type PanelLine = ExplanationPanel['lines'][number];
 
 /** One row of the sheet or of the itemised list. `amount` is the raw panel figure; `value` is what it shows. */
@@ -236,8 +251,18 @@ export function buildLeftToSpendModel({ panel, names, masked, today }: SheetInpu
   };
 }
 
-/** The itemised list behind "Bills still to come" (brief §5.12). `total` is the Promised figure itself. */
-export function buildPromisedModel({ panel, names, masked, today, total }: SheetInput & { total: Money }): SheetModel {
+/**
+ * The itemised list behind "Bills still to come" (brief §5.12). `total` is the Promised figure itself. The Plan tab's
+ * monthly and set-aside panels list their lines the same way, under their own `totalLabel`. An unknown total has no line.
+ */
+export function buildPromisedModel({
+  panel,
+  names,
+  masked,
+  today,
+  total,
+  totalLabel = LEFT_TO_SPEND_COPY.promised.title,
+}: SheetInput & { total: Money | null; totalLabel?: string }): SheetModel {
   const items = panel.lines.map(
     (line): SheetLine => ({
       key: line.key,
@@ -247,13 +272,9 @@ export function buildPromisedModel({ panel, names, masked, today, total }: Sheet
       ...masking(line, masked, formatMoneyRow(line.amount!, 'none')),
     }),
   );
-  const totalLine: SheetLine = {
-    key: 'total',
-    ref: undefined,
-    amount: total,
-    label: 'Bills and dues still to come',
-    value: formatMoneyRow(total, 'none'),
-    strong: true,
-  };
-  return { note: null, lines: [...items, totalLine], periodText: rangeLabel(panel.period, today) };
+  const totalLines: SheetLine[] =
+    total === null
+      ? []
+      : [{ key: 'total', ref: undefined, amount: total, label: totalLabel, value: formatMoneyRow(total, 'none'), strong: true }];
+  return { note: null, lines: [...items, ...totalLines], periodText: rangeLabel(panel.period, today) };
 }

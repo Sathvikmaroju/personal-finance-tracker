@@ -40,6 +40,8 @@ type RowProps = {
   sub?: string;
   /** The sub line's colour; default `n600`. Never the only signal (doc 19). */
   subColor?: string;
+  /** A second line under `sub`. */
+  note?: string;
   /** Already formatted by the money formatter (never formatted here, boundary 5). */
   amount?: string;
   /** What a screen reader says in place of `amount`, for a masked amount ("Amount hidden"). */
@@ -71,6 +73,7 @@ export function Row({
   title,
   sub,
   subColor,
+  note,
   amount,
   amountLabel,
   amountColor,
@@ -86,7 +89,7 @@ export function Row({
   rowRef,
 }: RowProps) {
   const { colors, type, space } = useTheme();
-  const label = accessibilityLabel ?? [title, sub, amountLabel ?? amount].filter(Boolean).join(', ');
+  const label = accessibilityLabel ?? [title, sub, note, amountLabel ?? amount].filter(Boolean).join(', ');
   const narrow = useNarrowLayout();
   const figure =
     amount !== undefined ? (
@@ -126,6 +129,9 @@ export function Row({
         </Text>
         {sub !== undefined ? (
           <Text style={{ color: subColor ?? colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
+        ) : null}
+        {note !== undefined ? (
+          <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{note}</Text>
         ) : null}
         {narrow && figure !== null ? <View testID="stacked-amount">{figure}</View> : null}
       </View>

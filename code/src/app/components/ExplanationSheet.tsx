@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { isNegative, isZero, type Money } from '../../domain/money';
-import type { DrillQuery, ExplainId, ExplanationPanel } from '../../domain/reports';
+import type { DrillQuery, ExplainId, ExplanationPanel, PlanExplainId } from '../../domain/reports';
 import type { IsoDate } from '../../domain/time';
 import { formatDate } from '../format/dates';
 import { formatMoneyRow } from '../format/money';
 import { formatPercent } from '../format/percent';
 import { useTheme } from '../theme/ThemeProvider';
+import {
+  buildLeftToSpendModel,
+  buildPromisedModel,
+  LEFT_TO_SPEND_COPY,
+  LEFT_TO_SPEND_STATE,
+} from '../viewmodels/homeModel';
 import { NO_PERCENTAGES } from '../viewmodels/reportCopy';
 import { SKELETON_DELAY_MS } from '../viewmodels/screenState';
 import { BottomSheet } from './BottomSheet';
@@ -25,11 +31,32 @@ const KEPT = {
   definition: 'Money received minus money spent. The percentage is that amount out of the money received.',
 };
 
-type PlanExplainId = 'promised' | 'leftToSpend' | 'monthlyLoad' | 'setAside';
 type Copy = { title: string; definition: string };
 
-/** Title and definition per panel (brief §5.8). The Plan panels have no copy until the approved batch (gate G5). */
-const COPY: Record<Exclude<ExplainId, PlanExplainId>, Copy> & Partial<Record<PlanExplainId, Copy>> = {
+const FROM_BILLS = 'An estimate, from your bill amounts.';
+
+/** The state line of each Plan panel (brief phase-5 §5.12). Their lines end with no percentage. */
+const PLAN_STATE: Record<PlanExplainId, string> = {
+  promised: LEFT_TO_SPEND_STATE,
+  leftToSpend: LEFT_TO_SPEND_STATE,
+  monthlyLoad: FROM_BILLS,
+  setAside: FROM_BILLS,
+};
+
+/** Title and definition per panel (brief §5.8; the Plan panels brief phase-5 §5.12). */
+const COPY: Record<ExplainId, Copy> = {
+  promised: LEFT_TO_SPEND_COPY.promised,
+  leftToSpend: LEFT_TO_SPEND_COPY.sheet,
+  monthlyLoad: {
+    title: 'Bills each month',
+    definition:
+      'What your active bills add up to in a month. A quarterly bill counts a third of its amount and a yearly bill a twelfth. Card dues are not bills, so they are left out.',
+  },
+  setAside: {
+    title: 'Set aside each month',
+    definition:
+      'For quarterly and yearly bills, the amount shared over the months left before it is due, rounded up to the next rupee.',
+  },
   notRecordedOut: {
     title: 'Spent but not recorded',
     definition:
@@ -63,9 +90,13 @@ type Props = {
   /** The whole percent of "Kept" or of the top three. Null or absent when the figure has none. */
   percent?: number | null;
   /** Names the top-three lines, whose keys are category ids. */
-  categoryName: (key: string) => string;
+  categoryName?: (key: string) => string;
+  /** The bill and card names of the Plan panels' lines, by id. */
+  planNames?: ReadonlyMap<string, string>;
+  /** Card accounts whose due line is masked (D-05c, OQ5-1). The total stays exact. */
+  maskedCards?: ReadonlySet<string>;
   onClose: () => void;
-  onDrill: (query: DrillQuery) => void;
+  onDrill?: (query: DrillQuery) => void;
   /**
    * With a null panel, shows the load error and "Retry" inside the sheet (brief §6). Pass it only after a failed
    * read: a null panel without it is loading.
@@ -153,8 +184,49 @@ export function PanelBox({ lines }: { lines: readonly Line[] }) {
 
 type BodyProps = Omit<Props, 'visible' | 'id' | 'panel' | 'onClose' | 'onRetry'> & { panel: ExplanationPanel };
 
-function PanelBody({ panel, periodText, today, total, percent = null, categoryName, onDrill }: BodyProps) {
-  const { colors, type, space } = useTheme();
+type FrameProps = { id: ExplainId; lines: readonly Line[]; periodText: string; state: string; note?: string | null };
+
+/** The definition, a note, the lines in their box, the period and the data state. */
+function PanelFrame({ id, lines, periodText, state, note = null }: FrameProps) {
+  const { colors, type } = useTheme();
+  const body = { color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight } as const;
+  return (
+    <>
+      <Text style={body}>{COPY[id].definition}</Text>
+      {note !== null ? <Text style={body}>{note}</Text> : null}
+      <PanelBox lines={lines} />
+      <PanelLine label="Period" value={periodText} />
+      <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{state}</Text>
+    </>
+  );
+}
+
+type PlanBodyProps = Pick<BodyProps, 'periodText' | 'today' | 'total' | 'planNames' | 'maskedCards'> & {
+  panel: ExplanationPanel;
+  id: PlanExplainId;
+};
+
+/** A Plan panel: the same lines and words as the Left to spend sheet (`homeModel`). */
+function PlanPanelBody({ panel, id, periodText, today, total, planNames = new Map(), maskedCards = new Set() }: PlanBodyProps) {
+  const { colors } = useTheme();
+  const input = { panel, names: planNames, masked: maskedCards, today };
+  const model =
+    id === 'leftToSpend' ? buildLeftToSpendModel(input) : buildPromisedModel({ ...input, total, totalLabel: COPY[id].title });
+  const lines = model.lines.map((line): Line => ({
+    id: line.key,
+    label: line.label,
+    sub: line.sub,
+    value: line.value,
+    valueLabel: line.valueLabel,
+    valueColor: line.negative ? colors.att : undefined,
+    strong: line.strong,
+  }));
+  return <PanelFrame id={id} lines={lines} periodText={periodText} state={PLAN_STATE[id]} note={model.note} />;
+}
+
+const isPlan = (id: ExplainId): id is PlanExplainId => id in PLAN_STATE;
+
+function PanelBody({ panel, periodText, today, total, percent = null, categoryName = () => '', onDrill = () => {} }: BodyProps) {
   const { id } = panel;
   const kept = id === 'kept' || id === 'keptPct';
   const notRecorded = id === 'notRecordedOut' || id === 'notRecordedIn';
@@ -183,7 +255,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
   };
   const totalLine: Line = {
     id: 'total',
-    label: id === 'topThree' ? 'Categorised spending' : (COPY[id]?.title ?? ''),
+    label: id === 'topThree' ? 'Categorised spending' : COPY[id].title,
     value: money(total, kept),
     strong: true,
   };
@@ -203,16 +275,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
     state = NO_PERCENTAGES;
   }
 
-  return (
-    <>
-      <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
-        {COPY[id]?.definition}
-      </Text>
-      <PanelBox lines={lines} />
-      <PanelLine label="Period" value={periodText} />
-      <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{state}</Text>
-    </>
-  );
+  return <PanelFrame id={id} lines={lines} periodText={periodText} state={state} />;
 }
 
 /** Nothing for 300 ms, then bars in the shape of the panel (doc 18 §4, as the Home skeleton). */
@@ -243,9 +306,13 @@ export function PanelLoading() {
  */
 export function ExplanationSheet({ visible, id, panel, onClose, onRetry, ...rest }: Props) {
   return (
-    <BottomSheet visible={visible} title={COPY[id]?.title ?? ''} onRequestClose={onClose}>
+    <BottomSheet visible={visible} title={COPY[id].title} onRequestClose={onClose}>
       {panel !== null ? (
-        <PanelBody panel={panel} {...rest} />
+        isPlan(panel.id) ? (
+          <PlanPanelBody {...rest} panel={panel} id={panel.id} />
+        ) : (
+          <PanelBody panel={panel} {...rest} />
+        )
       ) : onRetry ? (
         <View accessibilityLiveRegion="assertive">
           <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={onRetry} />
