@@ -48,9 +48,16 @@ export class SnapshotRefused extends Error {
   }
 }
 
+/**
+ * The backup tables this database holds, with their columns. A schema of an older version may lack a table of
+ * today (it then has no columns), and a backup of that age need not have it.
+ */
 export async function tableSpecs(ex: SqlExecutor): Promise<TableSpec[]> {
   const specs: TableSpec[] = [];
-  for (const name of BACKUP_TABLES) specs.push({ name, columns: await columnsOf(ex, name) });
+  for (const name of BACKUP_TABLES) {
+    const columns = await columnsOf(ex, name);
+    if (columns.length > 0) specs.push({ name, columns });
+  }
   return specs;
 }
 

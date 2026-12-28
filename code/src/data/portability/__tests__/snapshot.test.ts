@@ -438,3 +438,26 @@ describe('openStaging (PL7-5, PL7-28)', () => {
     expect(await again.all('SELECT name FROM sqlite_master')).toEqual([]);
   });
 });
+
+describe('an older schema that lacks a table of today (Task 10 review, fixed in Task 13)', () => {
+  // As a v1 staging looks once a later version has added `spending_limits`.
+  const olderSchema = async (ex: SqlExecutor) => {
+    for (const statement of SCHEMA_V1_STATEMENTS) {
+      if (!statement.includes('spending_limits') && !statement.includes('uq_limit_active')) await ex.exec(statement);
+    }
+  };
+
+  test('tableSpecs leaves the table out, and a snapshot of that age loads and reads back', async () => {
+    const source = await snapshotOf(await smallSource());
+    const older = Object.fromEntries(Object.entries(source).filter(([name]) => name !== 'spending_limits'));
+    const staging = await openStaging(files, olderSchema, { schemaVersion: 1, at: LATER });
+
+    const specs = await tableSpecs(staging);
+    expect(specs.map((s) => s.name)).toEqual(TABLES.filter((name) => name !== 'spending_limits'));
+
+    await loadSnapshot(staging, older, specs);
+    expect(await staging.get('SELECT COUNT(*) AS n FROM transactions')).toEqual({ n: 3 });
+    const read = await snapshotOf(staging);
+    expect(Object.keys(read)).toEqual(specs.map((s) => s.name));
+  });
+});

@@ -13,6 +13,11 @@ async function readOne(ex: SqlExecutor, column: 'schema_version' | 'canonical_ve
   return row.v;
 }
 
+/** The stored schema version, or `undefined` with no `app_meta` row: what startup and migration ask. */
+export async function storedSchemaVersion(ex: SqlExecutor): Promise<number | undefined> {
+  return (await ex.get<{ v: number }>('SELECT schema_version AS v FROM app_meta WHERE id = 1'))?.v;
+}
+
 export function metaRepository(ex: SqlExecutor): MetaRepository {
   return {
     schemaVersion: () => readOne(ex, 'schema_version'),
