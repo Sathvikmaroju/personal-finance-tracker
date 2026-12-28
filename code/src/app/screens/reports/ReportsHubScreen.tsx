@@ -16,6 +16,7 @@ import {
   HUB_GAPS_BODY,
   HUB_GAPS_TITLE,
   HUB_INTRO,
+  HUB_LIMITS_TITLE,
   HUB_OVERVIEW_TITLE,
   HUB_SECTION,
   type HubModel,
@@ -29,7 +30,7 @@ type Props = {
 };
 
 /**
- * S-15 Reports hub: the intro, the reliability slot, the "fill in" banner and the Overview row. It reads again after a
+ * S-15 Reports hub: the intro, the reliability slot, the "fill in" banner and the Overview and Limits rows. It reads again after a
  * write, and on a focus only when there is a reason (`useReloadOnFocus`). A failed read shows Error with Retry and drops the old figure. Nothing here throws.
  */
 export function ReportsHubScreen({ navigation }: Props) {
@@ -100,13 +101,14 @@ export function ReportsHubScreen({ navigation }: Props) {
             chevron
             onPress={() => navigation.navigate('Overview', { month: { month: model.monthKey } })}
           />
+          <Row title={HUB_LIMITS_TITLE} sub={model.limitsSub} chevron onPress={() => navigation.navigate('LimitsReport')} />
         </RowGroup>
       </Section>
     </ScreenBody>
   );
 }
 
-/** The loading shape: the intro, the section label and the one row. */
+/** The loading shape: the intro, the section label and the rows. */
 function HubSkeleton() {
   const { colors, space, radius } = useTheme();
   const bar = (width: `${number}%`, height: number) => (
@@ -121,7 +123,7 @@ function HubSkeleton() {
     >
       {bar('90%', 22)}
       {bar('25%', 18)}
-      {bar('100%', 56)}
+      {bar('100%', 112)}
     </View>
   );
 }

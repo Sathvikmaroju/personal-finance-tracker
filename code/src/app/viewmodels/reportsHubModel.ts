@@ -1,7 +1,7 @@
 /**
  * The view model of the Reports hub (S-15, brief §5.2): plain strings for the screen. It does no financial arithmetic
- * (REPORT-ARITH): the figure comes from `ReportService.hub()` and goes through the money formatter. Only the Overview
- * row exists in Phase 4 (PL4-5). With no reliability rule (G-40) the reliability slot is null and nothing renders.
+ * (REPORT-ARITH): the figures come from `ReportService.hub()`, money through the money formatter. The rows are
+ * Overview and Limits (PL5-27). With no reliability rule (G-40) the reliability slot is null and nothing renders.
  */
 import type { HubReport } from '../../application/reportService';
 import type { ReliabilityState } from '../../domain/metrics/reliability';
@@ -12,6 +12,7 @@ import { formatMoneyRow } from '../format/money';
 export const HUB_INTRO = 'Reports read your own numbers back to you. Nothing here is advice.';
 export const HUB_SECTION = 'Reports';
 export const HUB_OVERVIEW_TITLE = 'Overview';
+export const HUB_LIMITS_TITLE = 'Limits';
 export const HUB_FILL_IN_TITLE = 'Reports fill in as you record';
 export const HUB_FILL_IN_BODY =
   'Balances and totals are exact from day one. Comparisons wait until there is enough of your own history to be honest about.';
@@ -33,6 +34,8 @@ export interface HubModel {
   showFillIn: boolean;
   /** Null when the figure cannot be computed: the row then has no sub line, never a zero. */
   overviewSub: string | null;
+  /** How this month's limits stand (prototype 3138). */
+  limitsSub: string;
   /** The key of the month of that figure, for the Overview the row opens. */
   monthKey: string;
 }
@@ -45,12 +48,19 @@ function reliabilityOf(state: ReliabilityState | null): HubReliability | null {
   return state === 'gaps' ? { kind: 'gaps' } : { kind: 'note', text: NOTES[state] };
 }
 
+function limitsSubOf({ total, over }: HubReport['limits']): string {
+  if (total === 0) return 'No limits set';
+  const limits = total === 1 ? 'limit' : 'limits';
+  return over > 0 ? `${over} of ${total} ${limits} over` : `All ${total} ${limits} within the amount`;
+}
+
 export function buildHubModel(report: HubReport): HubModel {
   const spent = report.overviewSpent.value;
   return {
     reliability: reliabilityOf(report.reliability),
     showFillIn: !report.lastMonthHasSpending,
     overviewSub: spent === null ? null : `${figure(spent)} spent so far`,
+    limitsSub: limitsSubOf(report.limits),
     monthKey: monthKeyOf(report.overviewSpent.period),
   };
 }

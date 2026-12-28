@@ -123,8 +123,34 @@ describe('ReportsHubScreen (S-15)', () => {
     expect(screen.getByText('Overview')).toBeOnTheScreen();
     expect(screen.queryByText(FILL_TITLE)).toBeNull();
     expect(screen.queryByText(/PDF/)).toBeNull();
-    // One row only in Phase 4 (PL4-5).
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    // Overview and Limits; no "Regular bills" row (PL5-27).
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.queryByText('Regular bills')).toBeNull();
+  });
+
+  it('the Limits row opens the limits report', async () => {
+    const w = await world();
+    const { navigation } = await renderHub(w.services);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Limits, No limits set' }));
+    expect(navigation.navigate).toHaveBeenCalledWith('LimitsReport');
+  });
+
+  it.each([
+    [[[5000, 100]], 'All 1 limit within the amount'],
+    [[[5000, 100], [5000, 0]], 'All 2 limits within the amount'],
+    [[[100, 500]], '1 of 1 limit over'],
+    [[[100, 500], [5000, 0]], '1 of 2 limits over'],
+  ])('limits %j: the row reads "%s"', async (limits, sub) => {
+    const w = await world();
+    const at = await seed(w.services);
+    const categories = (await w.services.categories.list({ kind: 'out' })).filter((c) => !c.repeatingDefault && !c.isSystem);
+    for (const [i, [limit, spent]] of limits.entries()) {
+      const category = categories[i]!.id;
+      unwrap(await w.services.limits.set(category, paise(limit! * 100)));
+      if (spent! > 0) await spend(w.services, { account: at.account, category }, '2026-08-02', spent!);
+    }
+    await renderHub(w.services);
+    expect(await screen.findByRole('button', { name: `Limits, ${sub}` })).toBeOnTheScreen();
   });
 
   it('keeps the minus when more came back than was spent', async () => {
