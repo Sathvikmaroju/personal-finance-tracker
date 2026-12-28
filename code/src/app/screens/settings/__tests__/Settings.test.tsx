@@ -52,7 +52,7 @@ const renderScreen = (s: AppServices = services) =>
   );
 
 describe('SettingsScreen', () => {
-  it('shows exactly the five working rows with count subtitles, no rupee amount, and the closing note', async () => {
+  it('shows exactly the seven working rows with count subtitles, no rupee amount, and the closing note', async () => {
     const view = await renderScreen();
     const accountCount = (await services.accounts.listActive()).length;
     const categoryCount = (await services.categories.list()).length;
@@ -61,7 +61,9 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('button', { name: `Categories, ${categoryCount} categories` })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Getting started, Replay the first-run setup' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Balance check, Compare an account with what is really there' })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getAllByRole('button')).toHaveLength(7);
+    expect(screen.getByRole('button', { name: 'Regular bills, 0 bills' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Spending limits, 0 limits' })).toBeTruthy();
     expect(screen.getByText('Your money')).toBeTruthy();
     expect(screen.getByText('App')).toBeTruthy();
     expect(
@@ -85,6 +87,28 @@ describe('SettingsScreen', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('AccountSetup');
     await fireEvent.press(screen.getByRole('button', { name: /^Categories/ }));
     expect(navigation.navigate).toHaveBeenLastCalledWith('Categories');
+  });
+
+  it('counts bills and limits, "1 bill" and "1 limit" in the singular, and opens their lists (BD-07)', async () => {
+    const account = unwrap(await services.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+    const [category] = await services.categories.list({ kind: 'out' });
+    unwrap(
+      await services.commitments.create({
+        name: 'Rent',
+        kind: 'out',
+        categoryId: category!.id,
+        accountId: account,
+        expected: paise(1500000),
+        cadence: 'monthly',
+        nextDue: '2026-09-05',
+      }),
+    );
+    unwrap(await services.limits.set(category!.id, paise(500000)));
+    await renderScreen();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Regular bills, 1 bill' }));
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Commitments');
+    await fireEvent.press(screen.getByRole('button', { name: 'Spending limits, 1 limit' }));
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Limits');
   });
 
   it('opens Getting started on the Onboarding route (BD-36, S-31)', async () => {

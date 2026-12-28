@@ -23,7 +23,7 @@ export const BILLS_EMPTY = 'Add your regular bills so I can tell you what’s co
 export const ADD_BILL = 'Add a regular bill';
 export const CHOOSE_ACTION = 'Choose what to do';
 
-const CADENCE: Readonly<Record<Cadence, string>> = { monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Yearly' };
+export const CADENCE: Readonly<Record<Cadence, string>> = { monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Yearly' };
 
 /** What the overdue sheet and its writes need about one open date. */
 export interface OverdueTarget {

@@ -17,14 +17,17 @@ type Props = NativeStackScreenProps<SettingsStackParamList, 'Settings'>;
 /** The closing note (prototype 3684, S-19). */
 const NOTE = 'Everything lives on this device. There is no account, no sync, and no bank connection.';
 
+const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 /**
  * S-19 Settings (BD-36): only the rows that work in this phase. "Your money" holds Account set-up and Categories, each
- * with a count and no balance (D-14), then Balance check, which asks for the account first (P2-02). "App" holds Getting started, which replays onboarding (S-31, Task 42), and About.
+ * with a count and no balance (D-14), Regular
+ * bills and Spending limits with their counts (BD-07), then Balance check, which asks for the account first (P2-02). "App" holds Getting started, which replays onboarding (S-31, Task 42), and About.
  */
 export function SettingsScreen({ navigation }: Props) {
-  const { accounts, categories } = useServices();
+  const { accounts, categories, commitments, limits } = useServices();
   const { colors, type } = useTheme();
-  const [counts, setCounts] = useState<{ accounts: number; categories: number } | null>(null);
+  const [counts, setCounts] = useState<{ accounts: number; categories: number; bills: number; limits: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [choosing, setChoosing] = useState(false);
   /** `opening` keys the check sheet, so each opening starts empty; 0 means it was never opened. */
@@ -32,14 +35,14 @@ export function SettingsScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [a, c] = await Promise.all([accounts.listActive(), categories.list()]);
-      setCounts({ accounts: a.length, categories: c.length });
+      const [a, c, bills, overview] = await Promise.all([accounts.listActive(), categories.list(), commitments.list(), limits.overview()]);
+      setCounts({ accounts: a.length, categories: c.length, bills: bills.length, limits: overview.rows.length });
       setFailed(false);
     } catch {
       // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).
       setFailed(true);
     }
-  }, [accounts, categories]);
+  }, [accounts, categories, commitments, limits]);
 
   // Load on mount, and again when a child screen returns here with a change.
   useEffect(() => {
@@ -54,7 +57,7 @@ export function SettingsScreen({ navigation }: Props) {
       </ScreenBody>
     );
   }
-  if (counts === null) return <LoadingSkeleton bars={[['30%', 18], ['100%', 168], ['20%', 18], ['100%', 112]]} />;
+  if (counts === null) return <LoadingSkeleton bars={[['30%', 18], ['100%', 280], ['20%', 18], ['100%', 112]]} />;
 
   return (
     <ScreenBody>
@@ -73,6 +76,20 @@ export function SettingsScreen({ navigation }: Props) {
             iconName="tag"
             chevron
             onPress={() => navigation.navigate('Categories')}
+          />
+          <Row
+            title="Regular bills"
+            sub={counted(counts.bills, 'bill')}
+            iconName="bills"
+            chevron
+            onPress={() => navigation.navigate('Commitments')}
+          />
+          <Row
+            title="Spending limits"
+            sub={counted(counts.limits, 'limit')}
+            iconName="tab_reports"
+            chevron
+            onPress={() => navigation.navigate('Limits')}
           />
           <Row
             title="Balance check"

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Text, View } from 'react-native';
-import type { Account, AccountSubtype } from '../../../domain/entities';
+import type { Account, AccountSubtype, CommitmentId } from '../../../domain/entities';
 import { constraintViolation, storageError, validationError, type DomainError } from '../../../domain/errors';
 import { accountIconForSubtype } from '../../../domain/icons';
 import { isMaskedBalance } from '../../../domain/masking';
@@ -42,7 +42,9 @@ import { BalanceCheckSheet } from './BalanceCheckSheet';
 type Props =
   | NativeStackScreenProps<SettingsStackParamList, 'AccountEditor'>
   | NativeStackScreenProps<HomeStackParamList, 'AccountEditor'>;
-type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions'>;
+/** `Bill` is reached from the Home, Reports and Settings stacks (Task 27 registers it on all of them). */
+type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions' | 'addListener'> &
+  Pick<NativeStackScreenProps<SettingsStackParamList, 'AccountEditor'>['navigation'], 'navigate'>;
 
 const KIND_OPTIONS = [
   { key: 'asset', label: 'Money you have', sub: 'Bank, cash, wallet, savings' },
@@ -244,10 +246,12 @@ interface Loaded {
   hideAll: boolean;
   /** The other side of "Move it somewhere": the first other active asset in display order (BD-41 fallback). */
   counterId: Account['id'] | undefined;
+  /** The first active bill that uses the account: it cannot be archived at any balance (P5-11, PL5-21). */
+  billId: CommitmentId | undefined;
 }
 
 function EditAccount({ accountId, navigation }: { accountId: string; navigation: Nav }) {
-  const { accounts, transactionQuery, preferences } = useServices();
+  const { accounts, transactionQuery, preferences, commitments } = useServices();
   const [loaded, setLoaded] = useState<Loaded | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
 
@@ -259,16 +263,20 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
       if (found === undefined) {
         setLoaded(null);
       } else {
-        const [{ count }, prefs, balance] = await Promise.all([
+        const [{ count }, prefs, balance, bills] = await Promise.all([
           transactionQuery.summary({ accountId, period: 'all', includeArchived: true }),
           preferences.get(),
           accounts.balance(accountId),
+          commitments.list(),
         ]);
         if (!balance.ok) {
           setLoaded(null); // deleted between the two reads
         } else {
           const counterId = all.find((a) => a.id !== accountId && !a.isArchived && a.class === 'asset')?.id;
-          setLoaded({ account: found, balance: balance.value, count, hideAll: prefs.hideAll, counterId });
+          const billId = bills.find(
+            ({ commitment: c }) => c.isActive && (c.accountId === accountId || c.toAccountId === accountId),
+          )?.commitment.id;
+          setLoaded({ account: found, balance: balance.value, count, hideAll: prefs.hideAll, counterId, billId });
           navigation.setOptions({ title: found.name });
         }
       }
@@ -277,11 +285,13 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
       // A rejected read: a plain message and Retry, never the raw error (doc 20 §3).
       setFailed(true);
     }
-  }, [accounts, transactionQuery, preferences, accountId, navigation]);
+  }, [accounts, transactionQuery, preferences, commitments, accountId, navigation]);
 
+  // Again on return: "See the bill" may have moved or turned off the bill.
   useEffect(() => {
     void load();
-  }, [load]);
+    return navigation.addListener('focus', () => void load());
+  }, [load, navigation]);
 
   if (failed) {
     return (
@@ -324,7 +334,7 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
   const toast = useToast();
   const addSheet = useAddSheet();
   const { colors, type } = useTheme();
-  const { account, balance, count, hideAll, counterId } = loaded;
+  const { account, balance, count, hideAll, counterId, billId } = loaded;
   const masked = isMaskedBalance(account, hideAll);
   const cls = account.class as Class;
   const archived = account.isArchived;
@@ -374,7 +384,8 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
       const result = await run();
       if (!result.ok) {
         const placed = placeError(result.error);
-        setErrors(placed);
+        // A bill refusal shows as its own notice after the reload, so it is not repeated as the general line.
+        setErrors(result.error.rule === 'account_has_active_bills' ? {} : placed);
         if (placed.general !== undefined) toast.show(result.error.message);
         return false;
       }
@@ -524,6 +535,12 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
       </Intro>
       {sections}
       {errors.general !== undefined ? <Notice>{errors.general}</Notice> : null}
+      {!archived && billId !== undefined ? (
+        <>
+          <Notice>{constraintViolation('account_has_active_bills').message}</Notice>
+          <Button label="See the bill" variant="text" onPress={() => navigation.navigate('Bill', { commitmentId: billId })} />
+        </>
+      ) : null}
       {dirty ? (
         <Button
           label={reason ?? 'Save changes'}
@@ -532,7 +549,7 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
           onPress={() => (emptyName ? setErrors({ name: validationError('name', 'name_length').message }) : void save())}
         />
       ) : null}
-      {!zeroBalance && !archived ? (
+      {!zeroBalance && !archived && billId === undefined ? (
         <MoveBanner
           title={`Move the remaining ${masked ? MASKED : formatMoneyRow(absMoney(balance), 'none')} first`}
           titleLabel={masked ? `Move the remaining ${MASKED_LABEL} first` : undefined}
@@ -541,7 +558,7 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
       ) : null}
       {archived ? (
         <Button label="Bring this account back" variant="secondary" onPress={() => void bringBack()} />
-      ) : (
+      ) : billId !== undefined ? null : (
         <Button
           label={zeroBalance ? 'Archive this account' : 'Archiving needs a zero balance'}
           variant="secondary"

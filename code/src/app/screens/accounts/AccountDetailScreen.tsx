@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
 import { LoadingSkeleton } from '../../components/LoadingSkeleton';
+import { Row, RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { HomeStackParamList } from '../../navigation/routes';
@@ -32,12 +33,14 @@ type Props = {
  */
 export function AccountDetailScreen({ navigation, route }: Props) {
   const { accountId } = route.params;
-  const { accounts, transactionQuery, categories, preferences, balanceChecks, clock } = useServices();
+  const { accounts, transactionQuery, categories, preferences, balanceChecks, commitments, clock } = useServices();
   const toast = useToast();
   const { colors, type, space, radius } = useTheme();
   const bottomClearance = useBottomClearance();
   const [model, setModel] = useState<AccountDetailModel | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  /** A card's "Payment due day" row (4088); null for any other account. */
+  const [due, setDue] = useState<{ amount?: string; sub: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** `opening` keys the check sheet, so each opening starts empty; 0 means it was never opened. */
   const [sheet, setSheet] = useState({ visible: false, opening: 0 });
@@ -78,6 +81,22 @@ export function AccountDetailScreen({ navigation, route }: Props) {
         today: clock.today(),
       };
       const next = buildAccountDetailModel(found.account, found.balance, page.rows, context, lastChecks.get(accountId) ?? null);
+      const { subtype, dueDay } = found.account;
+      let nextDue: { amount?: string; sub: string } | null = null;
+      if (subtype === 'card') {
+        // A bill that moves money to the card is counted in place of the card's own due (PL5-6, OQ5-7).
+        const paidByBill = (await commitments.list()).some(
+          ({ commitment: c }) => c.isActive && c.kind === 'move' && c.toAccountId === accountId,
+        );
+        if (mine !== generation.current) return;
+        nextDue = {
+          amount: dueDay === null ? undefined : `Day ${dueDay}`,
+          sub: paidByBill
+            ? 'A regular bill moves money to this card, so Left to spend counts that instead'
+            : 'Counted in Left to spend on this day each month',
+        };
+      }
+      setDue(nextDue);
       loadedVersion.current = version;
       setModel(next);
       setLoadFailed(false);
@@ -88,7 +107,7 @@ export function AccountDetailScreen({ navigation, route }: Props) {
     } finally {
       if (mine === generation.current) loading.current = false;
     }
-  }, [accounts, transactionQuery, categories, preferences, balanceChecks, clock, accountId, navigation]);
+  }, [accounts, transactionQuery, categories, preferences, balanceChecks, commitments, clock, accountId, navigation]);
 
   useEffect(() => {
     void load();
@@ -182,6 +201,20 @@ export function AccountDetailScreen({ navigation, route }: Props) {
           <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{model.checkNote}</Text>
         </View>
       </View>
+
+      {due !== null ? (
+        <View style={{ paddingHorizontal: space[16] }}>
+          <RowGroup>
+            <Row
+              title="Payment due day"
+              sub={due.sub}
+              amount={due.amount}
+              chevron={!model.archived}
+              onPress={model.archived ? undefined : () => navigation.navigate('AccountEditor', { accountId })}
+            />
+          </RowGroup>
+        </View>
+      ) : null}
 
       {model.canCheck ? (
         <View style={{ paddingHorizontal: space[16], gap: space[12] }}>

@@ -157,6 +157,52 @@ describe('AccountDetailScreen (S-12, G-61)', () => {
     expect(await screen.findByText('₹500 in credit')).toBeOnTheScreen();
   });
 
+  describe('the card due day (4088, FX-17)', () => {
+    const SUB = 'Counted in Left to spend on this day each month';
+    const card = async (s: AppServices) =>
+      unwrap(await s.accounts.create({ name: 'Axis card', subtype: 'card', openingBalance: paise(1840000), dueDay: 20 }));
+
+    it('shows a card its due day with the hint, and the row opens the editor', async () => {
+      const s = await realServices();
+      const id = await card(s);
+      const { navigation } = await renderScreen(s, id);
+      await fireEvent.press(await screen.findByRole('button', { name: `Payment due day, ${SUB}, Day 20` }));
+      expect(navigation.navigate).toHaveBeenLastCalledWith('AccountEditor', { accountId: id });
+    });
+
+    it('shows a bank account no due-day row', async () => {
+      const s = await realServices();
+      const id = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(4250000) }));
+      await renderScreen(s, id);
+      await screen.findByText('₹42,500');
+      expect(screen.queryByText('Payment due day')).toBeNull();
+    });
+
+    it('says the bill is counted instead when an active regular bill moves money to the card (OQ5-7)', async () => {
+      const s = await realServices();
+      const id = await card(s);
+      const bank = unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(5000000) }));
+      const bill = unwrap(
+        await s.commitments.create({
+          name: 'Card payment',
+          kind: 'move',
+          toAccountId: id,
+          accountId: bank,
+          expected: paise(500000),
+          cadence: 'monthly',
+          nextDue: '2026-09-05',
+        }),
+      );
+      const first = await renderScreen(s, id);
+      expect(await screen.findByText('A regular bill moves money to this card, so Left to spend counts that instead')).toBeOnTheScreen();
+      expect(screen.queryByText(SUB)).toBeNull();
+      first.unmount();
+      unwrap(await s.commitments.setActive(bill, false));
+      await renderScreen(s, id);
+      expect(await screen.findByText(SUB)).toBeOnTheScreen();
+    });
+  });
+
   it('masks the balance of a private account, and everything under Hide all', async () => {
     const s = await realServices();
     const priv = unwrap(await s.accounts.create({ name: 'PhonePe', subtype: 'upi_wallet', openingBalance: paise(80000), isPrivate: true }));

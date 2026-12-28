@@ -15,6 +15,9 @@ export const DUE_DAY_COLUMNS = 5;
 const COLUMNS = DUE_DAY_COLUMNS;
 const DAYS = 31;
 const CELL_HEIGHT = 48;
+/** What the chosen day counts (prototype 2676 amended, PL5-6). */
+const BODY =
+  'What the card owes, plus card bills charged up to this day, is counted once in Left to spend. If a regular bill moves money to this card, Left to spend counts that bill instead.';
 
 /**
  * The payment due day of a card (S-13, FX-17): a grid of the days 1 to 31, one choice, always required. A cell is read
@@ -29,6 +32,7 @@ export function DueDayPicker({ value, onChange, label = 'Payment due day' }: Pro
   }
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: space[8] }}>
+      <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{BODY}</Text>
       {rows.map((days, r) => (
         <View key={r} style={{ flexDirection: 'row', gap: space[8] }}>
           {days.map((day) => {

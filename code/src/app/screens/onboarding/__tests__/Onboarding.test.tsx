@@ -99,18 +99,47 @@ describe('OnboardingScreen steps', () => {
     expect(rows[0]).toMatchObject({ amount: 40000 });
   });
 
-  it('step 2 has its intro, no "Add a bill" (BD-37), and Next goes to step 3', async () => {
+  it('step 2 has its intro, "Add a bill" opening the editor, and Next goes to step 3 (BD-37)', async () => {
     await renderScreen();
     await press('Next — what repeats');
     await screen.findByText(
       'What repeats every month? Rent, phone, anything you already know. The app never pays or assumes these — it only reminds you.',
     );
-    expect(screen.queryByText(/Add a bill/)).toBeNull();
-    expect(screen.queryByRole('button', { name: /Add a bill/ })).toBeNull();
-    // The empty list has no row and no text: only Next and Skip are buttons.
-    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.queryByText('Bills you have told me about')).toBeNull();
+    // With no bill there is no list: Add a bill, Next and Skip are the only buttons.
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    await press('Add a bill');
+    expect(navigation.navigate).toHaveBeenLastCalledWith('CommitmentEditor');
     await press('Next — record one thing');
     await screen.findByLabelText('Step 3 of 3');
+  });
+
+  it('shows a saved bill in step 2 on return, and its row opens the bill; a turned-off bill is left out', async () => {
+    const account = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(125000) }));
+    const [category] = await services.categories.list({ kind: 'out' });
+    const add = async (name: string) =>
+      unwrap(
+        await services.commitments.create({
+          name,
+          kind: 'out',
+          categoryId: category!.id,
+          accountId: account,
+          expected: paise(1500000),
+          cadence: 'quarterly',
+          nextDue: '2026-09-05',
+        }),
+      );
+    await renderScreen();
+    await press('Next — what repeats');
+    await screen.findByRole('button', { name: 'Add a bill' });
+    const rent = await add('Rent');
+    const old = await add('Old gym');
+    unwrap(await services.commitments.setActive(old, false));
+    await act(async () => focusListener?.());
+    await screen.findByText('Bills you have told me about');
+    await press('Rent, Quarterly · day 5, ₹15,000');
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Bill', { commitmentId: rent });
+    expect(screen.queryByText('Old gym')).toBeNull();
   });
 
   it('step 3 offers "Record something now" (Spent), no comparisons banner, and "Start again from step 1"', async () => {

@@ -570,6 +570,43 @@ describe('AccountEditor, archive guided move (S-13, EX-01, P1-32, T-81)', () => 
     expect((await accountNamed('Axis card')).isArchived).toBe(true);
   });
 
+  it('at any balance, an account an active bill uses shows the refusal and the bill link, not the move banner (P5-11, PL5-21)', async () => {
+    const id = await bank('Bank', 50000);
+    const spare = await bank('Spare', 100);
+    const [category] = await services.categories.list({ kind: 'out' });
+    const bill = unwrap(
+      await services.commitments.create({
+        name: 'Rent',
+        kind: 'out',
+        categoryId: category!.id,
+        accountId: id,
+        expected: paise(1500000),
+        cadence: 'monthly',
+        nextDue: '2026-09-05',
+      }),
+    );
+    const message = 'This account pays a regular bill. Move or turn off the bill first.';
+    const view = await renderEditor(id);
+    expect(await screen.findByText(message)).toBeOnTheScreen();
+    expect(screen.queryByText(/^Move the remaining/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Archiv/ })).toBeNull();
+    await press('See the bill');
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Bill', { commitmentId: bill });
+
+    // Back from the bill, turned off: the refusal is gone and the move banner returns.
+    unwrap(await services.commitments.setActive(bill, false));
+    const onFocus = (navigation.addListener.mock.calls as unknown as [string, () => void][]).at(-1)![1];
+    await act(async () => onFocus());
+    expect(await screen.findByText('Move the remaining ₹500 first')).toBeOnTheScreen();
+    expect(screen.queryByText(message)).toBeNull();
+
+    // An account with no bill keeps the move banner.
+    await view.unmount();
+    await renderEditor(spare);
+    expect(await screen.findByText('Move the remaining ₹1 first')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'See the bill' })).toBeNull();
+  });
+
   it('a positive balance moves from this account to the first other asset', async () => {
     await bank('Bank', 100000);
     const id = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(50000) }));

@@ -37,6 +37,19 @@ describe('Task 44 polish, part 3', () => {
     for (const day of screen.getAllByRole('radio')) expect(StyleSheet.flatten(day.props.style).minHeight).toBeGreaterThanOrEqual(48);
   });
 
+  it('the due day picker says what the day counts (FX-17, PL5-6)', async () => {
+    await render(
+      <ThemeProvider>
+        <DueDayPicker value={null} onChange={() => {}} />
+      </ThemeProvider>,
+    );
+    expect(
+      screen.getByText(
+        'What the card owes, plus card bills charged up to this day, is counted once in Left to spend. If a regular bill moves money to this card, Left to spend counts that bill instead.',
+      ),
+    ).toBeOnTheScreen();
+  });
+
   it('a stack header title wraps to 2 lines (BD-15)', async () => {
     await render(
       <ThemeProvider>
