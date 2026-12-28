@@ -4,13 +4,15 @@
 
 ## Current position
 
-- **Phase:** 5 (Planning)
-- **Task:** Group I-J: T27 (Plan tab and stacks), T28b T1 (bounded bill reads, characterization) and T31 (acceptance) building; then T28b T2-T6, T33, phase close
-- **Status:** [~] Phase 5 T01-T26, T14b, T28, T29, T30, T32 committed (latest 8c11446, check 3493 + perf 37, exit 0)
+- **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
+- **Task:** Phase 7 intake and plan
+- **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
 ## Next action
 
+- **Phase order (main thread, 2026-12-28):** Phase 6 (advanced analytics) rests on three undecided gaps: G-38 (unusual spending), G-30 (Over time vs the Overview trend) and G-40 (reliability triggers). The project rules say to stop and ask for these. Phase 7 depends only on Phase 3 (doc 28 graph) and is part of the P0 release, so it is built first. Phase 6 starts when the owner answers.
+- **Added at the Phase 5 close (REVIEW WHEN AWAKE):** (7) G-34: the planner set the buffer default to ₹0 with presets (PL5-13); doc 31 still says "Decide". Please confirm. (8) Browser notes: a search for "900" also finds ₹649 (paise digits); deleting an account that a bill uses says "nothing is lost", then refuses. (9) Perf on the desktop proxy: "Home reads after a save" p95 is 120-125 ms and limits.overview() 105-125 ms, against 120 ms. Levers: Task 28b T7 and the doc-15 rollup cache (your call; decide before Phase 6 adds history reads). A phone measurement decides. (10) A category merge now pins the bills' automatic matches (BD-79 line). After a merge, an open card-paid date may take the merged category's payment, which lowers the card amount due; the reviewer judged this correct.
 - **Owner instruction (2026-12-28, replaces the holds):** the UI/UX redesign is ON HOLD (analysis kept in docs/build/design/redesign/; 30-design-plan.md awaits a later owner decision; do not build it). Continue the initial plan: Phase 5 Group F onward to the current prototype look, then sign off each phase after its reviews, green checks and browser check, and build on through Phase 10. Owner away about 12 hours from 2026-12-28 morning. Task 11 (a5a7676) and Task 14 (979679f) are committed.
 - **Owner rule (2026-12-28, final):** per-task commits need green `npm run check` + an approving review. The browser check (all groups in docs/build/browser-scenarios.md) runs once per phase, at the phase close, not per commit.
 - **Awaiting owner (REVIEW WHEN AWAKE, 2026-12-28):** (1) BD-76 as revised: an unrecorded card-paid charge counts once, in the first card statement after its date; a charge on or before the previous statement is not counted again even if that statement was never paid (an unpaid earlier statement is open, not built); a card that a move bill pays holds its charges inside the move bill. (2) A card with no due day lists every unrecorded card-paid charge as its own item until it is linked or skipped, so the list grows if charges are never recorded. (3) Redesign plan docs/build/design/redesign/30-design-plan.md (on hold). (4) Copy questions: NC5-42 skip line for a due-now date; non-bill preset silent close (G-43).
@@ -35,12 +37,13 @@ Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/
 | 1 | Foundation | signed off 2026-12-25 |
 | 2 | Accounts and capture | signed off 2026-12-26 |
 | 3 | Financial correctness (no loans: EX-07) | signed off 2026-12-27 (owner pre-approval; phone check, EAS build and fable senior review pending) |
-| 4 | Reporting foundation | in progress (plan approved 2026-12-27 by the main thread under owner authorisation (c)) |
-| 5 | Planning | not started |
+| 4 | Reporting foundation | signed off 2026-12-27 |
+| 5 | Planning | signed off 2026-12-28 (docs/build/tasks/P5-close.md; phone checks pending) |
+| 6 | Advanced analytics | waiting for owner answers (G-30, G-38, G-40) |
 | 7 | Data portability | not started |
 | 8 | Accessibility, security, performance | not started |
 
-Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
+Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phase 10; no merge to `main`). Plan: `docs/build/plans/phase-0.md`.
 
 ## Phase 5 tasks (plan: docs/build/plans/phase-5.md, approved 2026-12-27 by the main thread after two adversarial reviews; owner decisions G-45..G-47, P5-1..P5-12)
 
@@ -54,29 +57,29 @@ Out of scope for now: phases 6, 9, 10. Plan: `docs/build/plans/phase-0.md`.
 - [x] T08 Promised and Left to spend
 - [x] T09 Lean reads, the bill-state reader and the Writer's INV-08 check
 - [x] T10 Phase 5 UI brief addendum (decide phase) and gate G5
-- [ ] T11 CommitmentService
-- [ ] T12 Write-path rules for bills and limits
-- [ ] T13 LimitService and the buffer setting
-- [ ] T14 PlanService, limit figures in ReportService, and wiring
-- [ ] T15 D-02B: D-02 with four bills and two limits
-- [ ] T16 Shared Phase 5 components
-- [ ] T17 Home: Left to spend and its sheet
-- [ ] T18 Add sheet: the bill preset and the BD-02 warning
-- [ ] T19 Plan hub (S-22) and the buffer sheet
-- [ ] T20 Regular bills list (S-23)
-- [ ] T21 Bill form, new and edit (S-24)
-- [ ] T22 Bill screen (S-24 detail) and the amount sheet
-- [ ] T23 Spending limits list (S-25) and the limit sheet (S-26)
-- [ ] T24 Limits report (S-18) and the hub row
-- [ ] T25 Settings rows, onboarding "Add a bill", card due-day hint
-- [ ] T26 Transaction detail "Bill" row and linked-row warnings
-- [ ] T27 Plan tab, stacks and the screen-state sweep
-- [ ] T28 Plan read gate
-- [ ] T29 CategoryReport as a FlatList, with the limit section
-- [ ] T30 Category read filter (M2)
-- [ ] T31 Planning acceptance and the drill property
-- [ ] T32 Re-render and reload polish (L5-L7)
-- [ ] T33 Polish and accessibility review
+- [x] T11 CommitmentService
+- [x] T12 Write-path rules for bills and limits
+- [x] T13 LimitService and the buffer setting
+- [x] T14 PlanService, limit figures in ReportService, and wiring
+- [x] T15 D-02B: D-02 with four bills and two limits
+- [x] T16 Shared Phase 5 components
+- [x] T17 Home: Left to spend and its sheet
+- [x] T18 Add sheet: the bill preset and the BD-02 warning
+- [x] T19 Plan hub (S-22) and the buffer sheet
+- [x] T20 Regular bills list (S-23)
+- [x] T21 Bill form, new and edit (S-24)
+- [x] T22 Bill screen (S-24 detail) and the amount sheet
+- [x] T23 Spending limits list (S-25) and the limit sheet (S-26)
+- [x] T24 Limits report (S-18) and the hub row
+- [x] T25 Settings rows, onboarding "Add a bill", card due-day hint
+- [x] T26 Transaction detail "Bill" row and linked-row warnings
+- [x] T27 Plan tab, stacks and the screen-state sweep
+- [x] T28 Plan read gate
+- [x] T29 CategoryReport as a FlatList, with the limit section
+- [x] T30 Category read filter (M2)
+- [x] T31 Planning acceptance and the drill property
+- [x] T32 Re-render and reload polish (L5-L7)
+- [x] T33 Polish and accessibility review
 
 ## Phase 4 tasks (plan: docs/build/plans/phase-4.md, approved 2026-12-27 by the main thread under owner authorisation (c), after an adversarial review)
 
