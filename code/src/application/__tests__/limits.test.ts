@@ -10,7 +10,7 @@ import { commitmentRepository } from '../../data/repositories/commitmentReposito
 import { metaRepository } from '../../data/repositories/metaRepository';
 import { transactionRepository } from '../../data/repositories/transactionRepository';
 import { openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
-import type { SqlDatabase } from '../../data/sqlite/sqlDatabase';
+import type { SqlDatabase, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { createWriter } from '../../data/writer';
 import type { Account, Category, CategoryId, CommitmentId, Transaction } from '../../domain/entities';
 import { ERROR_MESSAGES } from '../../domain/errors';
@@ -285,6 +285,29 @@ describe('typical (PL5-19)', () => {
     // The bills were resolved, so the absence below is not for want of a read.
     expect(counted.reads.filter((r) => /FROM commitments\b/.test(r.sql))).toHaveLength(2);
     expect(counted.reads.filter((r) => /^SELECT (date, )?amount_paise/.test(r.sql))).toEqual([]);
+  });
+
+  test('T28b: two writes during the bill read are caught by the outer retry, never thrown', async () => {
+    await threeMonths();
+    let writes = 0;
+    const moving: SqlDatabase = {
+      exec: (sql) => db.exec(sql),
+      run: (sql, params) => db.run(sql, params),
+      get: <R,>(sql: string, params?: readonly SqlValue[]) => db.get<R>(sql, params),
+      async all<R>(sql: string, params?: readonly SqlValue[]) {
+        const rows = await db.all<R>(sql, params);
+        if (/FROM commitments\b/.test(sql) && writes < 2) {
+          writes += 1;
+          await metaRepository(db).bumpCanonicalVersion();
+        }
+        return rows;
+      },
+      transaction: (fn) => db.transaction(fn),
+      close: () => db.close(),
+    };
+    const reading = createLimitService({ db: moving, writer: createWriter(db, { clock }), clock, newId: counterIds() });
+    expect(await reading.overview()).toEqual(await limits.overview());
+    expect(writes).toBe(2);
   });
 
   test('a payment matched to a monthly bill stays in', async () => {

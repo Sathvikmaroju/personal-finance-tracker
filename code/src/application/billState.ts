@@ -6,7 +6,8 @@
  *
  * Snapshot: the read takes several statements and a write may land between them, so `canonical_version` is read before
  * and after, and the read runs once more when it moved. A second move throws `ReportReadUnstableError`. A caller that
- * passes `balances` checks the version itself, around its own read and this one, so there is no check or retry here.
+ * checks the version itself, around its own reads and this one, passes `outerSnapshot` (or `balances`), so there is no
+ * check or retry here.
  */
 import { accountRepository } from '../data/repositories/accountRepository';
 import { commitmentRepository } from '../data/repositories/commitmentRepository';
@@ -44,7 +45,8 @@ const distinct = <T>(ids: readonly (T | null)[]): T[] => [...new Set(ids.filter(
 export interface BillReadOptions {
   /**
    * Balances the caller has read, by account id, as `listWithBalances` gives them. A card missing from it is read here.
-   * The caller must check `canonical_version` around its own read and this one, and retry both together.
+   * The caller must check `canonical_version` around its own read and this one, and retry both together, so `balances`
+   * implies `outerSnapshot`.
    */
   balances?: ReadonlyMap<AccountId, Money>;
   /**
@@ -52,6 +54,11 @@ export interface BillReadOptions {
    * is read.
    */
   withoutCardTest?: boolean;
+  /**
+   * The caller checks `canonical_version` around this read and retries it: no version check, retry or error here. A
+   * retry here could not re-read what the caller has read, and its error would escape the caller's own retry.
+   */
+  outerSnapshot?: boolean;
 }
 
 async function read(
@@ -117,8 +124,7 @@ export async function readBillState(
   opts: { to: IsoDate; only?: readonly CommitmentId[] } & BillReadOptions,
 ): Promise<BillState> {
   const meta = metaRepository(ex);
-  // A retry here could not re-read the caller's balances, and its error would escape the caller's own retry.
-  const checks = opts.balances === undefined;
+  const checks = !opts.outerSnapshot && opts.balances === undefined;
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     const before = checks ? await meta.canonicalVersion() : 0;
     const state = await read(ex, deps, opts.to, opts);

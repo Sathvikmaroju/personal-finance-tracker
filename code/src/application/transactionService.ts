@@ -326,7 +326,12 @@ async function planBillFreeze(
   const repo = commitmentRepository(tx);
   if ((await repo.storedByTransactions([id])).length > 0) return NO_BILL_ROWS;
   const { monthStartDay } = await preferencesRepository(tx).get();
-  const state = await readBillState(tx, { clock: deps.clock, monthStartDay }, { to: addDays(deps.clock.today(), BILL_DAYS_AHEAD) });
+  const state = await readBillState(
+    tx,
+    { clock: deps.clock, monthStartDay },
+    // The card test can only take a move, so no other row's match needs it (nor a read of a card).
+    { to: addDays(deps.clock.today(), BILL_DAYS_AHEAD), withoutCardTest: after.kind !== 'move' },
+  );
   const match = state.occurrences.find((o) => o.transactionId === id);
   if (match === undefined) return NO_BILL_ROWS;
   const bill = state.commitments.find((c) => c.id === match.commitmentId)!;

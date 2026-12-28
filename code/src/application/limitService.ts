@@ -54,8 +54,8 @@ export interface LimitService {
   remove(categoryId: CategoryId): Promise<Result<void>>;
 }
 
-/** The read and one retry. */
-const READ_ATTEMPTS = 2;
+/** Reads of one figure before it gives up on a database that keeps changing under it. */
+const READ_ATTEMPTS = 3;
 
 interface Deps {
   clock: Clock;
@@ -87,8 +87,9 @@ export async function readLimitRows(ex: SqlExecutor, deps: Deps, month: MonthKey
 
 /** The payments of quarterly and yearly bills, which no monthly baseline counts (doc 07 §2, T-40). */
 async function nonMonthlyPayments(ex: SqlExecutor, deps: Deps, to: IsoDate): Promise<Set<TransactionId>> {
-  // The typical month reads only `out` and `back` rows, so no move into a card can change it.
-  const { commitments, occurrences } = await readBillState(ex, deps, { to, withoutCardTest: true });
+  // The typical month reads only `out` and `back` rows, so no move into a card can change it. Only ever inside
+  // `snapshot`, which checks the version around this read too.
+  const { commitments, occurrences } = await readBillState(ex, deps, { to, withoutCardTest: true, outerSnapshot: true });
   const rare = new Set(commitments.filter((c) => c.cadence !== 'monthly').map((c) => c.id));
   const ids = new Set<TransactionId>();
   for (const o of occurrences) if (o.transactionId !== null && rare.has(o.commitmentId)) ids.add(o.transactionId);

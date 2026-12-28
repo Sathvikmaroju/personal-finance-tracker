@@ -21,6 +21,7 @@ import { transactionRepository } from '../src/data/repositories/transactionRepos
 import type { SqlDatabase } from '../src/data/sqlite/sqlDatabase';
 import { runStartupChecks } from '../src/data/startupChecks';
 import type { TransactionId } from '../src/domain/entities';
+import { paise } from '../src/domain/money';
 import type { Result } from '../src/domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../src/testfixtures/clock';
 import { countingExecutor, type Counted } from '../src/testfixtures/countingExecutor';
@@ -79,14 +80,14 @@ const BUDGET_P95_MS: Partial<Record<ReadName, number>> = { home: 150, plan: 120,
  * on purpose.
  *
  * Re-pinned after Task 28b (bounded bill-state reads; the old figures are in docs/build/tasks/P5-T28b.md). `category`
- * reads no bill state and did not change.
+ * reads no bill state and did not change. `limits` was re-pinned at the Phase 5 close (docs/build/tasks/P5-close-fixes.md).
  */
 const PINNED: Record<Size, Record<ReadName, Cost>> = {
   1000: {
     home: { reads: 13, rows: 1158, cells: 4248 },
     plan: { reads: 17, rows: 1236, cells: 5193 },
     bills: { reads: 11, rows: 483, cells: 2146 },
-    limits: { reads: 19, rows: 1072, cells: 8113 },
+    limits: { reads: 17, rows: 1070, cells: 8111 },
     billFor: { reads: 9, rows: 129, cells: 1088 },
     category: { reads: 13, rows: 213, cells: 2721 },
   },
@@ -94,10 +95,20 @@ const PINNED: Record<Size, Record<ReadName, Cost>> = {
     home: { reads: 13, rows: 10464, cells: 33208 },
     plan: { reads: 17, rows: 10884, cells: 38599 },
     bills: { reads: 11, rows: 4329, cells: 14604 },
-    limits: { reads: 29, rows: 9590, cells: 69975 },
+    limits: { reads: 27, rows: 9588, cells: 69973 },
     billFor: { reads: 9, rows: 313, cells: 2560 },
     category: { reads: 16, rows: 1732, cells: 23368 },
   },
+};
+
+/**
+ * One `transactions.edit()` of the amount of an `out` row, with the seven bills (Phase 5 close). The row is Rent's latest
+ * payment, a match with no stored row, so the edit reads the bill state and stores the match. No card test can take an
+ * `out` row, so nothing of a card is read.
+ */
+const PINNED_EDIT: Record<Size, Cost> = {
+  1000: { reads: 26, rows: 654, cells: 2884 },
+  10000: { reads: 26, rows: 3344, cells: 11874 },
 };
 
 function unwrap<T>(r: Result<T>): T {
@@ -247,4 +258,18 @@ describe.each(SIZES)('plan reads on D-14 at %i rows', (size) => {
     await time(size, 'Plan screen reads', () => Promise.all([plain.plan.plan(), plain.commitments.list()]), 120);
     // A loaded machine takes about a second per 10k read, so the default timeout is too short for all the samples.
   }, 600000);
+
+  // Last: it is the only test here that writes.
+  test('an amount edit of an out row costs exactly the pinned statements, rows and cells', async () => {
+    const id = subject.billedTransaction;
+    expect(await commitmentRepository(data.db).storedByTransactions([id])).toEqual([]);
+    const before = unwrap(await plain.transactions.get(id));
+    counted.reset();
+    unwrap(await services.transactions.edit(id, { expectedUpdatedAt: before.updatedAt, amount: paise(before.amount - 100) }));
+    const cost = costOf(counted);
+    extra.push(`${size} rows: transactions.edit(out amount) ${JSON.stringify(cost)}`);
+    // The bill read ran: the match is now stored.
+    expect(await commitmentRepository(data.db).storedByTransactions([id])).toHaveLength(1);
+    expect(cost).toEqual(PINNED_EDIT[size]);
+  });
 });

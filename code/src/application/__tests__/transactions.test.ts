@@ -15,6 +15,8 @@ import { ZERO_MONEY, paise } from '../../domain/money';
 import type { Commitment, StoredOccurrence } from '../../domain/planning';
 import type { Result } from '../../domain/result';
 import type { Clock, IdGenerator } from '../../domain/time';
+import { countingExecutor } from '../../testfixtures/countingExecutor';
+import { seededIdGenerator } from '../../testfixtures/ids';
 import { readBillState } from '../billState';
 import { createServices, type AppServices } from '../createServices';
 import type { RecordTransactionCommand } from '../transactionService';
@@ -506,5 +508,46 @@ describe('a category bill’s payment that gains a payee another bill names (H3)
     unwrap(await editRow(id, { payeeName: 'Landlord', amount: paise(1900000) }));
     expect(await stored()).toEqual(rows);
     expect(await holder(RENT)).toBe(id);
+  });
+});
+
+/** The card test can only take a move (PL5-29), so the bill read of any other edit reads nothing of a card. */
+describe('the card reads of an edit with a move-to-card bill', () => {
+  const CARD_BILL = '00000000-0000-4000-8000-000000000903' as CommitmentId;
+  const RENT_PAID = paise(1800000);
+
+  async function cardWithBill(): Promise<AccountId> {
+    const card = unwrap(await s.accounts.create({ name: 'Card', subtype: 'card', openingBalance: paise(500000), dueDay: 20 }));
+    await addBill({ id: CARD_BILL, name: 'Card bill', kind: 'move', categoryId: null, toAccountId: card, expected: paise(500000) });
+    return card;
+  }
+
+  /** Edits the amount over a counted database and returns the reads of the card's balance inputs and later rows. */
+  async function cardReadsOfEdit(id: TransactionId, card: AccountId, amount: number) {
+    const { updatedAt } = await get(id);
+    const counted = countingExecutor(db);
+    const counting = unwrap(await createServices({ db: counted.executor, clock, newId: seededIdGenerator('edit-count') }));
+    counted.reset();
+    unwrap(await counting.transactions.edit(id, { expectedUpdatedAt: updatedAt, amount: paise(amount) }));
+    return counted.reads.filter((r) => /^SELECT (date, )?amount_paise/.test(r.sql) && r.params.includes(card));
+  }
+
+  test('an out row: the match is kept and nothing of the card is read', async () => {
+    await addBill({ expected: RENT_PAID });
+    const card = await cardWithBill();
+    const id = unwrap(await s.transactions.record(spent({ amount: RENT_PAID })));
+
+    expect(await cardReadsOfEdit(id, card, 1000000)).toEqual([]);
+    expect(await stored()).toMatchObject([{ commitmentId: RENT, status: 'matched', transactionId: id }]);
+  });
+
+  test('a move into the card: the card test still keeps its match', async () => {
+    const card = await cardWithBill();
+    const id = unwrap(
+      await s.transactions.record(spent({ chip: 'Moved', amount: paise(500000), categoryId: undefined, destinationAccountId: card })),
+    );
+
+    expect((await cardReadsOfEdit(id, card, 100000)).length).toBeGreaterThan(0);
+    expect(await stored()).toMatchObject([{ commitmentId: CARD_BILL, status: 'matched', transactionId: id }]);
   });
 });

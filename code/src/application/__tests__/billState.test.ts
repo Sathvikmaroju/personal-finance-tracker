@@ -341,6 +341,14 @@ describe('readBillState', () => {
     expect(state.commitments).toHaveLength(1);
     expect(under.versionReads()).toBe(0);
   });
+
+  test('with `outerSnapshot` the caller owns the version check too', async () => {
+    await bills(rent());
+    const under = writesUnder(99);
+    const state = await readBillState(under.ex, deps(), { ...TO, outerSnapshot: true });
+    expect(state.commitments).toHaveLength(1);
+    expect(under.versionReads()).toBe(0);
+  });
 });
 
 /** Names each statement of one bill-state read. */
