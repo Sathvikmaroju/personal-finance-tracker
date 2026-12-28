@@ -115,6 +115,18 @@ export function BottomSheet({ visible, title, onRequestClose, children, footer, 
     };
   }, [visible, undo, hideUndoable, registerSheet, progress, drag]);
 
+  // A sheet that moves to another step changes its title while open: screen-reader focus follows it (doc 19 §6).
+  const shownTitle = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const before = shownTitle.current;
+    shownTitle.current = visible ? title : undefined;
+    if (!visible || before === undefined || before === title) return;
+    const focus = setTimeout(() => {
+      if (titleRef.current) AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+    }, 0);
+    return () => clearTimeout(focus);
+  }, [visible, title]);
+
   // Focus returns to the opener once the sheet has closed (doc 25 §8).
   const wasVisible = useRef(false);
   useEffect(() => {

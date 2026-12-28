@@ -192,7 +192,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
 }
 
 /** Nothing for 300 ms, then bars in the shape of the panel (doc 18 §4, as the Home skeleton). */
-function PanelLoading() {
+export function PanelLoading() {
   const { colors, space, radius } = useTheme();
   const [shown, setShown] = useState(false);
   useEffect(() => {

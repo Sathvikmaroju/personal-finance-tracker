@@ -27,8 +27,10 @@ type Props = {
   aside?: string;
   /** Under the sub line, for a negative category (NC4-5, P1-43). */
   note?: string;
-  /** The fill: `strong` for must-pay and split pages, `soft` for flexible (prototype 3360). */
-  tone?: 'strong' | 'soft';
+  /** The fill: `strong` for must-pay and split pages, `soft` for flexible (prototype 3360), `att` for a limit that is over or ahead of pace (3429), which also colours the aside. */
+  tone?: 'strong' | 'soft' | 'att';
+  /** C-14: a tick on the track at this share of its width (ND5-1). Decoration only, so screen readers never find it. */
+  markerAt?: number | null;
   /** With it the row is one button (C-13); without it, plain text (P2-08). */
   onPress?: () => void;
   /** Default: name, amount, sub, aside and note joined, so the row is one focus stop (doc 19 §5). */
@@ -60,6 +62,7 @@ export function CategoryBar({
   aside,
   note,
   tone = 'strong',
+  markerAt = null,
   onPress,
   accessibilityLabel,
 }: Props) {
@@ -67,6 +70,8 @@ export function CategoryBar({
   const label = accessibilityLabel ?? [name, amountText, sub, aside, note].filter(Boolean).join(', ');
   const small = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight } as const;
   const main = { fontSize: type.body.size, lineHeight: type.body.lineHeight } as const;
+
+  const fillColor = tone === 'att' ? colors.att : tone === 'soft' ? colors.acc500 : colors.acc600;
 
   const content = (
     <>
@@ -77,24 +82,31 @@ export function CategoryBar({
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={[styles.track, { backgroundColor: colors.sunken, marginTop: space[8], marginBottom: space[4] }]}
+        style={{ marginTop: space[8], marginBottom: space[4] }}
       >
-        {widthRatio > 0 ? (
-          <View
-            testID="category-bar-fill"
-            style={[
-              styles.fill,
-              { width: `${Math.max(MIN_FILL_PERCENT, widthRatio * 100)}%` },
-              hatched ? null : { backgroundColor: tone === 'soft' ? colors.acc500 : colors.acc600 },
-            ]}
-          >
-            {hatched ? <Hatch color={colors.hatch} /> : null}
+        <View style={[styles.track, { backgroundColor: colors.sunken }]}>
+          {widthRatio > 0 ? (
+            <View
+              testID="category-bar-fill"
+              style={[
+                styles.fill,
+                { width: `${Math.max(MIN_FILL_PERCENT, widthRatio * 100)}%` },
+                hatched ? null : { backgroundColor: fillColor },
+              ]}
+            >
+              {hatched ? <Hatch color={colors.hatch} /> : null}
+            </View>
+          ) : null}
+        </View>
+        {markerAt === null ? null : (
+          <View testID="limit-marker" style={[styles.halo, { left: `${markerAt * 100}%`, backgroundColor: colors.surface }]}>
+            <View style={[styles.tick, { backgroundColor: colors.n900 }]} />
           </View>
-        ) : null}
+        )}
       </View>
       <View style={[styles.line, { gap: space[12] }]}>
         <Text style={[styles.grow, small]}>{sub}</Text>
-        {aside ? <Text style={[small, styles.aside]}>{aside}</Text> : null}
+        {aside ? <Text style={[small, styles.aside, tone === 'att' ? { color: colors.att } : null]}>{aside}</Text> : null}
       </View>
       {note ? <Text style={small}>{note}</Text> : null}
     </>
@@ -127,4 +139,7 @@ const styles = StyleSheet.create({
   aside: { marginLeft: 'auto', flexShrink: 0, fontWeight: '500' },
   track: { height: TRACK_HEIGHT, borderRadius: radiusFull, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radiusFull, overflow: 'hidden' },
+  // ND5-1: a 2 dp tick, 2 dp above and below the track, inside a 1 dp halo, centred on its place.
+  halo: { position: 'absolute', top: -3, width: 4, height: TRACK_HEIGHT + 6, marginLeft: -2, paddingHorizontal: 1, paddingVertical: 1 },
+  tick: { flex: 1 },
 });
