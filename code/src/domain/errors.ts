@@ -68,6 +68,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   occurrence_resolved: 'This bill date is already paid or skipped',
   occurrence_not_found: 'That bill date is no longer there. Open the bill again',
   link_not_candidate: 'That payment does not fit this bill. Pick another one',
+  skip_not_due: 'Only an overdue bill or the next one due can be skipped',
   limit_on_repeating_category: 'This category repeats, so it cannot have a limit. Add it as a regular bill instead',
   limit_exists: 'This category already has a limit. Change that one instead',
   limit_category_ineligible: 'A limit can be set on your spending categories only',

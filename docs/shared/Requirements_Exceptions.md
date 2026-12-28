@@ -120,6 +120,11 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ---
 
+## EX-11 — Turning a bill off drops its unpaid occurrences · OVERRIDE
+
+- **Conflict:** engineering doc 22 T-112 says history is retained when a bill is turned off, and P5-7 keeps an unpaid occurrence until it is handled. The owner's P5-9 (design doc 32, 2026-12-27) says turning a bill off drops its unpaid occurrences from Promised.
+- **Resolution:** P5-9 wins. Turning off keeps matched and skipped history (this period's early payment included) and drops unpaid occurrences; turning on creates no back-dated overdue. Built in Phase 5 Task 11 (plan Spec conflict 28; BD-72 for the stored-row rules).
+
 ## EX-10 — "Typical" in a P0 test, but in a P1 phase · **BLOCKING**
 
 > Answered 2026-12-27 by the owner (design doc 32 P5-1): Phase 5 builds only the per-category typical month and qualifying months that limits need; the overall typical (M-17, M-18), the Home and Overview comparison lines and T-55 / T-56 come in Phase 6. Until then the interim stands: no comparison line at 3+ qualifying months.
@@ -148,5 +153,6 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-08 | BLOCKING | Resolved — negative opening balance runs account→StartingBalance; zero writes no `start` row |
 | EX-09 | CLARIFICATION | Resolved (owner to confirm) — T-17 is a balance transfer stored B→A; M-03 unchanged |
 | EX-10 | Resolved | Answered by P5-1 (2026-12-27): per-category typical in Phase 5 for limits; the overall typical and its comparison lines in Phase 6 |
+| EX-11 | OVERRIDE | Owner decision P5-9 (2026-12-27): turning a bill off drops its unpaid occurrences, overriding T-112's "history retained" wording for unpaid ones |
 
 EX-07 does alter a product decision (D-03, lending in v1) and changes the classification of the loan features and tests (P0 to deferred). (amended 2026-11-15 per EX-07) No other exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.

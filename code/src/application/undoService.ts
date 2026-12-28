@@ -34,7 +34,7 @@ import { err, ok, type Result } from '../domain/result';
 import { sidesOf } from './transactionService';
 
 /** What the undone action was, as a code; the UI picks its copy. */
-export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate' | 'merge' | 'moneyBack' | 'balanceCheck';
+export type UndoLabel = 'record' | 'edit' | 'delete' | 'duplicate' | 'merge' | 'moneyBack' | 'balanceCheck' | 'link' | 'skip';
 
 /**
  * An undo that is its own write, called with the `canonical_version` registered with it. It MUST read

@@ -38,10 +38,12 @@ export interface CommitmentContext {
 
 type Check = (d: CommitmentDraft, ctx: CommitmentContext) => DomainError | null;
 
-const checkName: Check = (d) => {
-  const length = charLength(d.name);
+const nameError = (name: string): DomainError | null => {
+  const length = charLength(name);
   return length < 1 || length > BILL_NAME_MAX ? validationError('name', 'bill_name') : null;
 };
+
+const checkName: Check = (d) => nameError(d.name);
 
 const checkAmount: Check = (d) =>
   Number.isSafeInteger(d.expected) && d.expected > 0 ? null : validationError('expected', 'bill_amount');
@@ -91,6 +93,13 @@ const CHECKS: readonly Check[] = [
   checkKindFields,
   checkAccounts,
 ];
+
+/** The name rule alone, for a rename that changes no term. Returns the trimmed name. */
+export function validateBillName(name: string): Result<string> {
+  const trimmed = name.trim();
+  const failure = nameError(trimmed);
+  return failure ? err(failure) : ok(trimmed);
+}
 
 /** Returns the draft with the name trimmed. */
 export function validateCommitment(d: CommitmentDraft, ctx: CommitmentContext): Result<CommitmentDraft> {

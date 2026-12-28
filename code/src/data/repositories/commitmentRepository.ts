@@ -214,6 +214,7 @@ export interface CommitmentRepository {
   /** The bill's price history, newest first. */
   history(id: CommitmentId): Promise<AmountChange[]>;
   insertHistory(h: AmountChange): Promise<void>;
+  deleteHistory(id: string): Promise<void>;
   /** The stored occurrence rows of the bills (all bills when omitted), by bill, then due date. */
   stored(commitmentIds?: readonly CommitmentId[]): Promise<StoredOccurrence[]>;
   /** The rows that hold any of `ids`, in no set order; 500 ids per statement, none for no ids. */
@@ -276,6 +277,9 @@ export function commitmentRepository(ex: SqlExecutor): CommitmentRepository {
       return rows.map(mapAmountChangeRow);
     },
     insertHistory: (h) => insertRow('commitment_amount_history', HISTORY_COLUMNS, toAmountChangeRow(h)),
+    async deleteHistory(id) {
+      await ex.run('DELETE FROM commitment_amount_history WHERE id = ?', [id]);
+    },
     async stored(commitmentIds) {
       if (commitmentIds === undefined) return storedOf(null);
       // Sorted, so the chunks come back in bill order.

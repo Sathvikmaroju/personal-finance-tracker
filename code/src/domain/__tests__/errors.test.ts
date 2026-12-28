@@ -52,6 +52,10 @@ test('prototype copy is used where it exists', () => {
   expect(validationError('date', 'date_in_future').message).toBe('Choose today or an earlier date');
 });
 
+test('a skip of a date that is not due says which dates can be skipped (BD-70)', () => {
+  expect(constraintViolation('skip_not_due').message).toBe('Only an overdue bill or the next one due can be skipped');
+});
+
 test('errors carry their machine fields', () => {
   expect(validationError('amount', 'amount_positive')).toMatchObject({ type: 'ValidationError', field: 'amount', rule: 'amount_positive' });
   expect(notFound('account', 'acc-1')).toMatchObject({ type: 'NotFound', entity: 'account', id: 'acc-1', rule: 'not_found' });

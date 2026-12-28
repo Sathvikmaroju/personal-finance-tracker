@@ -294,6 +294,45 @@ export function freezeRows(i: {
 }
 
 /**
+ * BD-75: a bill write must not take a paid month from ANOTHER bill. A derived match is stored first when the new
+ * state could take its payment away: the key of the written bill covers it (which includes a payee it newly names,
+ * H3), or it is a move into a card. A card's amount due follows the card-paid bills, and any bill write can change
+ * which of those are paid, so every such match is kept. `occurrences` come from every bill resolved under the OLD
+ * state. An open stored row is matched in place; nothing is removed.
+ */
+export function keepOtherMatches(i: {
+  /** The bill as the write leaves it. */
+  after: Commitment;
+  commitments: readonly Commitment[];
+  occurrences: readonly OccurrenceView[];
+  stored: readonly StoredOccurrence[];
+  candidates: readonly MatchCandidate[];
+  accountsById: ReadonlyMap<AccountId, Account>;
+  newId: () => OccurrenceId;
+}): FreezePlan {
+  const bills = new Map(i.commitments.map((c) => [c.id, c]));
+  const payments = new Map(i.candidates.map((t) => [t.id, t]));
+  const rows = new Map(i.stored.map((s) => [slotKey(s.commitmentId, s.dueDate), s]));
+  const isCard = (id: AccountId | null) => id !== null && i.accountsById.get(id)?.subtype === 'card';
+  const insert: StoredOccurrence[] = [];
+  const update: StoredOccurrence[] = [];
+  for (const o of i.occurrences) {
+    if (o.commitmentId === i.after.id || o.transactionId === null) continue;
+    const row = rows.get(slotKey(o.commitmentId, o.dueDate));
+    if (row && row.status !== 'upcoming') continue;
+    const payment = payments.get(o.transactionId)!;
+    const owner = bills.get(o.commitmentId)!;
+    const covered = i.after.isActive && hasBillKey(i.after, payment);
+    const byCardTest = MOVE_TO_CARD_USES_CARD_TEST && owner.kind === 'move' && isCard(owner.toAccountId);
+    if (!covered && !byCardTest) continue;
+    const match = { status: 'matched', transactionId: o.transactionId, matchedAt: null } as const;
+    if (row) update.push({ ...row, ...match });
+    else insert.push({ id: i.newId(), commitmentId: o.commitmentId, dueDate: o.dueDate, expected: o.expected, ...match });
+  }
+  return { insert, update, remove: [] };
+}
+
+/**
  * "Link a payment" (PL5-23): the bill's kind and key, not held by any occurrence, from 31 days before the due date to
  * today, newest first. The amount is not tested.
  */
