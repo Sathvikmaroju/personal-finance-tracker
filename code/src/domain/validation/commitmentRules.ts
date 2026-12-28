@@ -13,7 +13,7 @@ import { isValidIsoDate, type IsoDate } from '../time';
 import { charLength } from './accountRules';
 
 /** `ck_commit_name`. */
-const BILL_NAME_MAX = 40;
+export const BILL_NAME_MAX = 40;
 
 export interface CommitmentDraft {
   name: string;
