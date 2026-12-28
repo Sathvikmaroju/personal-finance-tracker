@@ -165,6 +165,17 @@ function amountChip(chip: AddChip): AmountChip {
   return chip === 'Spent' ? 'out' : chip === 'Received' ? 'in' : 'move';
 }
 
+/**
+ * What a typed decimal field takes of `next`, by the keypad's rule (BD-50): a third decimal digit is dropped, and a
+ * whole part past the chip's digit cap leaves `current`. A shorter one is always taken, so a longer stored figure can
+ * still be deleted.
+ */
+export function cappedAmountText(next: string, current: string, chip: AmountChip): string {
+  const wholeDigits = (text: string) => text.replace(/[\s,]/g, '').split('.')[0]!.length;
+  if (wholeDigits(next) > typedDigitCap(chip) && wholeDigits(next) > wholeDigits(current)) return current;
+  return next.replace(/(\.\d{2})\d+/, '$1');
+}
+
 /** Text form of a paise amount ("580", "12.5"), by string slicing only. */
 export function typedFromMoney(value: Money): string {
   const s = String(value).padStart(3, '0');

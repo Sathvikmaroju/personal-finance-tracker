@@ -1,7 +1,7 @@
 /** The bill form's field sheets (S-24, brief phase-5 §5.6; prototype 2637-2701). Each starts fresh when it opens. */
 import { useState, type RefObject } from 'react';
 import { Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
-import { parseAmountInput } from '../../../domain/calculator';
+import { parseAmountInput, type AmountChip } from '../../../domain/calculator';
 import { SYSTEM_IDS, type Account, type AccountId } from '../../../domain/entities';
 import { validationError } from '../../../domain/errors';
 import { isZero, type Money } from '../../../domain/money';
@@ -15,7 +15,7 @@ import { TextField } from '../../components/TextField';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radiusFull } from '../../theme/tokens';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
-import { typedFromMoney } from '../../viewmodels/addSheetModel';
+import { cappedAmountText, typedFromMoney } from '../../viewmodels/addSheetModel';
 import { CADENCE_LABEL } from '../../viewmodels/commitmentEditorModel';
 import { OUTSIDE_NAME } from '../add/AccountPickerSheet';
 import { PayeeField } from '../add/PayeeField';
@@ -94,7 +94,7 @@ function PayeeFields({ value, recent, onSave }: { value: string; recent: readonl
 
 /** "Typical amount" (prototype 2652-2665). `body` ends with how a payment is matched. */
 export function BillAmountFieldSheet(
-  props: SheetProps & { value: Money | null; body: string; onSave: (amount: Money) => void },
+  props: SheetProps & { value: Money | null; body: string; chip: AmountChip; onSave: (amount: Money) => void },
 ) {
   return (
     <BottomSheet visible={props.visible} title="Typical amount" onRequestClose={props.onClose} returnFocusTo={props.returnFocusTo}>
@@ -103,7 +103,17 @@ export function BillAmountFieldSheet(
   );
 }
 
-function AmountFields({ value, body, onSave }: { value: Money | null; body: string; onSave: (amount: Money) => void }) {
+function AmountFields({
+  value,
+  body,
+  chip,
+  onSave,
+}: {
+  value: Money | null;
+  body: string;
+  chip: AmountChip;
+  onSave: (amount: Money) => void;
+}) {
   const [text, setText] = useState(value === null ? '' : typedFromMoney(value));
   const [error, setError] = useState<string | undefined>();
   const save = () => {
@@ -124,7 +134,7 @@ function AmountFields({ value, body, onSave }: { value: Money | null; body: stri
         size="title"
         value={text}
         onChangeText={(next) => {
-          setText(next);
+          setText(cappedAmountText(next, text, chip));
           setError(undefined);
         }}
         error={error}

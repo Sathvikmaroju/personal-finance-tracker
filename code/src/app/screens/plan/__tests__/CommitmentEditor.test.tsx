@@ -331,6 +331,27 @@ describe('the new bill form', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('takes the amount digits the keypad takes: 9 and 2 decimals for spending', async () => {
+    await renderForm();
+    await press(/^Amount,/);
+    const field = screen.getByLabelText('Amount');
+    await type('Amount', '999999999');
+    await type('Amount', '9999999999');
+    expect(field).toHaveProp('value', '999999999');
+    await type('Amount', '10.555');
+    expect(field).toHaveProp('value', '10.55');
+  });
+
+  it('takes 12 rupee digits for a move, as Moved does', async () => {
+    await renderForm();
+    await choose(/^Money you move regularly/);
+    await press(/^Amount,/);
+    const field = screen.getByLabelText('Amount');
+    await type('Amount', '999999999999');
+    await type('Amount', '9999999999999');
+    expect(field).toHaveProp('value', '999999999999');
+  });
+
   it('opens the new category sheet from the picker and chooses the category made there', async () => {
     await renderForm();
     await press(/^Category,/);

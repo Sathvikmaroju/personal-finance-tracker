@@ -363,6 +363,7 @@ export function CommitmentEditorScreen({ navigation, route }: Props) {
       <BillAmountFieldSheet
         visible={sheet === 'amount'}
         value={form.expected}
+        chip={isMove ? 'move' : 'out'}
         body={`For a bill that changes, like electricity, enter a rough figure for one payment. ${rule}`}
         onSave={(expected) => change({ expected })}
         onClose={close}

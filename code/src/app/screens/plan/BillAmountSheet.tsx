@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { parseAmountInput } from '../../../domain/calculator';
+import { parseAmountInput, type AmountChip } from '../../../domain/calculator';
 import { validationError } from '../../../domain/errors';
 import { isZero, type Money } from '../../../domain/money';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -13,12 +13,14 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { OptionList } from '../../components/OptionList';
 import { TextField } from '../../components/TextField';
 import { useTheme } from '../../theme/ThemeProvider';
-import { typedFromMoney } from '../../viewmodels/addSheetModel';
+import { cappedAmountText, typedFromMoney } from '../../viewmodels/addSheetModel';
 import { AMOUNT_BODY, type BillModel } from '../../viewmodels/billModel';
 
 type Props = {
   visible: boolean;
   options: BillModel['amountOptions'];
+  /** 'move' for a move bill: the custom field then takes as many digits as Moved does. */
+  chip: AmountChip;
   onPick: (amount: Money) => void;
   onClose: () => void;
   /** A refused or failed save. */
@@ -34,7 +36,7 @@ export function BillAmountSheet({ visible, onClose, ...rest }: Props) {
   );
 }
 
-function Fields({ options, onPick, message }: Pick<Props, 'options' | 'onPick' | 'message'>) {
+function Fields({ options, chip, onPick, message }: Pick<Props, 'options' | 'chip' | 'onPick' | 'message'>) {
   const { colors, type } = useTheme();
   const current = options.find((o) => o.current);
   const [custom, setCustom] = useState(false);
@@ -63,7 +65,7 @@ function Fields({ options, onPick, message }: Pick<Props, 'options' | 'onPick' |
             size="title"
             value={text}
             onChangeText={(next) => {
-              setText(next);
+              setText(cappedAmountText(next, text, chip));
               setError(undefined);
             }}
             error={error}

@@ -335,6 +335,7 @@ export function BillScreen({ navigation, route }: Props) {
       <BillAmountSheet
         visible={amount !== null}
         options={model.amountOptions}
+        chip={detail.commitment.kind === 'move' ? 'move' : 'out'}
         message={amount?.message ?? null}
         onPick={saveAmount}
         onClose={() => setAmount(null)}

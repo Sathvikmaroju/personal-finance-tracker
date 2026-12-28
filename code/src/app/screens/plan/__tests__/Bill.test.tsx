@@ -4,7 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import type { CommitmentCommand } from '../../../../application/commitmentService';
 import { createServices, type AppServices } from '../../../../application/createServices';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
-import type { AccountId, CategoryId, CommitmentId } from '../../../../domain/entities';
+import { SYSTEM_IDS, type AccountId, type CategoryId, type CommitmentId } from '../../../../domain/entities';
 import { constraintViolation, ERROR_MESSAGES } from '../../../../domain/errors';
 import { paise } from '../../../../domain/money';
 import { err, type Result } from '../../../../domain/result';
@@ -300,6 +300,25 @@ describe('BillScreen: price history and the amount sheet', () => {
     await fireEvent.press(screen.getByRole('radio', { name: '₹714' }));
     expect(await screen.findByText('Rent now ₹714')).toBeOnTheScreen();
     await waitFor(() => expect(button('Amount, ₹714')).toBeOnTheScreen());
+  });
+
+  it.each([
+    ['a spending bill', {}, '999999999'],
+    ['a move bill', { kind: 'move' as const, categoryId: undefined, toAccountId: SYSTEM_IDS.outside }, '999999999999'],
+  ])('takes the custom amount digits the keypad takes for %s', async (_case, over, most) => {
+    const w = await world();
+    const id = await w.bill({ ...over, nextDue: '2026-08-20' });
+    await show(w.s, id);
+    await screen.findByText('Settings');
+    await press(/^Amount, ₹/);
+    await press('Enter a custom amount');
+    const field = screen.getByLabelText('Amount');
+
+    await fireEvent.changeText(field, most);
+    await fireEvent.changeText(field, `${most}9`);
+    expect(field).toHaveProp('value', most);
+    await fireEvent.changeText(field, '10.555');
+    expect(field).toHaveProp('value', '10.55');
   });
 
   it('shows the rule message for an empty amount and for a refused save, and keeps the sheet open', async () => {
