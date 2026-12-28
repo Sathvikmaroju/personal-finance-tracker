@@ -1,4 +1,5 @@
 import type { BalanceInput } from '../../domain/balance';
+import type { BillWindows, MatchKey, MatchWindows } from '../../domain/commitments/matching';
 import {
   SYSTEM_IDS,
   type AccountId,
@@ -198,6 +199,8 @@ export interface TypicalRow {
 const ID_CHUNK = 500;
 /** Rows per statement in `billCandidates`. */
 const CANDIDATE_CHUNK = 500;
+/** Bound values per statement in `billWindowCandidates`. */
+const WINDOW_PARAM_CHUNK = 400;
 
 /** Ids per statement in `backAmountsFor`. */
 const BACKS_CHUNK = 500;
@@ -438,6 +441,55 @@ function buildCandidateQuery(
 }
 
 /**
+ * Each key with the column that leads to its own index: `idx_tx_payee`, `idx_tx_category_date`,
+ * `idx_tx_to_account_date`. The unary + keeps the planner off `idx_tx_kind_date`.
+ */
+const KEY_SQL: Record<MatchKey['kind'], string> = {
+  payee: `t.payee_id = ? AND +t.kind = 'out'`,
+  category: `t.category_id = ? AND +t.kind = 'out'`,
+  // Any from account: the domain leaves a self-move out (`movesInto`).
+  moveTo: `t.to_account_id = ? AND +t.kind = 'move'`,
+};
+
+const keyValue = (key: MatchKey): string =>
+  key.kind === 'payee' ? key.payeeId : key.kind === 'category' ? key.categoryId : key.toAccountId;
+
+/**
+ * The statements of `billWindowCandidates`: one OR arm per bill, key AND band AND any of its windows, and at most
+ * `WINDOW_PARAM_CHUNK` bound values in each statement. A bill whose windows do not fit goes on in the next statement,
+ * with its key and band again.
+ */
+function buildWindowQueries(bills: readonly BillWindows[]): { sql: string; params: SqlValue[] }[] {
+  const queries: { sql: string; params: SqlValue[] }[] = [];
+  let arms: string[] = [];
+  let params: SqlValue[] = [];
+  const close = () => {
+    if (arms.length === 0) return;
+    queries.push({ sql: `SELECT ${CANDIDATE_COLUMNS} FROM transactions t WHERE ${arms.join(' OR ')}`, params });
+    arms = [];
+    params = [];
+  };
+  for (const { key, band, windows } of bills) {
+    const head: SqlValue[] = band === null ? [keyValue(key)] : [keyValue(key), band.min, band.max];
+    const amount = band === null ? '' : ' AND t.amount_paise BETWEEN ? AND ?';
+    for (let from = 0; from < windows.length; ) {
+      // A window binds two values.
+      const room = Math.floor((WINDOW_PARAM_CHUNK - params.length - head.length) / 2);
+      if (room < 1) {
+        close();
+        continue;
+      }
+      const part = windows.slice(from, from + room);
+      arms.push(`(${KEY_SQL[key.kind]}${amount} AND (${part.map(() => 't.date BETWEEN ? AND ?').join(' OR ')}))`);
+      params.push(...head, ...part.flatMap((w) => [w.start, w.end]));
+      from += part.length;
+    }
+  }
+  close();
+  return queries;
+}
+
+/**
  * The page statement and its bound values, exported so a test can ask SQLite for its plan. Only the "?" placeholders
  * are built; every value is bound. `idx_tx_date` answers the date range, which starts at the cursor's day; only the
  * rows of the days read are sorted, so a page costs the same at any depth (SQLite sorts the tail of the order per date).
@@ -518,6 +570,12 @@ export interface TransactionRepository {
    * targets, in no set order for the caller. One statement per 500 rows; none when every key list is empty.
    */
   billCandidates(q: BillCandidateQuery): Promise<MatchCandidate[]>;
+  /**
+   * The bounded form of `billCandidates` (Task 28b): every `out` or `move` row that a bill's key, amount band and one
+   * of its inclusive date windows admit, as `matchWindows` gives them, each row once, in no set order. At most 400
+   * bound values per statement; no statement when there is no window. Held rows are not part of it (`byIds`).
+   */
+  billWindowCandidates(windows: Pick<MatchWindows, 'bills'>): Promise<MatchCandidate[]>;
   /** The rows with these ids, whatever their date (M7); 500 ids per statement, none for no ids. */
   byIds(ids: readonly TransactionId[]): Promise<MatchCandidate[]>;
   /**
@@ -636,6 +694,14 @@ export function transactionRepository(ex: SqlExecutor): TransactionRepository {
         if (rows.length < CANDIDATE_CHUNK) return found;
         after = rows[rows.length - 1];
       }
+    },
+    async billWindowCandidates({ bills }) {
+      // By id: a row that bills of two statements admit comes back from both. Within one statement the OR gives it once.
+      const found = new Map<TransactionId, MatchCandidate>();
+      for (const { sql, params } of buildWindowQueries(bills)) {
+        for (const r of await ex.all<CandidateQueryRow>(sql, params)) found.set(r.id, mapCandidateRow(r));
+      }
+      return [...found.values()];
     },
     async byIds(ids) {
       const found: MatchCandidate[] = [];
