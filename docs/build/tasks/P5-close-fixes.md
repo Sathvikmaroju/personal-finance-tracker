@@ -1,4 +1,3 @@
-<<<<<<< ours
 # Phase 5 close fixes (senior review findings)
 
 ## Edit and limits reads
@@ -21,8 +20,6 @@
 
 - The "old" edit figures were measured before the fix. The two statements less are the card's balance inputs and its later rows.
 - The two statements less in `limits.overview()` are the two inner `canonical_version` reads.
-=======
-# Phase 5 close fixes (senior review)
 
 ## Plan reads
 
@@ -61,4 +58,3 @@ checks only the failed screen load and the panel that opens after Retry.
 
 `billSummaries` is an option and not a field of every report, because `billReads.characterization.test.ts` pins a
 digest of the whole `plan()` result.
->>>>>>> theirs
