@@ -17,7 +17,7 @@ import { SwitchRow } from '../../components/SwitchRow';
 import { useToast } from '../../components/ToastHost';
 import { formatDate } from '../../format/dates';
 import { formatMoneyRow } from '../../format/money';
-import type { PlanStackParamList } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { readCandidateRows } from '../../readCandidateRows';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -32,9 +32,9 @@ import type { TransactionRowModel } from '../../viewmodels/transactionListModel'
 import { useAddSheet } from '../add/AddSheetHost';
 import { BillAmountSheet } from './BillAmountSheet';
 
-/** Route `Bill { commitmentId }` (S-24 detail, title "Bill"), on the Plan and Settings stacks. */
+/** Route `Bill { commitmentId }` (S-24 detail, title "Bill"), on all five stacks. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<PlanStackParamList, 'Bill'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Bill'>, 'Bill'>, 'navigate' | 'addListener' | 'isFocused'>;
   route: { params: { commitmentId: string } };
 };
 

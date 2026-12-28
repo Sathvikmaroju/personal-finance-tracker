@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { LOAD_FAILED, Section } from '../../components/ScreenParts';
-import type { HomeStackParamList } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -16,7 +16,7 @@ import { useAddSheet } from '../add/AddSheetHost';
 
 /** Route `Outside` of the Home stack (header "Somewhere else", no params). */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Outside'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Outside'>, 'Outside'>, 'navigate' | 'addListener' | 'isFocused'>;
 };
 
 /**

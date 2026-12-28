@@ -32,7 +32,7 @@ function unwrap<T>(r: Result<T>): T {
 }
 
 function mockNavigation() {
-  return { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), getState: jest.fn(() => ({ routeNames: [] as string[] })) };
+  return { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
 }
 
 describe('TransactionDetailScreen over D-02 (doc 23)', () => {
@@ -509,8 +509,8 @@ describe('TransactionDetailScreen: a row that pays a bill', () => {
     return { s, db, clock, bill, pay };
   }
 
-  async function renderDetail(s: AppServices, id: string, routeNames: string[] = []) {
-    const navigation = { ...mockNavigation(), getState: () => ({ routeNames }) };
+  async function renderDetail(s: AppServices, id: string) {
+    const navigation = mockNavigation();
     await render(
       <ThemeProvider>
         <ServicesProvider services={s}>
@@ -557,19 +557,11 @@ describe('TransactionDetailScreen: a row that pays a bill', () => {
     await w.db.close();
   });
 
-  it('the Bill row opens Bill where the stack has it', async () => {
+  it('the Bill row is a button that opens Bill', async () => {
     const w = await world();
-    const navigation = await renderDetail(w.s, await w.pay(1800000), ['TransactionDetail', 'Bill']);
+    const navigation = await renderDetail(w.s, await w.pay(1800000));
     await press('Bill, Rent · due 20 Aug');
     expect(navigation.push).toHaveBeenCalledWith('Bill', { commitmentId: w.bill });
-    await w.db.close();
-  });
-
-  it('the Bill row is not a button where the stack has no Bill', async () => {
-    const w = await world();
-    await renderDetail(w.s, await w.pay(1800000), ['TransactionDetail']);
-    expect(screen.getByLabelText('Bill, Rent · due 20 Aug')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /^Bill, / })).toBeNull();
     await w.db.close();
   });
 

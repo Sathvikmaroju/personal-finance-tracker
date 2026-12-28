@@ -6,7 +6,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
-import type { HomeStackParamList } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -14,7 +14,7 @@ import { buildAccountsModel, type AccountsModel, type AccountsSection } from '..
 
 /** Route `Accounts` of the Home stack (S-11, title "Accounts", no params). */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'Accounts'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Accounts'>, 'Accounts'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
 };
 
 /** Brief S-01 and doc 18 §4: a skeleton shows only when the load takes longer than this. */

@@ -1,5 +1,8 @@
+/// <reference types="node" />
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { createNavigationContainerRef } from '@react-navigation/native';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { AppServices } from '../../../application/createServices';
 import { ServicesProvider } from '../../ServicesContext';
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -102,6 +105,31 @@ jest.mock('../../screens/settings/LimitationsScreen', () => {
   return { LimitationsScreen: () => <MockText>Limitations screen</MockText> };
 });
 
+jest.mock('../../screens/plan/PlanScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { PlanScreen: () => <MockText>Plan screen</MockText> };
+});
+jest.mock('../../screens/plan/CommitmentsScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { CommitmentsScreen: () => <MockText>Bills list screen</MockText> };
+});
+jest.mock('../../screens/plan/CommitmentEditorScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { CommitmentEditorScreen: () => <MockText>Bill form screen</MockText> };
+});
+jest.mock('../../screens/plan/BillScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { BillScreen: () => <MockText>Bill screen</MockText> };
+});
+jest.mock('../../screens/plan/LimitsScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { LimitsScreen: () => <MockText>Limits list screen</MockText> };
+});
+jest.mock('../../screens/reports/LimitsReportScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { LimitsReportScreen: () => <MockText>Limits report screen</MockText> };
+});
+
 // Records the props the app gives the container, to prove it passes no `linking`.
 const mockContainerProps: Record<string, unknown>[] = [];
 jest.mock('@react-navigation/native', () => {
@@ -135,12 +163,11 @@ describe('RootNavigator', () => {
     mockContainerProps.length = 0;
   });
 
-  it('shows exactly four tabs, Home, Transactions, Reports and Settings, in a tab list (C-01, BD-35)', async () => {
+  it('shows exactly five tabs, Home, Transactions, Reports, Plan and Settings, in a tab list (C-01, BD-35)', async () => {
     await renderApp();
     // A tab list is a group, not one accessible element, so it is found by its label.
     expect(screen.getByLabelText('Sections').props.accessibilityRole).toBe('tablist');
-    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Reports', 'Settings']);
-    expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull();
+    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Reports', 'Plan', 'Settings']);
   });
 
   it('moves the add button up with the measured tab bar height (brief §2.3, FX-25)', async () => {
@@ -320,6 +347,17 @@ describe('RootNavigator', () => {
     ['AccountEditor', { accountId: 'a1' }, 'Account', 'Account editor screen'],
     ['TransactionList', { filter: { period: 'all' } }, 'Transactions', 'Transactions list screen'],
   ] as const;
+  // Phase 5 brief §4.
+  const BILL_ROUTES = [
+    ['Bill', { commitmentId: 'b1' }, 'Bill', 'Bill screen'],
+    ['CommitmentEditor', undefined, 'New regular bill', 'Bill form screen'],
+    ['CommitmentEditor', { commitmentId: 'b1' }, 'Edit bill', 'Bill form screen'],
+  ] as const;
+  const PLAN_ROUTES = [
+    ...BILL_ROUTES,
+    ['Commitments', undefined, 'Regular bills', 'Bills list screen'],
+    ['Limits', undefined, 'Spending limits', 'Limits list screen'],
+  ] as const;
   const SETTINGS_ROUTES = [
     ['About', undefined, 'About', 'About screen'],
     ['Limitations', undefined, 'What this cannot do', 'Limitations screen'],
@@ -332,6 +370,17 @@ describe('RootNavigator', () => {
     // The hub's "Check a balance" opens Accounts on the Reports stack, with everything Accounts leads to.
     ...ACCOUNT_ROUTES.map((r) => ['ReportsTab', ...r] as const),
     ...SETTINGS_ROUTES.map((r) => ['SettingsTab', ...r] as const),
+    // TransactionDetail's "Bill" row, and AccountEditor's "See the bill", work on every stack.
+    ...BILL_ROUTES.map((r) => ['HomeTab', ...r] as const),
+    ...BILL_ROUTES.map((r) => ['TransactionsTab', ...r] as const),
+    ...PLAN_ROUTES.map((r) => ['ReportsTab', ...r] as const),
+    ...PLAN_ROUTES.map((r) => ['PlanTab', ...r] as const),
+    ...PLAN_ROUTES.map((r) => ['SettingsTab', ...r] as const),
+    ['ReportsTab', 'LimitsReport', undefined, 'Limits', 'Limits report screen'] as const,
+    ...ACCOUNT_ROUTES.map((r) => ['PlanTab', ...r] as const),
+    ['PlanTab', 'CategoryReport', { ...month, categoryId: 'c1' }, 'Category', 'Category report screen'] as const,
+    ['PlanTab', 'TransactionDetail', { id: 't1' }, 'Transaction', 'Transaction detail screen'] as const,
+    ['PlanTab', 'DrillList', { query, title: 'Money spent' }, 'Money spent', 'Drill list screen'] as const,
   ];
 
   it.each(ROUTES)('%s registers %s %j under the header "%s"', async (stack, name, params, title, content) => {
@@ -352,9 +401,133 @@ describe('RootNavigator', () => {
     expect(screen.queryByRole('header', { name: 'Overview' })).toBeNull();
   });
 
+  it('shows the Plan screen as the Plan tab root under the header "Plan", with no Back (BD-35)', async () => {
+    await renderApp();
+    await fireEvent.press(tab('Plan'));
+    expect(tab('Plan')).toBeSelected();
+    expect(await screen.findByText('Plan screen')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Plan' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  it('resets the Plan stack to Plan on a second re-tap, as the other tabs (PC-2)', async () => {
+    await renderApp();
+    await act(async () => ref.navigate('PlanTab', { screen: 'Commitments', initial: false }));
+    expect(await screen.findByRole('header', { name: 'Regular bills' })).toBeOnTheScreen();
+    await fireEvent.press(tab('Plan'));
+    await fireEvent.press(tab('Plan'));
+    await waitFor(() => expect(screen.getByText('Plan screen')).toBeOnTheScreen());
+    expect(screen.queryByRole('header', { name: 'Regular bills' })).toBeNull();
+  });
+
   it('gives the navigation container no linking prop, so deep linking is off (BD-29)', async () => {
     await renderApp();
     expect(mockContainerProps.length).toBeGreaterThan(0);
     for (const props of mockContainerProps) expect(props).not.toHaveProperty('linking');
+  });
+});
+
+/**
+ * Every `navigate` and `push` a screen makes, on every stack that can show that screen (Phase 5 T27). A route missing
+ * from a stack leaves the press doing nothing, which no screen test sees: their navigation is a mock.
+ */
+const TARGETS: Record<string, readonly string[]> = {
+  Home: ['AccountEditor', 'Accounts', 'Overview'],
+  Accounts: ['AccountDetail', 'AccountEditor', 'Outside'],
+  Outside: ['TransactionDetail'],
+  AccountDetail: ['AccountEditor', 'TransactionDetail', 'TransactionList'],
+  AccountEditor: ['Bill'],
+  TransactionList: ['TransactionDetail'],
+  Transactions: ['TransactionDetail'],
+  TransactionDetail: ['Bill', 'TransactionDetail'],
+  Overview: ['CategoryReport', 'DrillList', 'Split', 'WhereItGoes'],
+  WhereItGoes: ['CategoryReport', 'DrillList', 'Split'],
+  Split: ['CategoryReport'],
+  CategoryReport: ['CategoryReport', 'TransactionDetail'],
+  DrillList: ['TransactionDetail'],
+  ReportsHub: ['Accounts', 'LimitsReport', 'Overview'],
+  LimitsReport: ['CategoryReport', 'Limits'],
+  Plan: ['AccountEditor', 'Accounts', 'CommitmentEditor', 'Commitments', 'Limits'],
+  Commitments: ['Bill', 'CommitmentEditor'],
+  CommitmentEditor: [],
+  Bill: ['CommitmentEditor', 'TransactionDetail'],
+  Limits: ['Commitments'],
+  Settings: ['About', 'AccountEditor', 'AccountSetup', 'Categories', 'Commitments', 'Limits', 'Onboarding'],
+  AccountSetup: ['AccountEditor'],
+  Categories: ['CategoryEditor'],
+  CategoryEditor: ['CategoryReport'],
+  Onboarding: ['AccountEditor', 'Bill', 'CommitmentEditor'],
+  About: ['Limitations'],
+  Limitations: [],
+};
+
+const ACCOUNTS = ['Accounts', 'Outside', 'AccountDetail', 'AccountEditor', 'TransactionList'];
+const REPORTS = ['Overview', 'WhereItGoes', 'Split', 'CategoryReport', 'DrillList', 'TransactionDetail'];
+const BILLS = ['Bill', 'CommitmentEditor'];
+const PLANS = [...BILLS, 'Commitments', 'Limits'];
+const STACKS = [
+  ['HomeTab', ['Home', ...ACCOUNTS, ...REPORTS, ...BILLS]],
+  ['TransactionsTab', ['Transactions', 'TransactionDetail', ...BILLS]],
+  ['ReportsTab', ['ReportsHub', 'LimitsReport', ...REPORTS, ...ACCOUNTS, ...PLANS]],
+  ['PlanTab', ['Plan', ...PLANS, ...ACCOUNTS, 'CategoryReport', 'TransactionDetail', 'DrillList']],
+  [
+    'SettingsTab',
+    ['Settings', 'AccountSetup', 'AccountEditor', 'Categories', 'CategoryEditor', 'Onboarding', 'About', 'Limitations', 'CategoryReport', 'TransactionDetail', ...PLANS],
+  ],
+] as const;
+const WALKS = STACKS.flatMap(([stack, routes]) =>
+  routes.flatMap((source) => TARGETS[source]!.map((target) => [stack, source, target] as const)),
+);
+
+/** One set of params that satisfies every route's header. */
+const PARAMS = {
+  month: { month: 'this' },
+  essential: true,
+  title: 'Money spent',
+  id: 't1',
+  accountId: 'a1',
+  categoryId: 'c1',
+  commitmentId: 'b1',
+  filter: { period: 'all' },
+};
+
+describe('every navigate target is registered on every stack that shows its source', () => {
+  it.each(STACKS)('%s registers exactly its screens', async (stack, routes) => {
+    await renderApp();
+    await act(async () => ref.navigate(stack as never));
+    const nested = ref.getRootState()!.routes.find((r) => r.name === stack)!.state!;
+    expect([...(nested.routeNames as string[])].sort()).toEqual([...routes].sort());
+  });
+
+  it.each(WALKS)('%s: %s opens %s', async (stack, source, target) => {
+    await renderApp();
+    await act(async () => ref.navigate(stack, { screen: source, params: PARAMS, initial: false } as never));
+    expect(ref.getCurrentRoute()!.name).toBe(source);
+    await act(async () => ref.navigate({ name: target, params: PARAMS } as never));
+    expect(ref.getCurrentRoute()!.name).toBe(target);
+    const root = ref.getRootState()!;
+    expect(root.routes[root.index]!.name).toBe(stack);
+  });
+
+  it('TARGETS lists what the sources navigate to, so a new call cannot miss the walk', () => {
+    const app = join(__dirname, '..', '..');
+    const found: Record<string, string[]> = {};
+    for (const dir of ['screens', 'components']) {
+      for (const file of readdirSync(join(app, dir), { recursive: true, encoding: 'utf8' })) {
+        if (!file.endsWith('.tsx') || file.includes('__tests__')) continue;
+        const source = readFileSync(join(app, dir, file), 'utf8');
+        const names = [...source.matchAll(/\.(?:navigate|push)\(\s*'([A-Z]\w*)'/g)].map((m) => m[1]!);
+        // A tab name leaves the stack: it is the tab navigator's route, not this stack's.
+        const targets = [...new Set(names.filter((name) => !name.endsWith('Tab')))].sort();
+        if (targets.length > 0) found[basename(file, '.tsx').replace(/Screen$/, '')] = targets;
+      }
+    }
+    // The Transactions screen is two routes: the tab root and the account's "See all transactions".
+    const expected = Object.fromEntries(
+      Object.entries(TARGETS)
+        .filter(([route, targets]) => targets.length > 0 && route !== 'TransactionList')
+        .map(([route, targets]) => [route, [...targets].sort()]),
+    );
+    expect(found).toEqual(expected);
   });
 });

@@ -14,7 +14,7 @@ import { MonthColumns } from '../../components/MonthColumns';
 import { RevisedChip } from '../../components/RevisedChip';
 import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { ReportRoutes } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -26,7 +26,7 @@ import { buildListItems, type RowContext } from '../../viewmodels/transactionLis
 /** Route `CategoryReport { month, categoryId }` (S-32), on the Home, Reports and Settings stacks. */
 type Props = {
   navigation: Pick<
-    NativeStackNavigationProp<Pick<ReportRoutes, 'CategoryReport' | 'TransactionDetail'>, 'CategoryReport'>,
+    NativeStackNavigationProp<SharedRoutes<'CategoryReport'>, 'CategoryReport'>,
     'navigate' | 'push' | 'goBack' | 'setOptions' | 'addListener' | 'isFocused'
   >;
   route: { params: { month: MonthKey; categoryId: string } };

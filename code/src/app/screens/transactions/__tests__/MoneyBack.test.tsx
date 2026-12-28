@@ -61,7 +61,7 @@ describe('money came back, from the transaction detail', () => {
   const backs = (id = purchase) => transactionRepository(db).listBacksOf(id);
 
   async function renderDetail(id = purchase) {
-    const navigation = { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), getState: jest.fn(() => ({ routeNames: [] as string[] })) };
+    const navigation = { push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
     await render(
       <ThemeProvider>
         <ServicesProvider services={s}>

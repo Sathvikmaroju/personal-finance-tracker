@@ -30,8 +30,9 @@ export type ReportRoutes = {
 };
 
 /**
- * The account screens. They live on the Home stack and on the Reports stack (the hub's "Check a balance" opens
- * Accounts), with the list that AccountDetail's "See all transactions" opens.
+ * The account screens. They live on the Home, Reports and Plan stacks (the hub's "Check a balance" and Plan's
+ * "Money available" open Accounts), with the list that AccountDetail's "See all transactions" opens. AccountEditor is
+ * also on the Settings stack.
  */
 type AccountRoutes = {
   Accounts: undefined;
@@ -41,7 +42,7 @@ type AccountRoutes = {
   TransactionList: { filter: TransactionListFilter };
 };
 
-/** The Plan screens (Phase 5 Task 2). They live on the Plan stack and on the Settings stack. */
+/** The Plan screens (Phase 5 Task 2). They live on the Plan, Settings and Reports stacks. */
 export type PlanRoutes = {
   Commitments: undefined;
   CommitmentEditor: { commitmentId?: string } | undefined;
@@ -49,9 +50,15 @@ export type PlanRoutes = {
   Limits: undefined;
 };
 
-export type HomeStackParamList = ReportRoutes & AccountRoutes & { Home: undefined };
+/**
+ * The bill screens that TransactionDetail's "Bill" row and AccountEditor's "See the bill" lead to, so every stack with
+ * either of those screens has them.
+ */
+type BillRoutes = Pick<PlanRoutes, 'Bill' | 'CommitmentEditor'>;
 
-export type TransactionsStackParamList = {
+export type HomeStackParamList = ReportRoutes & AccountRoutes & BillRoutes & { Home: undefined };
+
+export type TransactionsStackParamList = BillRoutes & {
   Transactions: undefined;
   TransactionDetail: { id: string };
 };
@@ -68,8 +75,10 @@ export type SettingsStackParamList = Pick<ReportRoutes, 'CategoryReport' | 'Tran
   Limitations: undefined;
 };
 
+/** `Limits` opens from the limits report, and its "Regular bills" button needs the bill screens. */
 export type ReportsStackParamList = ReportRoutes &
-  AccountRoutes & { ReportsHub: undefined; LimitsReport: undefined; Limits: undefined };
+  AccountRoutes &
+  PlanRoutes & { ReportsHub: undefined; LimitsReport: undefined };
 
 export type PlanStackParamList = PlanRoutes &
   AccountRoutes &
@@ -81,9 +90,23 @@ export type RootTabParamList = {
   TransactionsTab: NavigatorScreenParams<TransactionsStackParamList>;
   ReportsTab: NavigatorScreenParams<ReportsStackParamList>;
   SettingsTab: NavigatorScreenParams<SettingsStackParamList>;
-  /** Registered in Task 27. */
   PlanTab: NavigatorScreenParams<PlanStackParamList>;
 };
+
+type StackParamList =
+  | HomeStackParamList
+  | TransactionsStackParamList
+  | ReportsStackParamList
+  | SettingsStackParamList
+  | PlanStackParamList;
+/** The stacks with any of `Route`: a screen under two route names (the Transactions list) passes both. */
+type HostsOf<Route extends string> = Route extends string ? Extract<StackParamList, Record<Route, unknown>> : never;
+
+/**
+ * The routes that every stack with `Route` also has. A screen on several stacks types its `navigation` by this, so a
+ * target that one of those stacks lacks does not compile.
+ */
+export type SharedRoutes<Route extends string> = Pick<HostsOf<Route>, keyof HostsOf<Route>>;
 
 declare global {
   // The documented way to type `useNavigation()` without a generic (React Navigation 7, TypeScript guide).

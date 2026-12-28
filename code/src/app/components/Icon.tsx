@@ -33,8 +33,8 @@ const ICON_PATHS = {
 } as const satisfies Record<Exclude<IconKey, 'tag'>, string>;
 
 /**
- * Glyphs that are not category or account icons (brief §4). The tab glyphs are prototype lines 3029,
- * 3030, 3031 and 3033 (Home is the `home_rent` path); `all` is the "All categories" tile (2882);
+ * Glyphs that are not category or account icons (brief §4). The tab glyphs are prototype lines 3029 to
+ * 3033 (Home is the `home_rent` path); `all` is the "All categories" tile (2882);
  * `chevron_back` is the header back arrow, drawn as a path because the prototype draws it with borders (89);
  * `chevron_right`, `plus`, `close` and `check` are the row chevron, FAB "+", sheet "x" and option check the prototype
  * also draws with borders or text (133, 560, 572, 705); `calendar` and `clock` are the When row glyphs (655, 660).
@@ -43,6 +43,7 @@ const EXTRA_PATHS = {
   tab_home: ICON_PATHS.home_rent,
   tab_transactions: 'M4.4 8.6h13l-3-3 M19.6 15.4h-13l3 3',
   tab_reports: 'M4.4 19.6V11 M9.6 19.6V5.6 M14.8 19.6v-6 M20 19.6V8.4',
+  tab_plan: 'M12 4.4a7.6 7.6 0 1 1 0 15.2 7.6 7.6 0 0 1 0-15.2z M12 8.2V12l2.8 2',
   tab_settings:
     'M12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z M19.2 14.2a1.6 1.6 0 0 0 .3 1.8l.1.1a1.9 1.9 0 1 1-2.7 2.7l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.2a1.9 1.9 0 1 1-3.8 0v-.1a1.6 1.6 0 0 0-2.7-1.2l-.1.1a1.9 1.9 0 1 1-2.7-2.7l.1-.1a1.6 1.6 0 0 0-1.1-2.7h-.2a1.9 1.9 0 1 1 0-3.8h.1a1.6 1.6 0 0 0 1.2-2.7l-.1-.1a1.9 1.9 0 1 1 2.7-2.7l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5v-.2a1.9 1.9 0 1 1 3.8 0v.1a1.6 1.6 0 0 0 2.7 1.2l.1-.1a1.9 1.9 0 1 1 2.7 2.7l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.2a1.9 1.9 0 1 1 0 3.8h-.1a1.6 1.6 0 0 0-1.5 1z',
   all: 'M5 5h5v5H5z M14 5h5v5h-5z M5 14h5v5H5z M14 14h5v5h-5z',

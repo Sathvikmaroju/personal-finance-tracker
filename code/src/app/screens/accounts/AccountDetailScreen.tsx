@@ -9,7 +9,7 @@ import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { HomeStackParamList } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -18,7 +18,7 @@ import { BalanceCheckSheet } from './BalanceCheckSheet';
 
 /** Route `AccountDetail { accountId }` of the Home stack (S-12). The title is the account name, set once it loads. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'AccountDetail'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'AccountDetail'>, 'AccountDetail'>, 'navigate' | 'addListener' | 'setOptions' | 'isFocused'>;
   route: { params: { accountId: string } };
 };
 

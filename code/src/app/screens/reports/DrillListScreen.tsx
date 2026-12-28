@@ -9,7 +9,7 @@ import { DayHeader } from '../../components/DayHeader';
 import { EmptyState } from '../../components/EmptyState';
 import { LOAD_FAILED } from '../../components/ScreenParts';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { ReportRoutes } from '../../navigation/routes';
+import type { ReportRoutes, SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -21,7 +21,7 @@ import { useAddSheet } from '../add/AddSheetHost';
 
 /** Route `DrillList { query, title }` (PL4-10): on the Reports and the Home stack. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<ReportRoutes, 'DrillList'>, 'navigate' | 'addListener' | 'isFocused' | 'setOptions'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'DrillList'>, 'DrillList'>, 'navigate' | 'addListener' | 'isFocused' | 'setOptions'>;
   route: { params: ReportRoutes['DrillList'] };
 };
 

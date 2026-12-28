@@ -16,7 +16,7 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { SwitchRow } from '../../components/SwitchRow';
 import { useToast } from '../../components/ToastHost';
 import { formatBalance, formatMoneyRow, MASKED, MASKED_LABEL } from '../../format/money';
-import type { HomeStackParamList, SettingsStackParamList } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
@@ -38,13 +38,9 @@ import {
 } from './accountFormParts';
 import { BalanceCheckSheet } from './BalanceCheckSheet';
 
-/** `AccountEditor` is registered in both the Home and Settings stacks (OQ-8); the params are the same. */
-type Props =
-  | NativeStackScreenProps<SettingsStackParamList, 'AccountEditor'>
-  | NativeStackScreenProps<HomeStackParamList, 'AccountEditor'>;
-/** `Bill` is reached from the Home, Reports and Settings stacks (Task 27 registers it on all of them). */
-type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions' | 'addListener'> &
-  Pick<NativeStackScreenProps<SettingsStackParamList, 'AccountEditor'>['navigation'], 'navigate'>;
+/** `AccountEditor` is on several stacks (OQ-8), so it navigates only to what all of them have. */
+type Props = NativeStackScreenProps<SharedRoutes<'AccountEditor'>, 'AccountEditor'>;
+type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions' | 'addListener' | 'navigate'>;
 
 const KIND_OPTIONS = [
   { key: 'asset', label: 'Money you have', sub: 'Bank, cash, wallet, savings' },

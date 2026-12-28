@@ -9,7 +9,7 @@ import { DayHeader } from '../../components/DayHeader';
 import { EmptyState } from '../../components/EmptyState';
 import { RowGroup } from '../../components/RowGroup';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { HomeStackParamList, TransactionListFilter } from '../../navigation/routes';
+import type { SharedRoutes, TransactionListFilter } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -34,7 +34,7 @@ import { FilterBar } from './FilterBar';
  * (FX-01); the search and filter bar (S-10, Task 33) is the list's header.
  */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<HomeStackParamList, 'TransactionList'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Transactions' | 'TransactionList'>>, 'navigate' | 'addListener' | 'isFocused'>;
   route?: { params?: { filter?: TransactionListFilter } };
 };
 

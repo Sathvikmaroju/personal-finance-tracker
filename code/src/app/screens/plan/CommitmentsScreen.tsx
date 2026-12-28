@@ -12,7 +12,7 @@ import { Row, RowGroup } from '../../components/RowGroup';
 import { LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
 import { useToast } from '../../components/ToastHost';
 import { formatDate } from '../../format/dates';
-import type { PlanRoutes } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { readCandidateRows } from '../../readCandidateRows';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -30,9 +30,9 @@ import {
 import type { TransactionRowModel } from '../../viewmodels/transactionListModel';
 import { useAddSheet } from '../add/AddSheetHost';
 
-/** Route `Commitments` (S-23, title "Regular bills"), on the Plan and Settings stacks. */
+/** Route `Commitments` (S-23, title "Regular bills"), on the Plan, Settings and Reports stacks. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<PlanRoutes, 'Commitments'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Commitments'>, 'Commitments'>, 'navigate' | 'addListener' | 'isFocused'>;
 };
 
 /** The loading shape: the section label and three rows. */

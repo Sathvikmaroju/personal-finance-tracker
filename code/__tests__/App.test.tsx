@@ -35,11 +35,11 @@ describe('App', () => {
     expect(screen.queryByText('Opening the database…')).toBeNull();
   });
 
-  it('shows the four tabs once the services are ready, without the startup line', async () => {
+  it('shows the five tabs once the services are ready, without the startup line', async () => {
     mockedCreate.mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
     await render(<App />);
     expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
-    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Reports', 'Settings']);
+    expect(screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel)).toEqual(['Home', 'Transactions', 'Reports', 'Plan', 'Settings']);
     expect(screen.queryByText('Opening the database…')).toBeNull();
   });
 

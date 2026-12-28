@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { LoadingSkeleton, type SkeletonBar } from '../../components/LoadingSkeleton';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { Intro, LOAD_FAILED, ScreenBody, Section } from '../../components/ScreenParts';
-import type { PlanRoutes } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
@@ -24,7 +24,7 @@ import { LimitSheet, type LimitTarget } from './LimitSheet';
 
 /** Route `Limits` (S-25, title "Spending limits"), on the Plan, Settings and Reports stacks. */
 type Props = {
-  navigation: Pick<NativeStackNavigationProp<PlanRoutes, 'Limits'>, 'navigate' | 'addListener' | 'isFocused'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'Limits'>, 'Limits'>, 'navigate' | 'addListener' | 'isFocused'>;
 };
 
 /** The loading shape: the intro, the section label and three rows. */

@@ -13,7 +13,7 @@ import { LoadingSkeleton } from '../../components/LoadingSkeleton';
 import { PressOverlay } from '../../components/PressOverlay';
 import { RowGroup } from '../../components/RowGroup';
 import { useToast } from '../../components/ToastHost';
-import type { PlanRoutes, ReportRoutes } from '../../navigation/routes';
+import type { SharedRoutes } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useServices } from '../../ServicesContext';
 import { useAddSheet } from '../add/AddSheetHost';
@@ -35,8 +35,7 @@ import { MoneyBackSheet } from './MoneyBackSheet';
  * opens the add sheet in edit mode (S-09) with the row this screen has read. A row that no longer exists shows "Deleted" (4404). Errors show inline.
  */
 type Props = {
-  /** ND5-13: `Bill` is not on every stack that has this screen; the "Bill" row opens it only where it is. */
-  navigation: Pick<NativeStackNavigationProp<Pick<ReportRoutes, 'TransactionDetail'> & Pick<PlanRoutes, 'Bill'>, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener' | 'getState'>;
+  navigation: Pick<NativeStackNavigationProp<SharedRoutes<'TransactionDetail'>, 'TransactionDetail'>, 'push' | 'goBack' | 'addListener'>;
   route: { params: { id: string } };
 };
 
@@ -137,7 +136,6 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
   const { detail, lookups, model, monthStartDay } = state;
   const moneyBack = moneyBackAction(detail.transaction, detail.backs);
   const categoryId = detail.transaction.categoryId;
-  const hasBillScreen = navigation.getState().routeNames.includes('Bill') === true;
   const confirm = buildDeleteConfirm(detail, lookups);
   // The service refuses a copy that would touch an archived account (`archive_account_selected`), so it is not offered.
   const touchesArchived = [detail.transaction.fromAccountId, detail.transaction.toAccountId].some(
@@ -237,7 +235,7 @@ export function TransactionDetailScreen({ navigation, route }: Props) {
               </>
             );
             const { commitmentId } = r;
-            return commitmentId !== undefined && hasBillScreen ? (
+            return commitmentId !== undefined ? (
               <Pressable
                 key={r.key}
                 accessibilityRole="button"
