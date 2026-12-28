@@ -34,5 +34,5 @@ Every commit on `feat/app-build` needs three greens: `npm run check` exit 0, an 
 
 ## Scope per commit
 
-- A task commit runs groups 1, 2, 3, 14 (smoke) plus every group the task touches or could affect, plus the task's new group. A task touching shared components, navigation, the Writer or a service used by many screens runs all groups.
-- A phase close runs all groups.
+- Every commit runs ALL groups built so far (owner: "test all scenarios"), plus the task's new group. A domain-only task with no UI change still runs them, as a regression check.
+- A phase close runs all groups again on the final tree.
