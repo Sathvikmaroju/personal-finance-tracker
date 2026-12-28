@@ -4,7 +4,7 @@
  * table and column names are only compared with the spec the caller passes.
  */
 import { SYSTEM_IDS } from '../entities';
-import { ERROR_MESSAGES, type DomainError } from '../errors';
+import { BACKUP_MESSAGES, type DomainError } from '../errors';
 import { err, ok, type Result } from '../result';
 import { isValidTimestamp } from '../time';
 import type { BackupHeader, Hasher, Snapshot, TableRows, TableSpec } from './types';
@@ -34,9 +34,7 @@ interface RawTable {
 }
 
 function refuse(rule: BackupRefusal): { ok: false; error: DomainError } {
-  // `errors.ts` gets the copy for these rules at gate G7 (Phase 7 T07). Until then the "nothing was changed" line stands in.
-  const message = ERROR_MESSAGES[rule] ?? ERROR_MESSAGES.write_failed!;
-  return err<DomainError>({ type: 'ConstraintViolation', rule, message });
+  return err<DomainError>({ type: 'ConstraintViolation', rule, message: BACKUP_MESSAGES[rule] });
 }
 
 function parseJson(text: string): unknown {

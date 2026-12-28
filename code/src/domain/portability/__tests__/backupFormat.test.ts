@@ -51,10 +51,20 @@ function forge(text: string, payload: (p: any) => void = () => {}, header: Recor
   return `${JSON.stringify({ ...JSON.parse(first), checksum: sha256Hex(next), ...header })}\n${next}`;
 }
 
+/** Phase 7 brief §8 (NC7-89 to NC7-94). */
+const MESSAGES: Record<BackupRefusal, string> = {
+  backup_not_ours: 'This is not a backup file from this app. Choose a different file',
+  backup_newer: 'This backup was created by a newer version',
+  backup_corrupt: 'This backup file is damaged or incomplete. Choose a different file',
+  backup_unknown_table: 'This backup holds data this app does not recognise. Choose a different file',
+  backup_counts: 'Some records are missing from this backup. Choose a different file',
+  backup_has_loans: 'This backup holds a kind of account this app does not support yet. Choose a different file',
+};
+
 async function expectRefusal(text: string, rule: BackupRefusal, current = 1): Promise<void> {
   const result = await decode(text, current);
   expect(result).toMatchObject({ ok: false, error: { rule } });
-  if (!result.ok) expect(result.error.message).not.toBe('');
+  if (!result.ok) expect(result.error.message).toBe(MESSAGES[rule]);
 }
 
 describe('encodeBackup and decodeBackup', () => {

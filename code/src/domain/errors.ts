@@ -4,10 +4,20 @@
  * an amount, a payee, a note, an ID or an invariant code (doc 20 §3, doc 30 §15).
  */
 
+/** Backup file refusals (Phase 7 brief §8.1). Typed by key, so a refusal without a message fails typecheck. */
+export const BACKUP_MESSAGES = {
+  backup_not_ours: 'This is not a backup file from this app. Choose a different file',
+  backup_newer: 'This backup was created by a newer version',
+  backup_corrupt: 'This backup file is damaged or incomplete. Choose a different file',
+  backup_unknown_table: 'This backup holds data this app does not recognise. Choose a different file',
+  backup_counts: 'Some records are missing from this backup. Choose a different file',
+  backup_has_loans: 'This backup holds a kind of account this app does not support yet. Choose a different file',
+};
+
 /** One table for every user-facing error message. Prototype copy where it exists. */
 export const ERROR_MESSAGES: Record<string, string> = {
   amount_positive: 'Enter an amount',
-  amount_too_large: 'Enter an amount',  // Phase 7 T02: existing line until gate G7 (Task 7) approves the copy
+  amount_too_large: 'That amount is too large.',  // Phase 7 brief NC7-88
   category_required: 'Choose a category',
   category_kind: 'Choose a category of the right type',
   account_required: 'Choose an account',
@@ -36,7 +46,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   reference_in_use: 'This is still in use, so it cannot be removed',
   invariant_failure: 'Something did not add up, so nothing was saved',
   write_failed: 'This could not be saved. Nothing was changed',
-  database_copy_unverified: 'This could not be saved. Nothing was changed', // Phase 7 T09: existing line until gate G7 (Task 7) approves the copy
+  database_copy_unverified: 'A copy of your data could not be checked, so nothing was changed. Try again', // Phase 7 brief NC7-141 (main thread, G7)
   stale_write: 'This changed while you were looking at it. Nothing was saved. Try again.',
   not_recorded_correction_only: 'Not recorded is only for balance fixes. Choose another category',  // BD-31; copy from plan Task 5, queued for copy review
   below_refunded: 'The amount cannot be less than what already came back',  // P2-T08 (plan copy)
@@ -77,6 +87,46 @@ export const ERROR_MESSAGES: Record<string, string> = {
   category_has_limit: 'This category has a limit. Remove the limit before marking it as repeating',
   account_has_bills: 'A regular bill uses this account, so it cannot be deleted. Change the account on the bill first',
   account_has_active_bills: 'This account pays a regular bill. Move or turn off the bill first.',
+  // Phase 7 copy batch, gate G7 (docs/build/design/phase-7-ui-brief.md §8.1).
+  ...BACKUP_MESSAGES,
+  restore_stale: 'The file changed after you chose it. Choose it again',
+  restore_check_failed: 'The records in this backup do not add up, so your data was not changed. Try another backup',
+  backup_verify_failed: 'The backup did not read back correctly, so it was not saved. Try again',
+  snapshot_invalid: 'Something did not add up, so nothing was saved',  // no brief string: the invariant_failure line
+  storage_full: 'There is not enough space. Free some space or choose another folder',
+  file_write_failed: 'The file could not be saved. Choose another folder and try again',
+  folder_refused: 'The app cannot use that folder. Choose or create another one',
+  file_read_failed: 'This file could not be read. Choose it again, or choose another file',
+  file_too_large: 'This file is too large for the app to read. Choose a different file',
+  confirm_mismatch: 'Type the words shown to confirm',
+  recovery_copy_failed: 'The backup could not be put in place. The app keeps this screen so you can try again',
+  reset_failed: 'Starting again did not finish. Close the app and open it once more',
+  csv_unreadable: 'This file is not set up as a CSV file. A quote may be missing. Check it and try again',
+  csv_unknown_sheet: 'This is not a CSV file exported by this app',
+  csv_missing_column: 'A column the app needs is missing from this file',
+  csv_newer: 'This file was created by a newer version of the app. Update the app to import it',
+  csv_too_many_files: 'Choose five files or fewer',
+  csv_duplicate_sheet: 'Two of these files hold the same kind of records. Choose one of them',
+  import_stale: 'Your data changed after this preview. Choose the files again',
+  // Import row reasons (`ImportReason`). `invalid_text` holds a digit, so it lives in the app layer (MT7-13).
+  unknown_account: 'Uses an account that is not on this device or in these files',
+  unknown_category: 'Uses a category that is not on this device or in these files',
+  unknown_parent: 'The spending this money came back from is not on this device or in these files',
+  parent_invalid: 'The spending this money came back from has its own problem',
+  loan_row: 'Uses a kind of account this app does not support yet',
+  card_without_due_day: 'The card has no due day. Add one in the accounts file',
+  name_clash: 'That name is already used by a different item. Rename one and try again',
+  partial_group: 'Belongs to a set of linked entries, and another one is missing or has a problem',
+  over_refund: 'More cannot come back than was spent',
+  invalid_kind: 'The type of entry is not one the app knows',
+  invalid_amount: 'The amount is not valid. Use a whole number of paise',
+  future_date: 'The date or time is in the future',
+  invalid_date: 'The date is not a real date',
+  invalid_time: 'The time is not a real time',
+  invalid_id: 'The id in this row is not one the app can read',
+  invalid_shape: 'This row is not set up correctly',
+  archived_not_zero: 'An archived account would not end at zero. Bring it back, then import again',
+  duplicate_in_file: 'The same id is used earlier in this file',
 };
 
 function messageFor(rule: string): string {
