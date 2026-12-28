@@ -61,6 +61,12 @@ export interface DatabaseFiles {
    * with nothing moved, when both names have a database) and `move_failed`. Absent like `moveAside`.
    */
   undoMoveAside?(name: string, toName: string): Promise<Result<void>>;
+  /**
+   * Deletes `<name>-wal` and `<name>-journal`, never the database: the device `remove` leaves them when the main file
+   * is missing. A lone sidecar can be moved damaged data, so only "start again" and erase call this (D-C9).
+   * Refusals: `move_database_open` and `move_failed`. Absent like `moveAside`.
+   */
+  removeSidecars?(name: string): Promise<Result<void>>;
 }
 
 export type AsideFile = 'main' | '-wal' | '-journal';
@@ -69,12 +75,14 @@ export interface AsideState {
   toName: readonly AsideFile[];
 }
 
-/** The file primitives `moveAside` needs, by file name in the adapter's database folder. */
+/** The file primitives `moveAside` and `removeSidecars` need, by file name in the adapter's database folder. */
 export interface DatabaseFileMover {
   /** `null` when there is no such file. */
   size(fileName: string): Promise<number | null>;
   /** A rename. `moveAside` has checked that `toName` is free. */
   move(fromName: string, toName: string): Promise<void>;
+  /** A missing file is done. */
+  remove(fileName: string): Promise<void>;
 }
 
 /** What each adapter supplies. `exists` and `delete` are only called for a name with no open handle. */
@@ -156,6 +164,15 @@ async function moveFilesAside(mover: DatabaseFileMover, name: string, toName: st
   }
 }
 
+async function removeFileSidecars(mover: DatabaseFileMover, name: string) {
+  try {
+    for (const suffix of MOVE_ORDER.filter((s) => s !== '')) await mover.remove(name + suffix);
+    return ok(undefined);
+  } catch (e) {
+    return refuseMove('move_failed', (e as { code?: unknown }).code);
+  }
+}
+
 async function undoFilesAside(mover: DatabaseFileMover, name: string, toName: string) {
   try {
     const home = await presentSuffixes(mover, name);
@@ -219,7 +236,7 @@ export function createDatabaseFiles(backend: DatabaseFileBackend, liveName: stri
   };
 
   const { mover } = backend;
-  const aside: Pick<DatabaseFiles, 'moveAside' | 'asideState' | 'undoMoveAside'> = mover
+  const aside: Pick<DatabaseFiles, 'moveAside' | 'asideState' | 'undoMoveAside' | 'removeSidecars'> = mover
     ? {
         moveAside: async (name, toName) =>
           handles.has(name) ? refuseMove('move_database_open') : moveFilesAside(mover, name, toName),
@@ -231,6 +248,8 @@ export function createDatabaseFiles(backend: DatabaseFileBackend, liveName: stri
           handles.has(name) || handles.has(toName)
             ? refuseMove('move_database_open')
             : undoFilesAside(mover, name, toName),
+        removeSidecars: async (name) =>
+          handles.has(name) ? refuseMove('move_database_open') : removeFileSidecars(mover, name),
       }
     : {};
 

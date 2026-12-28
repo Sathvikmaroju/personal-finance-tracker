@@ -31,6 +31,9 @@ export const LOAD_ORDER: readonly string[] = [
 /** One name, removed before each use, because a killed restore can leave the file (PL7-28). */
 export const STAGING_NAME = 'restore-staging.db';
 
+/** Where recovery keeps the damaged database (PL7-16). Only "start again" and erase remove it. */
+export const DAMAGED_NAME = 'recovery-damaged.db';
+
 /** `app_meta` needs an install ID of 36 characters. The restore keeps the live one (PL7-4). */
 const STAGING_INSTALL_ID = '00000000-0000-0000-0000-000000000000';
 

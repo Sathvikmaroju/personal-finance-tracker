@@ -112,6 +112,7 @@ export function createNodeDatabaseFiles(directory: string, liveName: string): Da
         size: async (name) => statSync(join(directory, name), { throwIfNoEntry: false })?.size ?? null,
         // One folder, so a rename always works and needs no copy.
         move: async (from, to) => renameSync(join(directory, from), join(directory, to)),
+        remove: async (name) => rmSync(join(directory, name), { force: true }),
       },
     },
     liveName,

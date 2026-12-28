@@ -74,6 +74,10 @@ jest.mock('../sqlDatabase', () => {
 const deviceCalls: { from: string; to: string; overwrite: boolean | undefined }[] = [];
 
 class MockFile implements DeviceFile {
+  delete() {
+    (require('node:fs') as typeof import('node:fs')).rmSync(this.path);
+  }
+
   constructor(public uri: string) {}
   private get path() {
     return decodeURIComponent(this.uri.slice('file://'.length));
@@ -327,6 +331,30 @@ describe.each(adapters)('moveAside on %s', (_adapter, create) => {
     expect((await move()).ok).toBe(true);
   });
 
+  it.each([
+    [[LIVE, `${LIVE}-wal`, `${LIVE}-journal`], [LIVE]],
+    [[`${LIVE}-wal`], []],
+    [[LIVE], [LIVE]],
+  ])('removes the sidecars and never the database: %j', async (before, after) => {
+    put(...before);
+
+    expect(await unprobed(() => files.removeSidecars!(LIVE))).toEqual({ ok: true, value: undefined });
+
+    expect(listing()).toEqual(after);
+    if (after.length > 0) expect(read(LIVE).equals(bytesFor(LIVE))).toBe(true);
+  });
+
+  it('does not remove sidecars while a handle on the name is open', async () => {
+    const db = await files.open(LIVE);
+    await db.exec('CREATE TABLE t (v INTEGER)');
+    const before = listing();
+
+    expect(await files.removeSidecars!(LIVE)).toEqual(refusal('move_database_open'));
+
+    expect(listing()).toEqual(before);
+    await db.close();
+  });
+
   it('frees the name for a new, empty database, a leftover -shm included', async () => {
     put(LIVE, `${LIVE}-wal`, `${LIVE}-shm`);
     expect((await move()).ok).toBe(true);
@@ -336,6 +364,32 @@ describe.each(adapters)('moveAside on %s', (_adapter, create) => {
     await fresh.close();
     expect(read(ASIDE).equals(bytesFor(LIVE))).toBe(true);
     expect(read(`${ASIDE}-wal`).equals(bytesFor(`${LIVE}-wal`))).toBe(true);
+  });
+});
+
+it('reports a sidecar that cannot be removed, by its code', async () => {
+  const files = createDatabaseFiles(
+    {
+      open: async () => {
+        throw new Error('not used');
+      },
+      copy: async () => undefined,
+      exists: async () => false,
+      delete: async () => undefined,
+      mover: {
+        size: async () => null,
+        move: async () => undefined,
+        remove: async () => {
+          throw Object.assign(new Error('injected'), { code: 'EIO' });
+        },
+      },
+    },
+    LIVE,
+  );
+
+  expect(await files.removeSidecars!(ASIDE)).toEqual({
+    ok: false,
+    error: expect.objectContaining({ rule: 'move_failed', cause: 'move_failed:EIO' }),
   });
 });
 
@@ -370,6 +424,7 @@ describe('the device module', () => {
         uris.push(uri);
       }
       async move() {}
+      delete() {}
     }
 
     expect(await createExpoFileMover(Recording, `${folder}/`).size('a.db')).toBeNull();
@@ -380,6 +435,11 @@ describe('the device module', () => {
 
   it('is absent from the device adapter until gate P7', () => {
     const device = createExpoDatabaseFiles(LIVE);
-    expect([device.moveAside, device.asideState, device.undoMoveAside]).toEqual([undefined, undefined, undefined]);
+    expect([device.moveAside, device.asideState, device.undoMoveAside, device.removeSidecars]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

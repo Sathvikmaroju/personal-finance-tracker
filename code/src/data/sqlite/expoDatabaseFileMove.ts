@@ -1,5 +1,5 @@
 /**
- * The device file primitives behind `DatabaseFiles.moveAside` (Phase 7 Task 9b, D-C6):
+ * The device file primitives behind `DatabaseFiles.moveAside` and `removeSidecars` (Phase 7 Tasks 9b and 18b, D-C6):
  * `expo-sqlite` has no byte-level file operation. This is the only file under `data/` that may use
  * `expo-file-system` (B-FILES).
  *
@@ -17,6 +17,8 @@ export interface DeviceFile {
   readonly size: number;
   /** Renames within one folder. Rejects a taken destination unless `overwrite`. */
   move(destination: DeviceFile, options?: { overwrite?: boolean }): Promise<void>;
+  /** Throws when it cannot delete, so read `exists` first. */
+  delete(): void;
 }
 
 /** `directory` is the plain path `defaultDatabaseDirectory` of `expo-sqlite`; `File` takes a URI. */
@@ -31,5 +33,9 @@ export function createExpoFileMover(File: new (uri: string) => DeviceFile, direc
       return at.exists ? at.size : null;
     },
     move: (from, to) => file(from).move(file(to), { overwrite: false }),
+    async remove(name) {
+      const at = file(name);
+      if (at.exists) at.delete();
+    },
   };
 }

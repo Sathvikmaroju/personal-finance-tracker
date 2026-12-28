@@ -5,6 +5,7 @@ import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { errorCode } from './errorCode';
 import { ddlFor, latestVersion, MIGRATIONS, type Migration } from './migrations/registry';
 import { migrate } from './migrations/runner';
+import { holdsAppTables } from './portability/recovery';
 import { storedSchemaVersion } from './repositories/metaRepository';
 import { systemSeedStatements } from './schema/v1';
 import type { DatabaseFiles, SqlDatabase, SqlExecutor } from './sqlite/sqlDatabase';
@@ -47,8 +48,7 @@ export async function initializeDatabase(
   const registry = deps.registry ?? MIGRATIONS;
   const current = latestVersion(registry);
   try {
-    const hasMeta = await db.get(`SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'app_meta'`);
-    if (hasMeta) {
+    if (await holdsAppTables(db)) {
       const stored = await storedSchemaVersion(db);
       if (stored === undefined) return err(storageError('startup_check_failed', 'app_meta_row_missing'));
       if (stored > current) return err(storageError('newer_schema'));
