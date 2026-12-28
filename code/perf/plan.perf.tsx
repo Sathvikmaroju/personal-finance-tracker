@@ -8,8 +8,7 @@
  * `countingExecutor`. A change to a pinned number fails until it is re-pinned on purpose. `plan.home()` reads no
  * spending limit (M8).
  *
- * The bills are created with the clock at the dataset's first month and anchored there, so every derived date since then
- * is resolved (M8).
+ * The bills, card and limits are `testfixtures/d14bills.ts`.
  *
  * RECORDED, never failing: wall-clock p50 and p95 of the same reads and of each screen's service reads, on node:sqlite.
  * This is JavaScript and SQLite work only: no render, no paint, no phone CPU. The budgets beside them are the phone's.
@@ -22,11 +21,11 @@ import { transactionRepository } from '../src/data/repositories/transactionRepos
 import type { SqlDatabase } from '../src/data/sqlite/sqlDatabase';
 import { runStartupChecks } from '../src/data/startupChecks';
 import type { TransactionId } from '../src/domain/entities';
-import { paise } from '../src/domain/money';
 import type { Result } from '../src/domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../src/testfixtures/clock';
 import { countingExecutor, type Counted } from '../src/testfixtures/countingExecutor';
 import { loadD14, type LoadedD14 } from '../src/testfixtures/d14';
+import { addD14Bills } from '../src/testfixtures/d14bills';
 import { seededIdGenerator } from '../src/testfixtures/ids';
 
 jest.setTimeout(120000);
@@ -34,8 +33,6 @@ jest.setTimeout(120000);
 const SIZES = [1000, 10000] as const;
 type Size = (typeof SIZES)[number];
 const SAMPLES = 20;
-/** The first day of D-14's first month. */
-const DATASET_START = '2025-07-01T12:00:00+05:30';
 
 interface Cost {
   reads: number;
@@ -149,69 +146,10 @@ describe.each(SIZES)('plan reads on D-14 at %i rows', (size) => {
   let subject: Subject;
   const clock = testClock(ANCHOR_TIMESTAMP);
 
-  /** Seven bills, a second card with a due day and one spend on it, and three limits, all through the services. */
-  async function addPlanData(): Promise<Subject> {
-    const { accountIds, categoryIds } = data;
-    const category = (name: string) => categoryIds[name]!;
-    clock.set(DATASET_START);
-    const secondCard = unwrap(
-      await plain.accounts.create({ name: 'Second card', subtype: 'card', openingBalance: paise(0), dueDay: 5 }),
-    );
-    const spends = (name: string, rupees: number, nextDue: string, categoryName: string, payeeName?: string) => ({
-      name,
-      kind: 'out' as const,
-      categoryId: category(categoryName),
-      expected: paise(rupees * 100),
-      cadence: 'monthly' as const,
-      nextDue,
-      accountId: accountIds.Bank,
-      ...(payeeName === undefined ? {} : { payeeName }),
-    });
-    const bills = [
-      spends('Rent', 22000, '2025-07-03', 'Home & Rent', 'Landlord'),
-      spends('Broadband', 599, '2025-07-12', 'Bills & Utilities', 'Broadband'),
-      spends('Electricity', 2200, '2025-07-10', 'Bills & Utilities'),
-      // No payee, on the category with the most rows of the dataset.
-      spends('Groceries', 600, '2025-07-08', 'Food & Groceries'),
-      { ...spends('Video streaming', 649, '2025-07-15', 'Subscriptions', 'Video Streaming'), accountId: accountIds.Card },
-      {
-        name: 'Card payment',
-        kind: 'move' as const,
-        toAccountId: accountIds.Card,
-        expected: paise(1300000),
-        cadence: 'monthly' as const,
-        nextDue: '2025-07-20',
-        accountId: accountIds.Bank,
-      },
-      { ...spends('Insurance', 1200, '2025-07-25', 'Health'), cadence: 'annual' as const },
-    ];
-    const ids = [];
-    for (const bill of bills) ids.push(unwrap(await plain.commitments.create(bill)));
-    clock.set(ANCHOR_TIMESTAMP);
-    unwrap(
-      await plain.transactions.record({
-        chip: 'Spent',
-        amount: paise(150000),
-        date: '2026-08-10',
-        accountId: secondCard,
-        categoryId: category('Shopping'),
-      }),
-    );
-    for (const [name, rupees] of [
-      ['Food & Groceries', 30000],
-      ['Eating Out', 6000],
-      ['Transport', 4000],
-    ] as const) {
-      unwrap(await plain.limits.create(category(name), paise(rupees * 100)));
-    }
-    const rent = (await plain.commitments.detail(ids[0]!))!;
-    return { billedTransaction: rent.matched[0]!.transactionId!, limitedCategory: category('Food & Groceries') };
-  }
-
   beforeAll(async () => {
     data = await loadD14(size);
     plain = unwrap(await createServices({ db: data.db, clock, newId: seededIdGenerator(`d14-plan-time-${size}`) }));
-    subject = await addPlanData();
+    subject = await addD14Bills(data, plain, clock);
     counted = countingExecutor(data.db);
     services = unwrap(await createServices({ db: counted.executor, clock, newId: seededIdGenerator(`d14-plan-count-${size}`) }));
     expect((await runStartupChecks(data.db, { clock })).failures).toEqual([]);
