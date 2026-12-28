@@ -25,8 +25,8 @@ import { TYPICAL_LOOKBACK_MONTHS, type LimitOption, type LimitRow, type Spending
 import { ARCHIVED_ONLY_ROWS_IN_REPORTS, type MonthKey } from '../domain/reports';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoDate } from '../domain/time';
-import { readBillState } from './billState';
-import { ReportReadUnstableError } from './reportService';
+import { BILL_DAYS_AHEAD, readBillState } from './billState';
+import { ReportReadUnstableError } from './readErrors';
 
 export interface LimitsOverview {
   rows: LimitRow[];
@@ -56,8 +56,6 @@ export interface LimitService {
 
 /** The read and one retry. */
 const READ_ATTEMPTS = 2;
-/** About 13 months: a yearly bill paid early has its date this far ahead (Task 9). */
-const BILL_DAYS_AHEAD = 400;
 
 interface Deps {
   clock: Clock;

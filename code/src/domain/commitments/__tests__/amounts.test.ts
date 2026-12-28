@@ -1,9 +1,10 @@
 /**
  * Bill amounts (Phase 5 Task 4; G-46, P5-8, PL5-8, PL5-9, PL5-10). Every amount is a literal in paise.
  */
+import type { CommitmentId } from '../../entities';
 import { paise } from '../../money';
-import type { Cadence } from '../../planning';
-import { isPriceChange, monthlyLoad, presetAmounts, priceChange, setAside } from '../amounts';
+import type { Cadence, OccurrenceStatus, OccurrenceView } from '../../planning';
+import { isPriceChange, monthlyLoad, presetAmounts, priceChange, setAside, setAsidePlan } from '../amounts';
 
 const rs = (rupees: number) => paise(rupees * 100);
 const bill = (rupees: number, cadence: Cadence = 'monthly') => ({ expected: rs(rupees), cadence });
@@ -104,5 +105,42 @@ describe('setAside (P5-8, PL5-9)', () => {
     // 26 August is one period ahead of 16 August
     expect(setAside(bill(12_000, 'annual'), '2026-08-26', '2026-08-16', 25)).toEqual({ months: 1, perMonth: rs(12_000) });
     expect(setAside(bill(12_000, 'annual'), '2026-12-25', '2026-08-16', 25)).toEqual({ months: 5, perMonth: rs(2_400) });
+  });
+});
+
+describe('setAsidePlan (P5-8, PL5-31)', () => {
+  const id = (x: string) => x as CommitmentId;
+  const due = (commitmentId: string, dueDate: string, status: OccurrenceStatus = 'upcoming'): OccurrenceView => ({
+    commitmentId: id(commitmentId),
+    dueDate,
+    expected: rs(1),
+    status,
+    transactionId: null,
+    paidAmount: null,
+    paidOn: null,
+    stored: false,
+    manual: false,
+    cardPaid: false,
+  });
+  const named = (x: string, rupees: number, cadence: Cadence) => ({ id: id(x), name: x, ...bill(rupees, cadence) });
+
+  test('one item for each bill that is not monthly, at its next unresolved date, and their sum', () => {
+    const plan = setAsidePlan(
+      [named('rent', 22_000, 'monthly'), named('ins', 1_000, 'quarterly'), named('web', 12_000, 'annual')],
+      [due('ins', '2026-08-01', 'overdue'), due('web', '2026-08-20', 'matched'), due('ins', '2026-11-01'), due('web', '2027-08-20')],
+      '2026-08-16',
+      1,
+    );
+    expect(plan).toEqual({
+      total: rs(1_334),
+      items: [
+        { commitmentId: 'ins', name: 'ins', amount: rs(1_000), dueDate: '2026-11-01', months: 3, perMonth: rs(334) },
+        { commitmentId: 'web', name: 'web', amount: rs(12_000), dueDate: '2027-08-20', months: 12, perMonth: rs(1_000) },
+      ],
+    });
+  });
+
+  test('a bill with no date left, and no bills, give nothing', () => {
+    expect(setAsidePlan([named('web', 12_000, 'annual')], [], '2026-08-16', 1)).toEqual({ total: 0, items: [] });
   });
 });

@@ -5,7 +5,7 @@ import type { Account, AccountId, CommitmentId } from '../../entities';
 import { paise, ZERO_MONEY, type Money } from '../../money';
 import { periodRange } from '../../periods';
 import type { Commitment, MatchCandidate, OccurrenceStatus, OccurrenceView } from '../../planning';
-import { cardAmountDue, cardAmountDueFor, cardDues, cardOwedAt, unpaidCardPaid } from '../cardDues';
+import { cardAmountDue, cardAmountDueFor, cardDues, cardOwedAt, cardsOwedNow, unpaidCardPaid } from '../cardDues';
 
 const cid = (s: string) => s as CommitmentId;
 const rs = (rupees: number): Money => paise(rupees * 100);
@@ -236,5 +236,24 @@ describe('what a card owed at the end of a date (PL5-29, the card test’s input
       cardPaid: [occurrence('net', '2026-08-05', rs(500)), occurrence('gym', '2026-08-25', rs(700))],
     });
     expect(amount).toBe(rs(4500));
+  });
+});
+
+describe('cardsOwedNow', () => {
+  test('turns live balances into what is owed, and says whether any card owes', () => {
+    const balances = new Map([
+      ['a', paise(-500000)],
+      ['b', paise(20000)],
+    ]);
+    expect(cardsOwedNow(['a', 'b', 'c'], balances)).toEqual({
+      owed: new Map([
+        ['a', rs(5000)],
+        ['b', rs(-200)],
+        ['c', 0],
+      ]),
+      anyOwing: true,
+    });
+    expect(cardsOwedNow(['b', 'c'], balances).anyOwing).toBe(false);
+    expect(cardsOwedNow([], balances)).toEqual({ owed: new Map(), anyOwing: false });
   });
 });

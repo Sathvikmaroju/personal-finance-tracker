@@ -47,6 +47,15 @@ export function cardOwedAt(
   };
 }
 
+/** What each card owes now (positive means owed), and whether any card owes: M-12's minimum data (PL5-16). */
+export function cardsOwedNow(
+  cardIds: readonly AccountId[],
+  balanceNow: ReadonlyMap<AccountId, Money>,
+): { owed: Map<AccountId, Money>; anyOwing: boolean } {
+  const owed = new Map(cardIds.map((id) => [id, subtractMoney(ZERO_MONEY, balanceNow.get(id) ?? ZERO_MONEY)]));
+  return { owed, anyOwing: [...owed.values()].some((o) => compareMoney(o, ZERO_MONEY) > 0) };
+}
+
 /** `cardAmountDue` of one card at D = `dueDate`, from its rows. `cardPaid` holds that card's card-paid occurrences. */
 export function cardAmountDueFor(i: {
   cardId: AccountId;

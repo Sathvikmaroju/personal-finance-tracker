@@ -10,7 +10,10 @@ import type { Clock, IdGenerator } from '../domain/time';
 import { createAccountService, type AccountService } from './accountService';
 import { createBalanceCheckService, type BalanceCheckService } from './balanceCheckService';
 import { createCategoryService, type CategoryService } from './categoryService';
+import { createLimitService, type LimitService } from './limitService';
 import { createPayeeService, type PayeeService } from './payeeService';
+import { createCommitmentService, type CommitmentService } from './commitmentService';
+import { createPlanService, type PlanService } from './planService';
 import { createPreferencesService, type PreferencesService } from './preferencesService';
 import { createReportService, type ReportService } from './reportService';
 import { createRevisionTracker, observingWriter } from './revisionTracker';
@@ -34,6 +37,12 @@ export interface AppServices {
   balanceChecks: BalanceCheckService;
   /** Every report figure with its drill or explanation (Phase 4 T08). */
   reports: ReportService;
+  /** Spending limits and their writes (Phase 5 T13). */
+  limits: LimitService;
+  /** Promised, Left to spend and the Plan tab's figures (Phase 5 T14). */
+  plan: PlanService;
+  /** Bills: create, edit, turn on and off, link and skip (Phase 5 T11). */
+  commitments: CommitmentService;
 }
 
 /**
@@ -64,16 +73,20 @@ export async function createServices(deps: {
   const writer = observingWriter(deps.writer ?? createWriter(db, { clock }), (plan) => tracker.observe(plan));
   const undo = createUndoService({ writer });
   const balanceChecks = createBalanceCheckService({ db, writer, clock, newId, undo });
+  const accounts = createAccountService({ db, clock, newId, writer });
   return ok({
     clock,
     transactions: createTransactionService({ db, clock, newId, writer, undo }),
     transactionQuery: createTransactionQueryService({ db, clock }),
-    accounts: createAccountService({ db, clock, newId, writer }),
+    accounts,
     categories: createCategoryService({ db, writer, clock, newId, undo }),
     preferences: createPreferencesService({ db, writer }),
     payees: createPayeeService(db),
     undo,
     balanceChecks,
     reports: createReportService({ db, clock, tracker, balanceChecks }),
+    limits: createLimitService({ db, writer, clock, newId }),
+    plan: createPlanService({ db, clock, accounts }),
+    commitments: createCommitmentService({ db, clock, newId, writer, undo }),
   });
 }

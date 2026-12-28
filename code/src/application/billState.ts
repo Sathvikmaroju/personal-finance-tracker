@@ -27,7 +27,7 @@ import {
   type StoredOccurrence,
 } from '../domain/planning';
 import type { Clock, IsoDate } from '../domain/time';
-import { ReportReadUnstableError } from './reportService';
+import { ReportReadUnstableError } from './readErrors';
 
 export interface BillState {
   commitments: Commitment[];
@@ -40,6 +40,8 @@ export interface BillState {
 
 /** The read and one retry. */
 const READ_ATTEMPTS = 2;
+/** The `to` of a caller that needs each bill's next date: about 13 months, so a yearly bill paid early has one. */
+export const BILL_DAYS_AHEAD = 400;
 
 /** The non-null values, each once. */
 const distinct = <T>(ids: readonly (T | null)[]): T[] => [...new Set(ids.filter((id): id is T => id !== null))];

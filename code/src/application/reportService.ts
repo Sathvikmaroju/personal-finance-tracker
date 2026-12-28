@@ -39,6 +39,7 @@ import {
 } from '../domain/metrics/comparison';
 import { dailySpent, drillFigures, periodFigures, type PeriodFigures } from '../domain/metrics/periodMetrics';
 import { RELIABILITY_RULE, reliabilityFacts, reliabilityState, type ReliabilityRule, type ReliabilityState } from '../domain/metrics/reliability';
+import { onTrack } from '../domain/metrics/limits';
 import { categoryShares, topThree, widthRatios } from '../domain/metrics/shares';
 import { isZero, type Money } from '../domain/money';
 import { completeMonthsBefore, elapsedDays, periodKeysOf, periodRange, periodsThrough, type PeriodRange } from '../domain/periods';
@@ -56,8 +57,11 @@ import {
   type Ratio,
   type ReportRow,
 } from '../domain/reports';
+import type { LimitRow } from '../domain/planning';
 import type { Clock, IsoDate } from '../domain/time';
 import type { BalanceCheckService } from './balanceCheckService';
+import { readLimitRows } from './limitService';
+import { ReportReadUnstableError } from './readErrors';
 import type { RevisionTracker } from './revisionTracker';
 import { pageOf, type TransactionPage } from './transactionQueryService';
 
@@ -73,6 +77,16 @@ export interface HubReport {
   overviewSpent: MetricResult;
   reliability: ReliabilityState | null;
   lastMonthHasSpending: boolean;
+  /** This month's limits: how many are on, and how many are over. */
+  limits: { total: number; over: number };
+}
+
+/** S-18. */
+export interface LimitsReport {
+  period: PeriodRange;
+  day: number;
+  rows: LimitRow[];
+  onTrack: { ok: number; total: number; over: number };
 }
 
 export interface CategoryRowView {
@@ -157,6 +171,8 @@ export interface CategoryReport {
   months: MonthColumn[];
   /** The first page of the category's drill. */
   rows: TransactionPage;
+  /** The category's limit against the shown month; null without a limit. */
+  limit: LimitRow | null;
 }
 
 /** A drill's total with its row count and money back, for the drill list header (MT4-1). */
@@ -165,6 +181,7 @@ export type DrillTotal = MetricResult & { readonly count: number; readonly cameB
 export interface ReportService {
   home(): Promise<HomeReport>;
   hub(): Promise<HubReport>;
+  limits(month: MonthKey): Promise<LimitsReport>;
   overview(month: MonthKey): Promise<OverviewReport>;
   whereItGoes(month: MonthKey): Promise<WhereItGoesReport>;
   split(month: MonthKey, mustPay: boolean): Promise<SplitReport>;
@@ -189,18 +206,7 @@ export interface ReportServiceOptions {
   includeArchivedOnlyRows?: boolean;
 }
 
-/**
- * A report read that kept seeing writes land under it (`READ_ATTEMPTS` reads in a row). Not a defect: the screen shows
- * its Error state with Retry. The message holds no user value (doc 20 §3).
- */
-export class ReportReadUnstableError extends Error {
-  readonly code = 'report_read_unstable';
-
-  constructor() {
-    super('report_read_unstable');
-    this.name = 'ReportReadUnstableError';
-  }
-}
+export { ReportReadUnstableError };
 
 /** Reads of one report before it gives up on a database that keeps changing under it. */
 const READ_ATTEMPTS = 3;
@@ -397,11 +403,22 @@ export function createReportService(
         const current = rangeOf(ctx, 'this');
         const last = rangeOf(ctx, 'last');
         const rows = await repo.reportRows(last.start, current.end, ctx.hide);
+        const limits = onTrack(await readLimitRows(db, { clock, monthStartDay: ctx.monthStartDay }, 'this'));
         return {
           overviewSpent: okMetric(figures(ctx, rows, current).spent, current, spentDrill(current)),
           reliability: reliabilityOf(ctx, rows, current),
           lastMonthHasSpending: !isZero(figures(ctx, rows, last).spent),
+          limits: { total: limits.total, over: limits.over },
         };
+      }),
+
+    limits: (month) =>
+      snapshot(async () => {
+        const { monthStartDay } = await preferencesRepository(db).get();
+        const today = clock.today();
+        const period = periodRange(month, today, monthStartDay);
+        const rows = await readLimitRows(db, { clock, monthStartDay }, month);
+        return { period, day: elapsedDays(period, today), rows, onTrack: onTrack(rows) };
       }),
 
     overview: (month) =>
@@ -489,6 +506,7 @@ export function createReportService(
         const header = drillFigures(rows, query, ctx.accounts);
         const columnTotals = columns.map((c) => drillFigures(rows, spentDrill(c.range, [categoryId]), ctx.accounts).total);
         const columnWidths = widthRatios(columnTotals);
+        const limits = await readLimitRows(db, { clock, monthStartDay: ctx.monthStartDay }, month);
         return {
           period: range,
           revised: revisedOf(ctx, range),
@@ -502,6 +520,7 @@ export function createReportService(
             widthRatio: columnWidths[i]!,
           })),
           rows: await pageOf(repo, pageFilter(query, ctx.hide)),
+          limit: limits.find((l) => l.categoryId === categoryId) ?? null,
         };
       }),
 

@@ -2,10 +2,19 @@
  * Bill amounts (Phase 5 Task 4; G-46, P5-8, PL5-8, PL5-9, PL5-10). Integer maths on paise only: a ratio is compared
  * as two whole products and a quotient is rounded from its remainder.
  */
+import type { CommitmentId } from '../entities';
 import { absMoney, compareMoney, paise, subtractMoney, sumMoney, type Money } from '../money';
 import { monthKeyOf, periodRange } from '../periods';
-import { CADENCE_MONTHS, PRICE_CHANGE_MIN_PAISE, PRICE_CHANGE_MIN_PCT, type Cadence, type Commitment } from '../planning';
+import {
+  CADENCE_MONTHS,
+  PRICE_CHANGE_MIN_PAISE,
+  PRICE_CHANGE_MIN_PCT,
+  type Cadence,
+  type Commitment,
+  type OccurrenceView,
+} from '../planning';
 import type { IsoDate } from '../time';
+import { nextUnresolved } from './matching';
 
 type BillTerms = Pick<Commitment, 'expected' | 'cadence'>;
 
@@ -70,4 +79,35 @@ export function setAside(
   if (c.cadence === 'monthly') return null;
   const months = Math.max(1, periodIndex(nextDue, monthStartDay) - periodIndex(today, monthStartDay));
   return { months, perMonth: paise(divideUp(paise(c.expected), months * 100) * 100) };
+}
+
+export interface SetAsideItem {
+  commitmentId: CommitmentId;
+  name: string;
+  /** The bill's amount. */
+  amount: Money;
+  /** The next unresolved date. */
+  dueDate: IsoDate;
+  months: number;
+  perMonth: Money;
+}
+
+/**
+ * P5-8, PL5-31: each quarterly or yearly bill with what to keep back each month for its next unresolved date, in the
+ * order of the bills, and the sum. Give the bills that are on and their occurrences, sorted by due date.
+ */
+export function setAsidePlan(
+  active: readonly Pick<Commitment, 'id' | 'name' | 'expected' | 'cadence'>[],
+  occurrences: readonly OccurrenceView[],
+  today: IsoDate,
+  monthStartDay: number,
+): { total: Money; items: SetAsideItem[] } {
+  const items = active.flatMap((c) => {
+    const next = nextUnresolved(occurrences, c.id, today);
+    const aside = next === null ? null : setAside(c, next.dueDate, today, monthStartDay);
+    return next === null || aside === null
+      ? []
+      : [{ commitmentId: c.id, name: c.name, amount: c.expected, dueDate: next.dueDate, ...aside }];
+  });
+  return { total: sumMoney(items.map((i) => i.perMonth)), items };
 }

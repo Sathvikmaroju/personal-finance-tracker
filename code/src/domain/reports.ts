@@ -3,7 +3,7 @@
  * Every displayed figure is a `MetricResult`: a value only when its data state is ok, and a drill query that lists
  * exactly the rows that sum to it (doc 28 Phase 4 "Done when"). No platform type lives here.
  */
-import type { AccountId, CategoryId, PayeeId, TransactionId, TransactionKind } from './entities';
+import type { AccountId, CategoryId, CommitmentId, PayeeId, TransactionId, TransactionKind } from './entities';
 import type { Money } from './money';
 import type { PeriodRange } from './periods';
 import type { IsoDate } from './time';
@@ -96,6 +96,10 @@ export interface ExplanationPanel {
     readonly amount: Money | null;
     readonly drillQuery: DrillQuery | null;
     readonly date?: IsoDate;
+    /** The bill of a Plan panel's bill or move line, for its name; `key` may also carry the due date. */
+    readonly commitmentId?: CommitmentId;
+    /** The plain bills on the Left to spend sheet's "bills" line (FX-07). */
+    readonly count?: number;
     /** Plan panels only (PL5-14). */
     readonly status?: 'paid' | 'due' | 'dueNow' | 'overdue';
     readonly ref?: 'available' | 'bills' | 'bill' | 'move' | 'card' | 'buffer' | 'left';

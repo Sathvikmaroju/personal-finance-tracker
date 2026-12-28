@@ -690,3 +690,37 @@ describe('review fixes (Task 8 reviews)', () => {
     expect(jan.months.map((m) => m.spent.value)).toEqual([0, 0, 0, 0, 0, rs(30)]);
   });
 });
+
+describe('limit figures (Phase 5 T14, S-18)', () => {
+  beforeEach(async () => {
+    await spend('2026-07-10', 900, fun);
+    await spend('2026-08-03', 1500, fun);
+    await spend('2026-08-04', 2000, food);
+    unwrap(await s.limits.set(fun, rs(1000)));
+    unwrap(await s.limits.set(food, rs(6000)));
+  });
+
+  test('limits(month): the period, the day, the rows and how many are on track', async () => {
+    const now = await s.reports.limits('this');
+    expect(now.period).toEqual({ start: '2026-08-01', end: '2026-08-31' });
+    expect(now.day).toBe(16);
+    // Rows come oldest first; both limits were set at the same moment here, so compare by amount.
+    const byLimit = <T extends { limit: number }>(rows: readonly T[]) => [...rows].sort((a, b) => a.limit - b.limit);
+    expect(byLimit(now.rows).map((r) => [r.categoryId, r.limit, r.spent, r.over])).toEqual([
+      [fun, rs(1000), rs(1500), true],
+      [food, rs(6000), rs(2000), false],
+    ]);
+    expect(now.onTrack).toEqual({ ok: 1, total: 2, over: 1 });
+    const july = await s.reports.limits(JUL);
+    expect(july.day).toBe(31);
+    expect(byLimit(july.rows).map((r) => r.spent)).toEqual([rs(900), 0]);
+  });
+
+  test('hub() counts the limits; category() carries its row for the month shown, or null', async () => {
+    expect((await s.reports.hub()).limits).toEqual({ total: 2, over: 1 });
+    const rows = (await s.reports.limits('this')).rows;
+    expect((await s.reports.category('this', food))!.limit).toEqual(rows.find((r) => r.categoryId === food));
+    expect((await s.reports.category(JUL, fun))!.limit).toMatchObject({ spent: rs(900), over: false });
+    expect((await s.reports.category('this', eating))!.limit).toBeNull();
+  });
+});

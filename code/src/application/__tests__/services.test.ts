@@ -1018,3 +1018,17 @@ describe('edit, delete and duplicate (phase-2 Task 15, doc 26 §1, D-22)', () =>
     await payeeUsesConsistent();
   });
 });
+
+describe('createServices wiring (Phase 5 T14)', () => {
+  it('exposes the bill service on the same database: a bill created there is listed and promised', async () => {
+    await newAccount('Bank', 'bank', 10_000_000);
+    const rent = await category('Home & Rent');
+    const id = unwrap(
+      await s.commitments.create({
+        name: 'Rent', kind: 'out', categoryId: rent.id, expected: paise(1_500_000), cadence: 'monthly', nextDue: '2026-08-25',
+      }),
+    );
+    expect((await s.commitments.list()).map((b) => b.commitment.id)).toEqual([id]);
+    expect((await s.plan.home()).promised.value).toBe(1_500_000);
+  });
+});

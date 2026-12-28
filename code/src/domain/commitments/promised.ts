@@ -81,7 +81,8 @@ export function sheetLines(
 
   const paidMoves = new Set(context.commitments.filter((c) => c.kind === 'move' && c.isActive).map((c) => c.id));
   for (const o of occurrences) {
-    if (o.status !== 'matched' || !paidMoves.has(o.commitmentId)) continue;
+    // Matched with no payment is settled (nothing was owed): neither paid nor due, so it has no line.
+    if (o.status !== 'matched' || o.transactionId === null || !paidMoves.has(o.commitmentId)) continue;
     if (o.dueDate < context.periodStart || o.dueDate > horizon) continue;
     moves.push({ commitmentId: o.commitmentId, dueDate: o.dueDate, amount: ZERO_MONEY, paidOn: o.paidOn });
   }

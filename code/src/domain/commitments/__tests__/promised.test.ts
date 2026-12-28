@@ -209,6 +209,16 @@ describe('leftToSpend (M-13)', () => {
 });
 
 describe('sheetLines (FX-07, PL5-14, PL5-15)', () => {
+  test('a settled move to a card (matched with no payment) has no line; a card with nothing owed keeps its own', () => {
+    const commitments = [move('pay-hdfc')];
+    const settled = occ('pay-hdfc', '2026-09-10', 5_000, 'matched', { transactionId: null, paidAmount: null, paidOn: null });
+    const dues = [card('axis', '2026-09-18', 0)];
+    const p = calc({ commitments, occurrences: [settled], cardDues: dues });
+    const s = sheetLines(p, [settled], dues, HORIZON, { commitments, periodStart: PERIOD_START });
+    expect(s.moves).toEqual([]);
+    expect(s.cards).toEqual([{ accountId: 'axis', dueDate: '2026-09-18', amount: rs(0), paidOn: null }]);
+  });
+
   const commitments = [out('rent'), out('phone'), out('netflix'), move('sip'), move('ppf'), move('gold'), move('old', false)];
   const occurrences = [
     occ('gold', '2026-07-07', 1_000, 'overdue'),
