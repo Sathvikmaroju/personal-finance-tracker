@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Groups C-D: T10 snapshot and staging, T15 web file port, T08a reference import planning, T26a D-16 files building. Committed T01-T07, T09, T11 (latest a000c5f, check 4184 + perf 41, exit 0). T14 waits for gate P7 (expo-file-system install).
+- **Task:** Group F: T16 backup/restore and T18b recovery building. Committed T01-T07, T08a, T09, T09b, T10-T13, T15, T26a (latest 6539c8f, check 4417 + perf 41, exit 0). WAITING FOR OWNER: T08b and T18a are reviewed and green, but auto mode blocked the T08b commit (new copy). Both add a message that needs owner wording approval: NC7-142 csv_total_too_large, and the erase_copy_remains draft. T17 waits on T08b. T14 waits for gate P7 (expo-file-system install).
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
@@ -55,15 +55,15 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [x] T05 CSV rows for transactions and the reference sheets
 - [x] T06 Backup file format and checksum
 - [x] T07 Phase 7 UI brief addendum, error messages and gate G7
-- [ ] T08a Import planning for the reference sheets
+- [x] T08a Import planning for the reference sheets
 - [ ] T08b Import planning for transactions
 - [x] T09 Database file operations on the SQL port
-- [ ] T10 Snapshot read, staging load and the portable dump
+- [x] T10 Snapshot read, staging load and the portable dump
 - [x] T11 Node file port and its contract tests
-- [ ] T12 The Writer's bulk path and the read-only database check
-- [ ] T13 Migration framework, safety copy and the bootstrap hook
+- [x] T12 The Writer's bulk path and the read-only database check
+- [x] T13 Migration framework, safety copy and the bootstrap hook
 - [ ] T14 Device file port over expo-file-system
-- [ ] T15 Web file port (test tool)
+- [x] T15 Web file port (test tool)
 - [ ] T16 Backup, inspect and restore
 - [ ] T17 CSV export, validate and import
 - [ ] T18a Erase
@@ -75,7 +75,7 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [ ] T23 Import preview, result and the failures file
 - [ ] T24 Erase flow
 - [ ] T25 Recovery and newer-version screens
-- [ ] T26a D-16 defect files
+- [x] T26a D-16 defect files
 - [ ] T26b D-15 backup corpus and the dataset registry
 - [ ] T27 Portability acceptance
 - [ ] T28 Recovery acceptance
