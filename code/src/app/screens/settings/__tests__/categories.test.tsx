@@ -395,6 +395,59 @@ describe('CategoryEditorScreen, existing category (S-21)', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: /^Must-pay by default/ })).toBeChecked());
   });
 
+  it('loads the category once per edit: the write tick reloads, not the screen as well', async () => {
+    const shopping = await categoryNamed('Shopping');
+    // Only the editor's load asks for merge targets (`categories.list` is also read by the add sheet's cache).
+    const loads = jest.spyOn(services.categories, 'mergeTargets');
+    await renderEditor(shopping.id);
+    const mustPay = () => screen.getByRole('switch', { name: /^Must-pay by default/ });
+    await screen.findByRole('switch', { name: /^Must-pay by default/ });
+    expect(loads).toHaveBeenCalledTimes(1);
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+
+    await fireEvent.press(mustPay());
+    await waitFor(() => expect(mustPay()).toBeChecked());
+    await settle();
+    expect(loads).toHaveBeenCalledTimes(2);
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Health' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Health' })).toBeChecked());
+    await settle();
+    expect(loads).toHaveBeenCalledTimes(3);
+
+    await fireEvent.press(screen.getByRole('button', { name: /^Shopping,/ }));
+    await fireEvent.changeText(screen.getByDisplayValue('Shopping'), 'Errands');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: /^Errands,/ });
+    await settle();
+    expect(loads).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    [
+      'refused',
+      () =>
+        jest.spyOn(services.categories, 'update').mockResolvedValueOnce({
+          ok: false,
+          error: { type: 'Validation', rule: 'stale', message: 'Changed elsewhere' },
+        } as never),
+    ],
+    ['thrown', () => jest.spyOn(services.categories, 'update').mockRejectedValueOnce(new Error('disk gone'))],
+  ])('reads the category again once after a %s save, which moves no write tick', async (_how, failNext) => {
+    const shopping = await categoryNamed('Shopping');
+    const loads = jest.spyOn(services.categories, 'mergeTargets');
+    await renderEditor(shopping.id);
+    await screen.findByRole('switch', { name: /^Must-pay by default/ });
+    // Another writer got there first, outside the screen: no write tick, and the screen's `updatedAt` is stale.
+    unwrap(await services.categories.update(shopping.id, { expectedUpdatedAt: shopping.updatedAt, icon: 'health' }));
+    expect(screen.getByRole('radio', { name: 'Health' })).not.toBeChecked();
+    failNext();
+    await fireEvent.press(screen.getByRole('switch', { name: /^Must-pay by default/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Health' })).toBeChecked());
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    expect(loads).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a category that no longer exists', async () => {
     await renderEditor('missing-id');
     expect(await screen.findByText('That category could not be found')).toBeOnTheScreen();

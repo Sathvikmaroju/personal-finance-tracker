@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import type { CalendarDay, CalendarModel, DrillTarget } from '../viewmodels/overviewModel';
@@ -21,7 +21,13 @@ function weeksOf({ lead, days }: CalendarModel): (CalendarDay | null)[][] {
  * C-13 calendar (prototype 425-443): seven columns, Monday first. A tap selects a day and prints its figure below the
  * grid; that line opens the day's entries when the figure is not zero (P1-23, ND4-6). The same days are also a table.
  */
-export function SpendCalendar({ calendar, onOpen }: { calendar: CalendarModel; onOpen: (target: DrillTarget) => void }) {
+export const SpendCalendar = memo(function SpendCalendar({
+  calendar,
+  onOpen,
+}: {
+  calendar: CalendarModel;
+  onOpen: (target: DrillTarget) => void;
+}) {
   const { colors, type, space, radius, mode } = useTheme();
   const [selected, setSelected] = useState<string | null>(null);
   const [table, setTable] = useState(false);
@@ -142,7 +148,7 @@ export function SpendCalendar({ calendar, onOpen }: { calendar: CalendarModel; o
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, paddingVertical: 16 },

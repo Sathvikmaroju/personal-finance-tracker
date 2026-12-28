@@ -16,6 +16,7 @@ import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset } from '../../../../testfixtures/load';
 import { ToastHost } from '../../../components/ToastHost';
 import { formatMoneyRow } from '../../../format/money';
+import * as overviewModel from '../../../viewmodels/overviewModel';
 import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { OverviewScreen } from '../OverviewScreen';
@@ -282,6 +283,34 @@ describe('explanation panels', () => {
       query: { range: { start: '2026-08-01', end: '2026-08-31' }, scope: 'spent' },
       title: 'Money spent',
     });
+  });
+
+  it('opening and closing a panel does not render the calendar again', async () => {
+    const { services, db } = await loadDataset(buildD02());
+    opened.push(db);
+    // The calendar reads `periodText` once in each render, so the reads count its renders.
+    let renders = 0;
+    const build = overviewModel.buildOverviewModel;
+    jest.spyOn(overviewModel, 'buildOverviewModel').mockImplementation((input) => {
+      const model = build(input);
+      const { periodText } = model.calendar;
+      Object.defineProperty(model.calendar, 'periodText', {
+        get: () => {
+          renders += 1;
+          return periodText;
+        },
+      });
+      return model;
+    });
+    await renderOverview(services, { month: '2026-07' });
+    await screen.findByText('Spent in Jul 2026');
+    const before = renders;
+    expect(before).toBeGreaterThan(0);
+    await press(/^Kept, /);
+    await within(screen.getByTestId('sheet')).findByRole('button', { name: /^Money received/ });
+    await fireEvent.press(within(screen.getByTestId('sheet')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(renders).toBe(before);
   });
 
   it('shows the error inside the sheet when the lines cannot be read, and Retry reads again', async () => {

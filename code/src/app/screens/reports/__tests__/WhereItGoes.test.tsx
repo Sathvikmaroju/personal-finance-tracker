@@ -197,6 +197,34 @@ describe('WhereItGoesScreen on D-02', () => {
     expect(screen.getByText('to day 16')).toBeOnTheScreen();
   });
 
+  it('reads the months once while the chips change and nothing is written', async () => {
+    const { services } = await loaded(buildD02());
+    const months = jest.spyOn(services.reports, 'monthsWithData');
+    await renderWhere(services, JULY);
+    await screen.findByText('Top three categories in Jul 2026');
+    for (const [chip, title] of [['Jun 2026', 'Jun 2026'], ['May 2026', 'May 2026'], ['This month', 'Aug 2026']]) {
+      await fireEvent.press(screen.getByRole('radio', { name: chip }));
+      await screen.findByText(`Top three categories in ${title}`);
+    }
+    expect(months).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the months again after a write and after midnight', async () => {
+    const w = await world();
+    await spend(w, '2026-08-05', 100);
+    const months = jest.spyOn(w.services.reports, 'monthsWithData');
+    const { app, navigation } = await renderWhere(w.services);
+    await screen.findByText('Top three categories in Aug 2026');
+    await act(async () => {
+      await spend(w, '2026-06-05', 100, 'Food & Groceries', app());
+    });
+    expect(await screen.findByRole('radio', { name: 'Jun 2026' })).toBeOnTheScreen();
+    expect(months).toHaveBeenCalledTimes(2);
+    w.clock.set('2026-09-01T00:05:00+05:30');
+    await act(async () => navigation.focus());
+    await waitFor(() => expect(months).toHaveBeenCalledTimes(3));
+  });
+
   it('shows the top-three percent and what it is made of', async () => {
     const { report, nameOf } = await july();
     const top = report.topThree.value!;

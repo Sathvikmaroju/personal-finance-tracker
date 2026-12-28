@@ -28,6 +28,7 @@ import {
   SPLIT_SECTION,
   WHERE_SUB,
   WHERE_TITLE,
+  type DrillTarget,
   type OverviewAction,
   type OverviewModel,
   type OverviewRow,
@@ -96,6 +97,12 @@ export function OverviewScreen({ route, navigation }: Props) {
 
   const reload = useReloadOnFocus(navigation, load);
   useReloadOnWrite(navigation, () => void reload());
+
+  // Stable, so the memoised calendar does not render again when a panel opens or closes.
+  const openDay = useCallback(
+    (target: DrillTarget) => navigation.navigate('DrillList', { query: target.query, title: target.title }),
+    [navigation],
+  );
 
   const waiting = model === null && !loadFailed;
   useEffect(() => {
@@ -226,11 +233,7 @@ export function OverviewScreen({ route, navigation }: Props) {
         <Section title={DAILY_SECTION}>
           <Text style={caption}>{DAILY_CAPTION}</Text>
           {/* Keyed by the period: a selected day never carries into another month. */}
-          <SpendCalendar
-            key={model.periodStart}
-            calendar={model.calendar}
-            onOpen={(target) => navigation.navigate('DrillList', { query: target.query, title: target.title })}
-          />
+          <SpendCalendar key={model.periodStart} calendar={model.calendar} onOpen={openDay} />
         </Section>
       </ScreenBody>
 

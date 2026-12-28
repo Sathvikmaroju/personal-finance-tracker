@@ -243,11 +243,13 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
     );
   }
 
-  // A defaults or icon change affects new entries only (T-102): it goes straight to the service, then the screen re-reads.
+  // A defaults or icon change affects new entries only (T-102): it goes straight to the service. A saved change moves
+  // the write tick, which re-reads the screen; a refused or failed one moves no tick, so it re-reads here.
   const change = async (patch: { essentialDefault?: boolean; repeatingDefault?: boolean; icon?: string }) => {
     try {
       const result = await categories.update(category.id, { expectedUpdatedAt: category.updatedAt, ...patch });
-      if (!result.ok) toast.show(result.error.message);
+      if (result.ok) return;
+      toast.show(result.error.message);
     } catch {
       toast.show(storageError('write_failed').message);
     }
@@ -341,7 +343,8 @@ function EditCategory({ categoryId, navigation }: { categoryId: string } & Pick<
         visible={renaming}
         category={category}
         onClose={() => setRenaming(false)}
-        onRenamed={() => void reload()}
+        // Nothing to do here: the rename moves the write tick, which re-reads the screen.
+        onRenamed={() => {}}
       />
     </ScreenBody>
   );

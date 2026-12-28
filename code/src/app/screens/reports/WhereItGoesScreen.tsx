@@ -2,6 +2,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ExplanationPanel, MonthKey } from '../../../domain/reports';
+import type { IsoDate } from '../../../domain/time';
 import { Banner } from '../../components/Banner';
 import { CategoryBar } from '../../components/CategoryBar';
 import { EmptyState } from '../../components/EmptyState';
@@ -51,7 +52,7 @@ type Shown = { month: MonthKey; model: WhereItGoesModel };
  */
 export function WhereItGoesScreen({ route, navigation }: Props) {
   const { month } = route.params;
-  const { reports, categories, clock } = useServices();
+  const { reports, categories, transactionQuery, clock } = useServices();
   const { colors, type, space } = useTheme();
   const addSheet = useAddSheet();
   const [shown, setShown] = useState<Shown | null>(null);
@@ -59,6 +60,19 @@ export function WhereItGoesScreen({ route, navigation }: Props) {
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [open, setOpen] = useState<OpenPanel | null>(null);
   const panelGeneration = useRef(0);
+  /** The chips' months: the same for every chip until a write or a new day. */
+  const monthsRead = useRef<{ version: number; today: IsoDate; months: string[] } | null>(null);
+
+  const readMonths = useCallback(async () => {
+    const today = clock.today();
+    // Without a version nothing is kept, so the months are read each time.
+    const version = await transactionQuery.dataVersion().catch(() => null);
+    const kept = monthsRead.current;
+    if (kept !== null && kept.version === version && kept.today === today) return kept.months;
+    const months = await reports.monthsWithData();
+    monthsRead.current = version === null ? null : { version, today, months };
+    return months;
+  }, [reports, transactionQuery, clock]);
 
   const closePanel = useCallback(() => {
     panelGeneration.current += 1;
@@ -70,7 +84,7 @@ export function WhereItGoesScreen({ route, navigation }: Props) {
       const [report, list, months] = await Promise.all([
         reports.whereItGoes(month),
         categories.list({ includeSystem: true }),
-        reports.monthsWithData(),
+        readMonths(),
       ]);
       if (!isLatest()) return false;
       // An open panel holds lines of the older figures.
@@ -88,7 +102,7 @@ export function WhereItGoesScreen({ route, navigation }: Props) {
       setLoadFailed(true);
       return false;
     }
-  }, [reports, categories, clock, month, closePanel]);
+  }, [reports, categories, clock, month, closePanel, readMonths]);
 
   const reload = useReloadOnFocus(navigation, load);
   useReloadOnWrite(navigation, () => void reload());
