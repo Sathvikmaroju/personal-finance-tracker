@@ -2,6 +2,7 @@
  * Bill validation (Phase 5 Task 4; doc 03 §5; G-45, P5-6, PL5-5, PL5-11, PL5-25). Pure domain code. The rules run
  * in a fixed order and the first failure wins. No message or error here carries a name or an amount (doc 20 §3).
  */
+import { withinEntryBound } from '../amountBounds';
 import type { Account, AccountId, Category, CategoryId, PayeeId } from '../entities';
 import { SYSTEM_IDS } from '../entities';
 import { validationError, type DomainError } from '../errors';
@@ -45,8 +46,11 @@ const nameError = (name: string): DomainError | null => {
 
 const checkName: Check = (d) => nameError(d.name);
 
-const checkAmount: Check = (d) =>
-  Number.isSafeInteger(d.expected) && d.expected > 0 ? null : validationError('expected', 'bill_amount');
+const checkAmount: Check = (d) => {
+  if (!Number.isSafeInteger(d.expected) || d.expected <= 0) return validationError('expected', 'bill_amount');
+  const bound = d.kind === 'move' ? 'balance' : 'entry';
+  return withinEntryBound(d.expected, bound) ? null : validationError('expected', 'amount_too_large');
+};
 
 const checkCadence: Check = (d) =>
   Object.prototype.hasOwnProperty.call(CADENCE_MONTHS, d.cadence) ? null : validationError('cadence', 'bill_cadence');

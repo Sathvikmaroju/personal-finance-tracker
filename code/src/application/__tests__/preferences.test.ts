@@ -98,3 +98,12 @@ test('a read of a row with hide_all = 2 throws RowDecodeError', async () => {
 test('the service has no setter for theme, palette or decimals: G-60 is open', () => {
   expect(Object.keys(s.preferences).sort()).toEqual(['get', 'setBuffer', 'setHideAll', 'setOnboardingDone']);
 });
+
+test('setBuffer takes the entry cap and refuses one paisa more (Phase 7 T02)', async () => {
+  unwrap(await s.preferences.setBuffer(paise(99_999_999_999)));
+  const before = await metaRepository(db).canonicalVersion();
+  const result = await s.preferences.setBuffer(paise(100_000_000_000));
+  expect(result).toMatchObject({ ok: false, error: { field: 'buffer', rule: 'amount_too_large' } });
+  expect((await s.preferences.get()).bufferPaise).toBe(99_999_999_999);
+  expect(await metaRepository(db).canonicalVersion()).toBe(before);
+});

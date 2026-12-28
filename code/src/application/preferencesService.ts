@@ -14,6 +14,7 @@ import {
 import { rowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
+import { withinEntryBound } from '../domain/amountBounds';
 import type { RowSnapshot } from '../domain/changeSet';
 import type { Preferences } from '../domain/entities';
 import { notFound, validationError } from '../domain/errors';
@@ -62,6 +63,7 @@ export function createPreferencesService(deps: { db: SqlDatabase; writer: Writer
     setOnboardingDone: () => write(withOnboardingDone, (ex) => preferencesRepository(ex).setOnboardingDone()),
     async setBuffer(amount) {
       if (!Number.isSafeInteger(amount) || amount < 0) return err(validationError('buffer', 'amount_positive'));
+      if (!withinEntryBound(amount, 'entry')) return err(validationError('buffer', 'amount_too_large'));
       return write(
         (before) => withBufferPaise(before, amount),
         (ex) => preferencesRepository(ex).setBufferPaise(amount),

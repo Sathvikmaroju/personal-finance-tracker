@@ -179,6 +179,18 @@ describe('writes', () => {
   });
 });
 
+describe('the cap on a limit (Phase 7 T02, OQ7-2)', () => {
+  test('a limit takes ₹99,99,99,999.99 and refuses one paisa more, writing nothing', async () => {
+    unwrap(await limits.set(cat('Health'), paise(99_999_999_999)));
+    const before = await metaRepository(db).canonicalVersion();
+    expect(await limits.set(cat('Health'), paise(100_000_000_000))).toMatchObject({
+      ok: false,
+      error: { field: 'amount', rule: 'amount_too_large' },
+    });
+    expect(await metaRepository(db).canonicalVersion()).toBe(before);
+  });
+});
+
 describe('readLimitRows and overview', () => {
   test('spent is the category figure of the Overview: backs, fixes and archived-only rows alike', async () => {
     const bought = await spendOn('Health', '2026-08-03', 500000);

@@ -7,6 +7,7 @@
 /** One table for every user-facing error message. Prototype copy where it exists. */
 export const ERROR_MESSAGES: Record<string, string> = {
   amount_positive: 'Enter an amount',
+  amount_too_large: 'Enter an amount',  // Phase 7 T02: existing line until gate G7 (Task 7) approves the copy
   category_required: 'Choose a category',
   category_kind: 'Choose a category of the right type',
   account_required: 'Choose an account',

@@ -657,3 +657,26 @@ describe('accounts a regular bill uses (PL5-21, P5-11)', () => {
     expect(unwrap(await s.accounts.archive(id))).toEqual({ kind: 'archived' });
   });
 });
+
+describe('AccountService: the cap on an opening balance (Phase 7 T02, OQ7-2)', () => {
+  const CAP = 99_999_999_999_999; // ₹9,99,99,99,99,999.99
+
+  test('create takes the cap, signed, and owed; one paisa more is refused and writes nothing', async () => {
+    await newAccount('At the cap', 'bank', CAP);
+    await newAccount('Overdrawn at the cap', 'bank', -CAP);
+    await newCard('Card at the cap', CAP);
+    const before = await version();
+    for (const [subtype, amount] of [['bank', CAP + 1], ['bank', -CAP - 1], ['card', CAP + 1]] as const) {
+      const refused = await s.accounts.create({ name: 'Too large', subtype, openingBalance: paise(amount), dueDay: 20 });
+      expect(refused).toMatchObject({ ok: false, error: { rule: 'amount_too_large' } });
+    }
+    expect(await version()).toBe(before);
+  });
+
+  test('update takes the cap and refuses one paisa more', async () => {
+    const bank = await newAccount('Bank', 'bank', 100);
+    unwrap(await edit(bank, { openingBalance: paise(CAP) }));
+    expect(await edit(bank, { openingBalance: paise(CAP + 1) })).toMatchObject({ ok: false, error: { rule: 'amount_too_large' } });
+    expect((await startRows(bank))[0]).toMatchObject({ amount: CAP });
+  });
+});

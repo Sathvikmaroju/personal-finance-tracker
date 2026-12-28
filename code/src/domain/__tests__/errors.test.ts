@@ -39,7 +39,7 @@ test('every rule the validator and services use has a message (plan Tasks 5-12)'
     'archive_account_selected', 'system_account', 'system_category', 'loan_deferred', 'outside_label',
     'back_parent_missing', 'back_parent_not_out', 'back_exceeds_parent', 'start_duplicate', 'start_shape',
     'shape', 'due_day_required', 'due_day_range', 'not_found', 'reference_in_use', 'invariant_failure',
-    'write_failed', 'startup_check_failed', 'newer_schema',
+    'write_failed', 'startup_check_failed', 'newer_schema', 'amount_too_large',
   ];
   for (const rule of rules) expect(ERROR_MESSAGES[rule]).toBeDefined();
 });

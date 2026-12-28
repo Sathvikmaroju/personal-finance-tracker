@@ -3,6 +3,7 @@
  * One function per rule, run in table order; the first failure wins. Pure domain code.
  * No message, field or error here carries an amount, a payee, a note or a label (doc 20 §3).
  */
+import { withinEntryBound } from '../amountBounds';
 import type { Account, AccountId, Category, CategoryId, Transaction } from '../entities';
 import { SYSTEM_IDS } from '../entities';
 import { constraintViolation, notFound, validationError, type DomainError } from '../errors';
@@ -49,6 +50,15 @@ function sideAccounts(tx: Transaction, ctx: TransactionValidationContext): Accou
 // Rule 1: amount_positive (doc 03 §4). A non-integer is also rejected here (INV-15).
 const amountPositive: Check = (tx) =>
   Number.isSafeInteger(tx.amount) && tx.amount > 0 ? null : validationError('amount', 'amount_positive');
+
+// Rule 1b: amount_too_large (OQ7-2). An edit may keep the stored figure, which a restore does not cap (PL7-20). A new
+// correction is the difference of two balances; BalanceCheckService caps the figure the user typed.
+const amountWithinBound: Check = (tx, ctx) => {
+  const orig = ctx.original ?? null;
+  if (orig === null ? tx.kind === 'correction' : orig.amount === tx.amount && orig.kind === tx.kind) return null;
+  const bound = tx.kind === 'move' || tx.kind === 'start' || tx.kind === 'correction' ? 'balance' : 'entry';
+  return withinEntryBound(tx.amount, bound) ? null : validationError('amount', 'amount_too_large');
+};
 
 // Rule 2: date_invalid, time_invalid (Review Focus 1).
 const dateAndTimeReal: Check = (tx) => {
@@ -188,6 +198,7 @@ const labelAndNote: Check = (tx) => {
 /** In the order of the plan's rule table (phase-1 plan, Task 5). Do not reorder. */
 const RULES: readonly Check[] = [
   amountPositive,
+  amountWithinBound,
   dateAndTimeReal,
   notInFuture,
   shape,

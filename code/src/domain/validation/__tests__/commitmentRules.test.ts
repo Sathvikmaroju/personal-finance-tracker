@@ -171,3 +171,19 @@ describe('isTermsChange (PL5-11: every field but the name)', () => {
     expect(isTermsChange(before, out(change), '2026-09-05')).toBe(true);
   });
 });
+
+describe('amount_too_large (Phase 7 T02, OQ7-2)', () => {
+  test('a bill you pay takes ₹99,99,99,999.99 and refuses one paisa more', () => {
+    expect(ruleOf(out({ expected: paise(99_999_999_999) }))).toBe('ok');
+    expect(validateCommitment(out({ expected: paise(100_000_000_000) }), context())).toMatchObject({
+      ok: false,
+      error: { type: 'ValidationError', field: 'expected', rule: 'amount_too_large' },
+    });
+  });
+
+  test('a regular move takes the move cap and refuses one paisa more', () => {
+    expect(ruleOf(move({ expected: paise(100_000_000_000) }))).toBe('ok');
+    expect(ruleOf(move({ expected: paise(99_999_999_999_999) }))).toBe('ok');
+    expect(ruleOf(move({ expected: paise(100_000_000_000_000) }))).toBe('amount_too_large');
+  });
+});

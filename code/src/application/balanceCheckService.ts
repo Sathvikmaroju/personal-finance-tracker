@@ -15,6 +15,7 @@ import { metaRepository } from '../data/repositories/metaRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
+import { withinEntryBound } from '../domain/amountBounds';
 import { balancesFromInputs } from '../domain/balance';
 import {
   balanceCheckOutcome,
@@ -25,7 +26,7 @@ import {
   type LastCheck,
 } from '../domain/balanceCheck';
 import type { Account, AccountClass, AccountId, BalanceCheck, TransactionId } from '../domain/entities';
-import { constraintViolation, notFound } from '../domain/errors';
+import { constraintViolation, notFound, validationError } from '../domain/errors';
 import { compareMoney, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoDate } from '../domain/time';
@@ -100,6 +101,8 @@ export function createBalanceCheckService(deps: {
         if (!account.ok) return account;
         const appBalance = await balanceOf(tx, accountId);
         if (compareMoney(appBalance, expectedAppBalance) !== 0) return err(constraintViolation('stale_write'));
+
+        if (!withinEntryBound(reportedBalance, 'balance')) return err(validationError('reportedBalance', 'amount_too_large'));
 
         const outcome = balanceCheckOutcome(account.value.class, appBalance, reportedBalance);
         const at = clock.nowTimestamp();

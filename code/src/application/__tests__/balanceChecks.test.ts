@@ -265,3 +265,25 @@ describe('prepare and the prompt rule (T-67, T-68)', () => {
     await consistent();
   });
 });
+
+describe('the cap on a checked balance (Phase 7 T02, OQ7-2)', () => {
+  const CAP = 99_999_999_999_999; // ₹9,99,99,99,99,999.99
+
+  test('the cap is taken and one paisa more is refused, writing nothing', async () => {
+    const before = await version();
+    for (const [id, app, reported] of [[bank, 1_000_000, CAP + 1], [card, -300_000, -CAP - 1]] as const) {
+      const refused = await s.balanceChecks.submit(id, paise(reported), paise(app));
+      expect(refused).toMatchObject({ ok: false, error: { field: 'reportedBalance', rule: 'amount_too_large' } });
+    }
+    expect(await version()).toBe(before);
+    unwrap(await s.balanceChecks.submit(bank, paise(CAP), paise(1_000_000)));
+    expect(await balance(bank)).toBe(CAP);
+    await consistent();
+  });
+
+  test('a fix larger than the cap is stored when both balances are within it', async () => {
+    const overdrawn = unwrap(await s.accounts.create({ name: 'Overdrawn', subtype: 'bank', openingBalance: paise(-500) }));
+    unwrap(await s.balanceChecks.submit(overdrawn, paise(CAP), paise(-500)));
+    expect(await balance(overdrawn)).toBe(CAP);
+  });
+});

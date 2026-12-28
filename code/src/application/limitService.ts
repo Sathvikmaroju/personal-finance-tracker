@@ -14,6 +14,7 @@ import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
 import type { AccountId, CategoryId, LimitId, TransactionId } from '../domain/entities';
 import { constraintViolation, notFound, validationError } from '../domain/errors';
+import { withinEntryBound } from '../domain/amountBounds';
 import { addDays } from '../domain/listing';
 import { isLimitEligible, limitOptions, limitRow, onTrack, withoutLimitOrder } from '../domain/metrics/limits';
 import { isQualifyingMonth, monthQuality } from '../domain/metrics/comparison';
@@ -139,6 +140,7 @@ export function createLimitService(deps: { db: SqlDatabase; writer: Writer; cloc
   /** `onExisting` decides what a category that already has a limit means: change it, or refuse. */
   async function save(categoryId: CategoryId, amount: Money, onExisting: 'update' | 'refuse'): Promise<Result<LimitId>> {
     if (!Number.isSafeInteger(amount) || amount <= 0) return err(validationError('amount', 'amount_positive'));
+    if (!withinEntryBound(amount, 'entry')) return err(validationError('amount', 'amount_too_large'));
     const written = await writer.run(async (tx) => {
       const category = (await categoryRepository(tx).getById(categoryId)) ?? null;
       if (category === null) return err(notFound('category', categoryId));

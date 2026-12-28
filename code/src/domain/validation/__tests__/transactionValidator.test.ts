@@ -403,3 +403,48 @@ describe('INV-03: a Spent or Received row has one account side', () => {
     expect(r).toMatchObject({ ok: true, value: { kind: 'move', categoryId: null } });
   });
 });
+
+describe('amount_too_large (Phase 7 T02, OQ7-2)', () => {
+  const ENTRY = 99_999_999_999; // ₹99,99,99,999.99
+  const BALANCE = 99_999_999_999_999; // ₹9,99,99,99,99,999.99
+  const bigParent = out({ id: 'tx-parent', amount: paise(ENTRY + 1) });
+
+  test.each<[string, (amount: number) => Transaction, number, Partial<TransactionValidationContext>]>([
+    ['out', (a) => out({ amount: paise(a) }), ENTRY, {}],
+    ['in', (a) => inTx({ amount: paise(a) }), ENTRY, {}],
+    ['back', (a) => back({ amount: paise(a) }), ENTRY, { backParent: bigParent }],
+    ['move', (a) => move({ amount: paise(a) }), BALANCE, {}],
+    ['start', (a) => start({ amount: paise(a) }), BALANCE, {}],
+  ])('a new %s row takes its cap and refuses one paisa more', (_kind, row, cap, extra) => {
+    expect(ruleOf(row(cap), extra)).toBeNull();
+    expect(validateTransaction(row(cap + 1), { ...ctx, ...extra })).toMatchObject({
+      ok: false,
+      error: { type: 'ValidationError', field: 'amount', rule: 'amount_too_large' },
+    });
+  });
+
+  test('a move takes more than the entry cap', () => {
+    expect(ruleOf(move({ amount: paise(ENTRY + 1) }))).toBeNull();
+  });
+
+  test('a new correction is derived from two balances, so it has no cap of its own', () => {
+    expect(ruleOf(correction({ amount: paise(BALANCE + 1) }))).toBeNull();
+  });
+
+  test('an edit that changes a correction amount takes the balance cap', () => {
+    const original = correction({ amount: paise(100) });
+    expect(ruleOf(correction({ amount: paise(BALANCE) }), { original })).toBeNull();
+    expect(ruleOf(correction({ amount: paise(BALANCE + 1) }), { original })).toBe('amount_too_large');
+  });
+
+  test('an edit may keep a stored amount over the cap (a restore applies no cap, PL7-20)', () => {
+    const original = out({ amount: paise(ENTRY + 1) });
+    expect(ruleOf(out({ amount: paise(ENTRY + 1), note: 'kept' }), { original })).toBeNull();
+    expect(ruleOf(out({ amount: paise(ENTRY + 2) }), { original })).toBe('amount_too_large');
+  });
+
+  test('an edit that changes the kind takes the cap of the new kind', () => {
+    const original = move({ id: 'tx-1', amount: paise(ENTRY + 1) });
+    expect(ruleOf(out({ amount: paise(ENTRY + 1) }), { original })).toBe('amount_too_large');
+  });
+});
