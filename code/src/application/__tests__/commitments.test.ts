@@ -124,6 +124,12 @@ const summary = async (id: CommitmentId) => (await bills.list()).find((b) => b.c
 const dates = (occ: readonly OccurrenceView[]) => occ.map((o) => o.dueDate);
 const rows = (occ: readonly StoredOccurrence[]) => occ.map((o) => [o.dueDate, o.status, o.expected]);
 const version = () => metaRepository(db).canonicalVersion();
+/** The database without `app_meta`, whose version moves on every write and Undo. */
+const dataDump = async () =>
+  (await canonicalDump(db))
+    .split('\n')
+    .filter((line) => !line.startsWith('app_meta\t'))
+    .join('\n');
 
 describe('create', () => {
   test('writes the bill and its first history row; list shows the current date upcoming', async () => {
@@ -668,6 +674,25 @@ describe('a bill write never takes the paid month of another bill (BD-75)', () =
     expect(await stored(move)).toEqual([]);
     expect(await stored(cloud)).toEqual([]);
   });
+
+  test('a category merge that lets a card-paid date take a free payment keeps the paid move bill paid', async () => {
+    const { card, move } = await cardAndMoveBill();
+    const fitness = unwrap(await s.categories.create({ name: 'Fitness', icon: 'other', kind: 'out' }));
+    const cloud = unwrap(await bills.create({ ...onCard(card), categoryId: fitness }));
+    // No Health bill takes it, so it is free until the merge gives it to the card-paid bill.
+    const free = await pay('2026-08-08', 500_000, { categoryId: health });
+    const paid = await settle(card, 1_500_000);
+    expect(await bills.billFor(paid)).toMatchObject({ commitmentId: move, dueDate: '2026-08-10' });
+    const dump = await dataDump();
+    unwrap(await s.categories.merge(fitness, health));
+    expect(await bills.billFor(free)).toMatchObject({ commitmentId: cloud, dueDate: '2026-08-08' });
+    expect(await bills.billFor(paid)).toMatchObject({ commitmentId: move, dueDate: '2026-08-10' });
+    expect((await summary(move)).overdue).toEqual([]);
+    expect(await stored(move)).toMatchObject([{ dueDate: '2026-08-10', status: 'matched', transactionId: paid, matchedAt: null }]);
+    unwrap(await s.undo.apply());
+    expect(await dataDump()).toBe(dump);
+    expect(await commitmentRepository(db).stored()).toEqual([]);
+  });
 });
 
 describe('BD-75 rules', () => {
@@ -805,5 +830,70 @@ describe('reads', () => {
     expect(row.current).toMatchObject({ dueDate: '2026-08-20', status: 'matched' });
     expect(row.next).toMatchObject({ dueDate: '2027-08-20' });
     expect(row.setAside).toEqual({ months: 12, perMonth: paise(100_000) });
+  });
+});
+
+describe('a category merge never takes the paid month of a bill (BD-75, BD-79)', () => {
+  /** Yoga (Health, due the 3rd) paid 27 Mar; Gym (Fitness, due the 12th) paid 5 Apr. Both matched by category, derived. */
+  async function twoPaidBills() {
+    const fitness = unwrap(await s.categories.create({ name: 'Fitness', icon: 'other', kind: 'out' }));
+    on('2026-04-01');
+    const yoga = unwrap(await bills.create(command({ name: 'Yoga', categoryId: health, expected: paise(150_000), nextDue: '2026-04-03' })));
+    const gym = unwrap(await bills.create(command({ name: 'Gym', categoryId: fitness, expected: paise(150_000), nextDue: '2026-04-12' })));
+    on('2026-04-20');
+    const yogaPaid = await pay('2026-03-27', 150_000, { categoryId: health });
+    const gymPaid = await pay('2026-04-05', 150_000, { categoryId: fitness });
+    return { fitness, yoga, gym, yogaPaid, gymPaid };
+  }
+
+  const figures = async () => {
+    const plan = await s.plan.plan();
+    return { promised: plan.promised.value, leftToSpend: plan.leftToSpend.value };
+  };
+
+  test('each bill keeps its payment, and Promised and Left to spend do not move', async () => {
+    const { fitness, yoga, gym, yogaPaid, gymPaid } = await twoPaidBills();
+    const before = await figures();
+    unwrap(await s.categories.merge(fitness, health));
+    expect(await figures()).toEqual(before);
+    expect(await bills.billFor(yogaPaid)).toEqual({ commitmentId: yoga, name: 'Yoga', dueDate: '2026-04-03', manual: false });
+    expect(await bills.billFor(gymPaid)).toEqual({ commitmentId: gym, name: 'Gym', dueDate: '2026-04-12', manual: false });
+    expect(await stored(yoga)).toMatchObject([{ dueDate: '2026-04-03', status: 'matched', transactionId: yogaPaid, matchedAt: null }]);
+    expect(await stored(gym)).toMatchObject([{ dueDate: '2026-04-12', status: 'matched', transactionId: gymPaid, matchedAt: null }]);
+  });
+
+  test('Undo restores the state before the merge, with no stored rows', async () => {
+    const { fitness } = await twoPaidBills();
+    const dump = await dataDump();
+    unwrap(await s.categories.merge(fitness, health));
+    expect(await commitmentRepository(db).stored()).toHaveLength(2);
+    unwrap(await s.undo.apply());
+    expect(await dataDump()).toBe(dump);
+    expect(await commitmentRepository(db).stored()).toEqual([]);
+  });
+
+  test('only the category bills of the two categories are stored: not a payee bill, not a third category', async () => {
+    const fitness = unwrap(await s.categories.create({ name: 'Fitness', icon: 'other', kind: 'out' }));
+    const club = await createOn('2026-08-01', { name: 'Club', categoryId: fitness, payeeName: 'Club', nextDue: '2026-08-05' });
+    const rent = await createOn('2026-08-01', { nextDue: '2026-08-10' });
+    const clubPaid = await pay('2026-08-05', 2_000_000, { categoryId: fitness, payeeName: 'Club' });
+    const rentPaid = await pay('2026-08-10', 2_000_000);
+    // A category bill of the target, so the merge has matches to store and must pick among the three.
+    const physio = await createOn('2026-08-01', { name: 'Physio', categoryId: health, expected: paise(150_000), nextDue: '2026-08-03' });
+    const physioPaid = await pay('2026-08-03', 150_000, { categoryId: health });
+    unwrap(await s.categories.merge(fitness, health));
+    expect(await stored(physio)).toMatchObject([{ dueDate: '2026-08-03', status: 'matched', transactionId: physioPaid }]);
+    expect(await stored(club)).toEqual([]);
+    expect(await stored(rent)).toEqual([]);
+    expect((await bill(club)).categoryId).toBe(health);
+    expect(await bills.billFor(clubPaid)).toMatchObject({ commitmentId: club, dueDate: '2026-08-05' });
+    expect(await bills.billFor(rentPaid)).toMatchObject({ commitmentId: rent, dueDate: '2026-08-10' });
+  });
+
+  test('a merge with no bills writes no bill rows', async () => {
+    const fitness = unwrap(await s.categories.create({ name: 'Fitness', icon: 'other', kind: 'out' }));
+    await pay('2026-08-05', 150_000, { categoryId: fitness });
+    unwrap(await s.categories.merge(fitness, health));
+    expect(await commitmentRepository(db).stored()).toEqual([]);
   });
 });

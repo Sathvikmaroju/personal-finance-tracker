@@ -19,7 +19,6 @@ import {
   amountChangeSnapshot,
   commitmentRepository,
   commitmentSnapshot,
-  occurrenceSnapshot,
 } from '../data/repositories/commitmentRepository';
 import { payeeRepository, payeeSnapshot } from '../data/repositories/payeeRepository';
 import { preferencesRepository } from '../data/repositories/preferencesRepository';
@@ -35,7 +34,6 @@ import {
   keepOtherMatches,
   linkCandidates,
   nextUnresolved,
-  type FreezePlan,
 } from '../domain/commitments/matching';
 import { firstDateOnOrAfter } from '../domain/commitments/schedule';
 import type { AccountId, CategoryId, CommitmentId, OccurrenceId, PayeeId, TransactionId } from '../domain/entities';
@@ -65,6 +63,7 @@ import {
 } from '../domain/validation/commitmentRules';
 import { BILL_DAYS_AHEAD, readBillState, type BillReadOptions, type BillState } from './billState';
 import { readPayeeNames, readSummaries, summaryOf, type CommitmentSummary } from './commitmentSummaries';
+import { freezeWrites, occurrenceWrite, type RowWrite } from './commitmentWrites';
 import type { UndoLabel, UndoService } from './undoService';
 
 /** The bill form. On an update, a missing `payeeName` or `accountId` keeps the stored one; `null` removes it. */
@@ -112,12 +111,6 @@ export interface CommitmentService {
  */
 const NOTHING_TO_WRITE: DomainError = constraintViolation('stale_write');
 
-/** One declared row change and the statement that makes it. */
-interface RowWrite {
-  change: RowChange;
-  write: (ex: SqlExecutor) => Promise<void>;
-}
-
 const billInsert = (c: Commitment): RowWrite => ({
   change: { table: 'commitments', id: c.id, before: null, after: commitmentSnapshot(c) },
   write: (ex) => commitmentRepository(ex).insert(c),
@@ -127,33 +120,6 @@ const billUpdate = (before: Commitment, after: Commitment): RowWrite => ({
   change: { table: 'commitments', id: before.id, before: commitmentSnapshot(before), after: commitmentSnapshot(after) },
   write: (ex) => commitmentRepository(ex).update(before, after),
 });
-
-/** A stored occurrence: `before` null inserts, `after` null deletes, else the row is changed in place. */
-function occurrenceWrite(before: StoredOccurrence | null, after: StoredOccurrence | null): RowWrite {
-  const id = (after ?? before)!.id;
-  return {
-    change: {
-      table: 'commitment_occurrences',
-      id,
-      before: before && occurrenceSnapshot(before),
-      after: after && occurrenceSnapshot(after),
-    },
-    write: (ex) => {
-      const repo = commitmentRepository(ex);
-      if (after === null) return repo.deleteStored(id);
-      return before === null ? repo.insertStored(after) : repo.updateStored(after);
-    },
-  };
-}
-
-function freezeWrites(plan: FreezePlan, stored: readonly StoredOccurrence[]): RowWrite[] {
-  const old = new Map(stored.map((s) => [s.id, s]));
-  return [
-    ...plan.remove.map((r) => occurrenceWrite(r, null)),
-    ...plan.update.map((r) => occurrenceWrite(old.get(r.id)!, r)),
-    ...plan.insert.map((r) => occurrenceWrite(null, r)),
-  ];
-}
 
 function historyInsert(h: AmountChange): RowWrite {
   return {

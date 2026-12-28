@@ -4,18 +4,24 @@
  * row a foreign-key action changes) in `otherRows`, so the Writer checks the change count and reads each row back.
  */
 import type { RowChange } from '../domain/changeSet';
+import { keepCategoryMatches } from '../domain/commitments/matching';
+import { accountRepository } from '../data/repositories/accountRepository';
 import { transactionRepository } from '../data/repositories/transactionRepository';
 import { categoryRepository, categorySnapshot, type CategoryRepository, type CategoryUsage } from '../data/repositories/categoryRepository';
 import { limitRepository } from '../data/repositories/limitRepository';
+import { preferencesRepository } from '../data/repositories/preferencesRepository';
 import { rowSnapshotRepository, type RowSnapshotRepository } from '../data/repositories/rowSnapshotRepository';
 import type { SqlDatabase, SqlExecutor } from '../data/sqlite/sqlDatabase';
 import type { Writer } from '../data/writer';
-import type { Category, CategoryId, CategoryKind, Transaction } from '../domain/entities';
+import type { Category, CategoryId, CategoryKind, OccurrenceId, Transaction } from '../domain/entities';
+import { addDays } from '../domain/listing';
 import { constraintViolation, notFound, referenceInUse } from '../domain/errors';
 import { paise, type Money } from '../domain/money';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { validateCategoryUpdate, validateNewCategory } from '../domain/validation/categoryRules';
+import { BILL_DAYS_AHEAD, readBillState } from './billState';
+import { freezeWrites, type RowWrite } from './commitmentWrites';
 import type { UndoService } from './undoService';
 
 export interface CategoryWithUsage extends Category {
@@ -133,6 +139,22 @@ async function planLimits(
   return { fate, moves, deletes, changes, sourceLimit, targetLimit };
 }
 
+/**
+ * BD-79: the rows that keep the paid months of the category bills of both categories, and of the card move bills. Read
+ * BEFORE the move, through the write slot.
+ */
+async function keepBillMatches(
+  tx: SqlExecutor,
+  deps: { clock: Clock; newId: IdGenerator },
+  categoryIds: readonly CategoryId[],
+): Promise<RowWrite[]> {
+  const { monthStartDay } = await preferencesRepository(tx).get();
+  const state = await readBillState(tx, { clock: deps.clock, monthStartDay }, { to: addDays(deps.clock.today(), BILL_DAYS_AHEAD) });
+  const accountsById = new Map((await accountRepository(tx).listAll()).map((a) => [a.id, a]));
+  const plan = keepCategoryMatches({ ...state, categoryIds, accountsById, newId: () => deps.newId() as OccurrenceId });
+  return freezeWrites(plan, state.stored);
+}
+
 export interface CategoryService {
   /** By display order, each with its transaction count. System categories are hidden unless `includeSystem` is true. */
   list(f?: { kind?: CategoryKind; includeSystem?: boolean }): Promise<CategoryWithUsage[]>;
@@ -158,7 +180,8 @@ export interface CategoryService {
    * One write (T-99): every transaction, payee usual category and commitment of the source moves to the target, the
    * limit follows Q-14 (the target keeps its limit; the source's moves when the target has none; with two, the
    * source's is deleted; a repeating target drops it, PL5-20), then the source is deleted. Offers Undo (BD-53; Q-14
-   * overrides doc 26 "not undoable").
+   * overrides doc 26 "not undoable"). The derived matches of the category bills of both categories are stored first
+   * (BD-79), so no paid month moves to another bill.
    * A system source is `system_category`; a system target `merge_into_system`; a target of the other kind
    * `merge_kind_mismatch`; the same ID twice `shape`.
    */
@@ -329,7 +352,9 @@ export function createCategoryService(deps: {
           if (before !== null) transactions.push({ before, after: { ...before, categoryId: targetId, updatedAt: at } });
         }
 
-        const rowChanges: RowChange[] = [];
+        // First, while every bill and payment still has its old category.
+        const billMatches = await keepBillMatches(tx, { clock, newId }, [sourceId, targetId]);
+        const rowChanges: RowChange[] = billMatches.map((r) => r.change);
         for (const id of await categories.payeeIdsUsing(sourceId)) {
           const before = await snapshots.get('payees', id);
           if (before !== null) rowChanges.push({ table: 'payees', id, before, after: { ...before, usual_category_id: targetId } });
@@ -358,6 +383,7 @@ export function createCategoryService(deps: {
             await repo.reassignCommitments(sourceId, targetId, at);
             for (const id of limits.moves) await repo.moveLimit(id, targetId, at);
             for (const id of limits.deletes) await repo.deleteLimit(id);
+            for (const row of billMatches) await row.write(ex);
             await repo.deleteById(sourceId);
             return { reassignedTransactions: transactions.length, reassignedBills: commitmentIds.length, limit: limits.fate };
           },

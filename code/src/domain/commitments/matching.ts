@@ -412,6 +412,26 @@ export function matchedRow(view: OccurrenceView, row: StoredOccurrence | null, n
 }
 
 /**
+ * The derived matches `wanted` names, as rows to store: an open stored row is matched in place; nothing is removed. A
+ * date that is already paid or skipped by a stored row is left as it is.
+ */
+function storeMatches(
+  i: { occurrences: readonly OccurrenceView[]; stored: readonly StoredOccurrence[]; newId: () => OccurrenceId },
+  wanted: (o: OccurrenceView, transactionId: TransactionId) => boolean,
+): FreezePlan {
+  const rows = new Map(i.stored.map((s) => [slotKey(s.commitmentId, s.dueDate), s]));
+  const insert: StoredOccurrence[] = [];
+  const update: StoredOccurrence[] = [];
+  for (const o of i.occurrences) {
+    if (o.transactionId === null) continue;
+    const row = rows.get(slotKey(o.commitmentId, o.dueDate));
+    if ((row && row.status !== 'upcoming') || !wanted(o, o.transactionId)) continue;
+    (row ? update : insert).push(matchedRow(o, row ?? null, i.newId));
+  }
+  return { insert, update, remove: [] };
+}
+
+/**
  * BD-75: a bill write must not take a paid month from ANOTHER bill. A derived match is stored first when the new
  * state could take its payment away: the key of the written bill covers it (which includes a payee it newly names,
  * H3), or it is a move into a card. A card's amount due follows the card-paid bills, and any bill write can change
@@ -430,20 +450,33 @@ export function keepOtherMatches(i: {
 }): FreezePlan {
   const bills = new Map(i.commitments.map((c) => [c.id, c]));
   const payments = new Map(i.candidates.map((t) => [t.id, t]));
-  const rows = new Map(i.stored.map((s) => [slotKey(s.commitmentId, s.dueDate), s]));
-  const insert: StoredOccurrence[] = [];
-  const update: StoredOccurrence[] = [];
-  for (const o of i.occurrences) {
-    if (o.commitmentId === i.after.id || o.transactionId === null) continue;
-    const row = rows.get(slotKey(o.commitmentId, o.dueDate));
-    if (row && row.status !== 'upcoming') continue;
-    const payment = payments.get(o.transactionId)!;
-    const owner = bills.get(o.commitmentId)!;
-    const covered = i.after.isActive && hasBillKey(i.after, payment);
-    if (!covered && !byCardTest(i.accountsById, owner)) continue;
-    (row ? update : insert).push(matchedRow(o, row ?? null, i.newId));
-  }
-  return { insert, update, remove: [] };
+  return storeMatches(i, (o, transactionId) => {
+    if (o.commitmentId === i.after.id) return false;
+    const covered = i.after.isActive && hasBillKey(i.after, payments.get(transactionId)!);
+    return covered || byCardTest(i.accountsById, bills.get(o.commitmentId)!);
+  });
+}
+
+/**
+ * BD-79: a category merge re-keys bills and payments together, so category bills of the two categories could trade
+ * payments. Their derived matches are stored first. An open date of theirs can then take a free payment of the other
+ * category, which lowers what a card owes if the card pays it, so every card move match is stored too (as BD-75).
+ * With no such category bill the merge changes no match. `occurrences` come from every bill resolved BEFORE the move.
+ */
+export function keepCategoryMatches(i: {
+  categoryIds: readonly CategoryId[];
+  commitments: readonly Commitment[];
+  occurrences: readonly OccurrenceView[];
+  stored: readonly StoredOccurrence[];
+  accountsById: ReadonlyMap<AccountId, Account>;
+  newId: () => OccurrenceId;
+}): FreezePlan {
+  const merged = new Set(
+    i.commitments.filter((c) => byCategory(c) && i.categoryIds.includes(c.categoryId!)).map((c) => c.id),
+  );
+  if (merged.size === 0) return { insert: [], update: [], remove: [] };
+  const bills = new Map(i.commitments.map((c) => [c.id, c]));
+  return storeMatches(i, (o) => merged.has(o.commitmentId) || byCardTest(i.accountsById, bills.get(o.commitmentId)!));
 }
 
 /**

@@ -58,3 +58,11 @@ checks only the failed screen load and the panel that opens after Retry.
 
 `billSummaries` is an option and not a field of every report, because `billReads.characterization.test.ts` pins a
 digest of the whole `plan()` result.
+
+## Category merge keeps bill matches
+
+Whole-phase review, MEDIUM. `CategoryService.merge` moved bills and payments before it resolved bill state, so automatic matches reshuffled (a paid month turned overdue and Left to spend dropped).
+
+- Fix: inside the write slot, before the move, the merge resolves every bill and stores each derived match of a category bill of the source or target category as `matched` with no `matchedAt` (`keepCategoryMatches`, `domain/commitments/matching.ts`, BD-79). The rows are declared in the merge write, so Undo removes them and INV-08 is re-asserted.
+- Tests: `application/__tests__/commitments.test.ts`, "a category merge never takes the paid month of a bill". RED first: Promised went from 0 to 150000 paise on merge.
+- Card move bills (data-safety review): an open card-paid date can take a free payment of the other category, which lowers the card's amount due. The merge therefore also stores the derived card move matches, as BD-75 does. The amount due itself still drops, because that date is now paid. RED first: the paid card move bill lost its payment.
