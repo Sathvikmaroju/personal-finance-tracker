@@ -1,6 +1,6 @@
-# Browser scenarios (commit gate, owner rule 2026-12-28)
+# Browser scenarios (phase-close check, owner rule 2026-12-28)
 
-Every commit on `feat/app-build` needs three greens: `npm run check` exit 0, an approving code review, and this browser check. One browser agent at a time (one browser).
+Run at every phase close, after the reviews and green checks and before sign-off. Per-task commits do not run it (owner, 2026-12-28). One browser agent at a time (one browser).
 
 ## How to run
 
@@ -32,7 +32,6 @@ Every commit on `feat/app-build` needs three greens: `npm run check` exit 0, an 
 16. Home: Left to spend card and its sheet; Promised equals a hand sum of unpaid bills, card dues and set-aside (Task 17).
 - Later: Plan hub and buffer, bills list, bill form, bill screen (link, skip, turn off), limits screens, Settings rows, transaction detail "Bill" row, Plan tab.
 
-## Scope per commit
+## Scope
 
-- Every commit runs ALL groups built so far (owner: "test all scenarios"), plus the task's new group. A domain-only task with no UI change still runs them, as a regression check.
-- A phase close runs all groups again on the final tree.
+- Each phase close runs ALL groups built so far, on the final tree.
