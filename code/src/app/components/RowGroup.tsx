@@ -1,5 +1,5 @@
-import { Children, Fragment, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Children, Fragment, type ReactNode, type RefObject } from 'react';
+import { Pressable, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { useNarrowLayout } from '../useNarrowLayout';
 import { Icon } from './Icon';
@@ -58,6 +58,8 @@ type RowProps = {
   checked?: boolean;
   titleWeight?: '500' | '600';
   minHeight?: number;
+  /** For a pressable row that opens a sheet: focus returns here on close (doc 25 §8). */
+  rowRef?: RefObject<HostInstance | null>;
 };
 
 /**
@@ -81,6 +83,7 @@ export function Row({
   checked,
   titleWeight = '500',
   minHeight = 56,
+  rowRef,
 }: RowProps) {
   const { colors, type, space } = useTheme();
   const label = accessibilityLabel ?? [title, sub, amountLabel ?? amount].filter(Boolean).join(', ');
@@ -142,6 +145,7 @@ export function Row({
   }
   return (
     <Pressable
+      ref={rowRef}
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={checked === undefined ? undefined : { checked }}

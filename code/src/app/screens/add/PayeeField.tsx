@@ -17,6 +17,8 @@ type Props = {
    * The caller decides whether the payee's usual category fits the entry (G-33).
    */
   onChange: (name: string, known: Payee | null) => void;
+  /** The add sheet asks "Who did you pay?"; the bill form has its own example. */
+  placeholder?: string;
   /** Rendered between the payee input and the chip row (prototype 664-672: Payee, Note, then the chips). */
   children?: ReactNode;
 };
@@ -31,7 +33,7 @@ const sameName = (a: string, b: string) => normalizePayeeName(a) === normalizePa
  * payees. From three typed characters the row shows the payees that start with the text, most used first, and the
  * count is announced. A payee typed in full (any case) counts as a known payee, so its usual category can fill in.
  */
-export function PayeeField({ value, recent, onChange, children }: Props) {
+export function PayeeField({ value, recent, onChange, placeholder = 'Who did you pay?', children }: Props) {
   const { colors, type, space } = useTheme();
   const services = useServices();
   const [found, setFound] = useState<{ for: string; payees: readonly Payee[] }>({ for: '', payees: [] });
@@ -74,7 +76,7 @@ export function PayeeField({ value, recent, onChange, children }: Props) {
     <View style={{ gap: space[8] }}>
       <TextField
         label="Payee"
-        placeholder="Who did you pay?"
+        placeholder={placeholder}
         value={value}
         accessibilityState={{ expanded: typing && chips.length > 0 }}
         onChangeText={(text) => onChange(text, recent.find((p) => sameName(p.name, text)) ?? null)}
