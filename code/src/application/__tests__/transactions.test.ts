@@ -108,6 +108,8 @@ async function promisedAndLeft() {
     commitments,
     occurrences,
     cardDues: [],
+    cards: [],
+    today: clock.today(),
     horizon: '2026-08-31',
     activeBills: commitments.filter((c) => c.isActive).length,
     anyCardOwing: false,

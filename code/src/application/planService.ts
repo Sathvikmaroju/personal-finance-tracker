@@ -145,6 +145,8 @@ export function createPlanService(deps: {
       commitments: state.commitments,
       occurrences: state.occurrences,
       cardDues: dues,
+      cards,
+      today,
       horizon: period.end,
       activeBills: active.length,
       anyCardOwing: owed.anyOwing,
@@ -195,8 +197,9 @@ export function createPlanService(deps: {
         commitments: r.state.commitments,
         periodStart: r.period.start,
       });
+      const noDueDayKeys = new Set(sheet.noDueDay.map((c) => dateKey(c.commitmentId, c.dueDate)));
       // The items are by due date, so the first plain bill is the oldest one counted.
-      const oldest = r.promised.items.find((i) => i.kind === 'bill');
+      const oldest = r.promised.items.find((i) => i.kind === 'bill' && !noDueDayKeys.has(dateKey(i.commitmentId, i.dueDate)));
       const bills: Line = {
         key: 'bills',
         ref: 'bills',
@@ -205,6 +208,10 @@ export function createPlanService(deps: {
         ...(oldest === undefined ? {} : { date: oldest.dueDate }),
         drillQuery: null,
       };
+      // BD-76: the same lines as in the Promised panel.
+      const noDueDay = r.promised.items
+        .filter((i) => i.kind === 'bill' && noDueDayKeys.has(dateKey(i.commitmentId, i.dueDate)))
+        .map(promisedLine);
       const moves = sheet.moves.map((m): Line => {
         const unpaid = r.promised.items.find((i) => i.kind === 'move' && i.commitmentId === m.commitmentId && i.dueDate === m.dueDate);
         return {
@@ -227,7 +234,7 @@ export function createPlanService(deps: {
           drillQuery: null,
         }),
       );
-      return [bills, ...moves, ...cards];
+      return [bills, ...noDueDay, ...moves, ...cards];
     };
     return [
       line('available', left.available),

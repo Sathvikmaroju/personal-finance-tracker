@@ -1,5 +1,5 @@
 /**
- * Card dues (Phase 5 Task 5; PL5-6, PL5-30, P5-12, D-20, P1-12a, FX-06, BD-01). Every figure is a literal.
+ * Card dues (Phase 5 Task 5; PL5-6, PL5-30, BD-76, P5-12, D-20, P1-12a, FX-06, BD-01). Every figure is a literal.
  */
 import type { Account, AccountId, CommitmentId } from '../../entities';
 import { paise, ZERO_MONEY, type Money } from '../../money';
@@ -173,13 +173,14 @@ describe('cardDues', () => {
     expect([dueOn(25), dueOn(31), dueOn(1), dueOn(24)]).toEqual(['2026-12-25', '2026-12-31', '2027-01-01', '2027-01-24']);
   });
 
-  test('P1-12, L1: card-paid bills from the period start to the due day count; later and earlier ones do not', () => {
+  test('P1-12, BD-76: open card-paid bills after the previous due day, to this one, count', () => {
     const [due] = cardDues(
       input({
         owedNow: new Map([['card', rs(1000)]]),
         owedAt: () => rs(1000),
         commitments: [bill('net', 'card'), bill('other', 'card2')],
         occurrences: [
+          occurrence('net', '2026-08-10', rs(9000), 'overdue'),
           occurrence('net', '2026-08-31', rs(1), 'overdue'),
           occurrence('net', '2026-09-01', rs(20), 'overdue'),
           occurrence('net', '2026-09-10', rs(300)),
@@ -190,7 +191,73 @@ describe('cardDues', () => {
         ],
       }),
     );
-    expect(due).toMatchObject({ amountDue: rs(1320), counted: rs(1320) });
+    expect(due).toMatchObject({ amountDue: rs(1321), counted: rs(1321) });
+  });
+
+  test('BD-76: an older date that is linked, skipped or of a turned-off bill (matched) adds nothing', () => {
+    const [due] = cardDues(
+      input({
+        owedNow: new Map([['card', rs(1000)]]),
+        owedAt: () => rs(1000),
+        commitments: [bill('net', 'card')],
+        occurrences: [occurrence('net', '2026-08-15', rs(500), 'matched'), occurrence('net', '2026-08-25', rs(500), 'skipped')],
+      }),
+    );
+    expect(due).toMatchObject({ amountDue: rs(1000), counted: rs(1000) });
+  });
+
+  describe('BD-76: an unrecorded charge counts once, in the first card due on or after its date', () => {
+    const run = (dueDate: string, payments: MatchCandidate[] = []) =>
+      cardDues(
+        input({
+          owedAt: () => rs(1000),
+          payments,
+          commitments: [bill('net', 'card')],
+          occurrences: [occurrence('net', dueDate, rs(5000), 'overdue')],
+        }),
+      )[0];
+
+    test('after the previous due day and before the period start: in this due, once', () => {
+      expect(run('2026-08-11')).toMatchObject({ amountDue: rs(6000), paid: null });
+      expect(
+        cardDues(
+          input({
+            owedNow: new Map([['card', rs(1000)]]),
+            owedAt: () => rs(1000),
+            commitments: [bill('net', 'card')],
+            occurrences: [occurrence('net', '2026-08-15', rs(5000), 'overdue')],
+          }),
+        )[0].counted,
+      ).toBe(rs(6000));
+    });
+
+    test('a payment that includes it pays the due, and nothing extra is counted', () => {
+      expect(run('2026-08-15', [pay('t', '2026-09-10', rs(6000))])).toMatchObject({ paid: { transactionId: 't' }, counted: ZERO_MONEY });
+    });
+
+    test('on or before the previous due day: it was the earlier statement’s, and is not counted again', () => {
+      expect(run('2026-08-10')).toMatchObject({ amountDue: rs(1000), counted: ZERO_MONEY });
+    });
+
+    // Netflix, Rs 649 by card on the 3rd, card due on the 15th, never recorded.
+    test.each([
+      ['2026-09-08', '2026-09-15'],
+      ['2026-10-08', '2026-10-15'],
+    ])('on %s: one month of the charge, and nothing once the statement is paid', (today, dueDate) => {
+      const netflix = ['2026-07-03', '2026-08-03', '2026-09-03', '2026-10-03'].map((d) => occurrence('net', d, rs(649), 'overdue'));
+      const due = (payments: MatchCandidate[]) =>
+        cardDues(
+          input({
+            cards: [card('card', 15)],
+            period: periodRange('this', today, 1),
+            payments,
+            commitments: [bill('net', 'card')],
+            occurrences: netflix,
+          }),
+        )[0];
+      expect(due([])).toMatchObject({ dueDate, amountDue: rs(649), counted: rs(649) });
+      expect(due([pay('t', dueDate, rs(649))])).toMatchObject({ paid: { transactionId: 't' }, counted: ZERO_MONEY });
+    });
   });
 
   test('a card in credit counts only the unpaid card-paid bills', () => {
@@ -204,9 +271,10 @@ describe('cardDues', () => {
     expect(due.counted).toBe(rs(500));
   });
 
-  test('unpaidCardPaid sums only open dates inside the range', () => {
+  test('unpaidCardPaid sums only open dates after the first date, up to the second', () => {
     const views = [occurrence('a', '2026-09-01', rs(1)), occurrence('a', '2026-09-02', rs(2), 'dueNow'), occurrence('a', '2026-09-03', rs(4))];
-    expect(unpaidCardPaid(views, '2026-09-01', '2026-09-02')).toBe(rs(3));
+    expect(unpaidCardPaid(views, '2026-08-31', '2026-09-02')).toBe(rs(3));
+    expect(unpaidCardPaid(views, '2026-09-01', '2026-09-02')).toBe(rs(2));
   });
 });
 
@@ -228,14 +296,19 @@ describe('what a card owed at the end of a date (PL5-29, the card test’s input
     const amount = cardAmountDueFor({
       cardId: 'c',
       dueDate: '2026-08-20',
-      periodStart: '2026-08-01',
+      previousDue: '2026-07-20',
       owedAt,
       payments: [
         { id: 'p' as never, kind: 'move', date: '2026-08-18', amount: rs(1000), payeeId: null, categoryId: null, fromAccountId: 'bank', toAccountId: 'c' },
       ],
-      cardPaid: [occurrence('net', '2026-08-05', rs(500)), occurrence('gym', '2026-08-25', rs(700))],
+      cardPaid: [
+        occurrence('net', '2026-07-20', rs(9000)),
+        occurrence('net', '2026-07-25', rs(50)),
+        occurrence('net', '2026-08-05', rs(500)),
+        occurrence('gym', '2026-08-25', rs(700)),
+      ],
     });
-    expect(amount).toBe(rs(4500));
+    expect(amount).toBe(rs(4550));
   });
 });
 

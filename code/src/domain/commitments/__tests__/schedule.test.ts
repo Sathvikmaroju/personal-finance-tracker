@@ -3,7 +3,7 @@
  */
 import { periodRange } from '../../periods';
 import type { Cadence } from '../../planning';
-import { dayInPeriod, firstDateOnOrAfter, isDueNowWindow, scheduleDates } from '../schedule';
+import { dayInPeriod, firstDateOnOrAfter, isDueNowWindow, scheduleDates, previousDueDate } from '../schedule';
 
 const bill = (anchor: string, cadence: Cadence = 'monthly') => ({ anchor, cadence });
 const made = (date: string) => ({ createdAt: `${date}T12:00:00+05:30` });
@@ -105,4 +105,10 @@ describe('dayInPeriod (BD-01)', () => {
   test('a period over the year end', () => {
     expect(dayInPeriod(5, { start: '2026-12-25', end: '2027-01-24' })).toBe('2027-01-05');
   });
+});
+
+test('previousDueDate: the month before, on the due day, clamped to a short month (BD-01)', () => {
+  expect(previousDueDate('2026-09-30', 31)).toBe('2026-08-31');
+  expect(previousDueDate('2026-03-30', 30)).toBe('2026-02-28');
+  expect(previousDueDate('2027-01-10')).toBe('2026-12-10');
 });

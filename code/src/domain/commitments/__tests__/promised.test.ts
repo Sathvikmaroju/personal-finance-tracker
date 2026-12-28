@@ -1,5 +1,5 @@
 /**
- * Promised and Left to spend (Phase 5 Task 8; M-12, M-13, D-20, FX-07, FX-28; PL5-14, PL5-15, PL5-16, PL5-30).
+ * Promised and Left to spend (Phase 5 Task 8; M-12, M-13, D-20, FX-07, FX-28; PL5-14, PL5-15, PL5-16, PL5-30, BD-76).
  * D-05 (private accounts count) holds by construction: no input here names an account of a bill.
  * The inputs are built by hand, and every amount is a literal in paise. The period is September 2026.
  */
@@ -11,11 +11,13 @@ import { leftToSpend, promised, sheetLines, type SheetLines } from '../promised'
 const rs = (rupees: number) => paise(rupees * 100);
 const PERIOD_START = '2026-09-01';
 const HORIZON = '2026-09-30';
+const TODAY = '2026-09-16';
 
-type Bill = Pick<Commitment, 'id' | 'kind' | 'isActive'>;
+type Bill = Pick<Commitment, 'id' | 'kind' | 'isActive' | 'accountId' | 'toAccountId'>;
 const id = (name: string) => name as CommitmentId;
-const out = (name: string, isActive = true): Bill => ({ id: id(name), kind: 'out', isActive });
-const move = (name: string, isActive = true): Bill => ({ id: id(name), kind: 'move', isActive });
+const out = (name: string, isActive = true, accountId = 'bank'): Bill => ({ id: id(name), kind: 'out', isActive, accountId, toAccountId: null });
+const move = (name: string, isActive = true, toAccountId = 'outside'): Bill => ({ id: id(name), kind: 'move', isActive, accountId: 'bank', toAccountId });
+const noDueDay = [{ id: 'hdfc', dueDay: null }];
 
 function occ(
   name: string,
@@ -54,6 +56,7 @@ interface Case {
   commitments?: readonly Bill[];
   occurrences?: readonly OccurrenceView[];
   cardDues?: readonly CardDue[];
+  cards?: readonly { id: string; dueDay: number | null }[];
   activeBills?: number;
   anyCardOwing?: boolean;
 }
@@ -65,6 +68,8 @@ function calc(c: Case): Promised {
     commitments,
     occurrences: c.occurrences ?? [],
     cardDues: c.cardDues ?? [],
+    cards: c.cards ?? [],
+    today: TODAY,
     horizon: HORIZON,
     activeBills: c.activeBills ?? commitments.filter((b) => b.isActive).length,
     anyCardOwing: c.anyCardOwing ?? false,
@@ -128,12 +133,58 @@ describe('promised: cards (D-20, P1-12, PL5-30)', () => {
     expect(p.items).toEqual([{ kind: 'card', accountId: 'hdfc', dueDate: '2026-09-15', amount: rs(4_649) }]);
   });
 
-  test('L1: an unpaid card-paid occurrence from last period is not an item', () => {
+  test('BD-76: a card with a due day holds its card-paid dates; an older one is never an item', () => {
     const p = calc({
-      commitments: [out('netflix')],
+      commitments: [out('netflix', true, 'hdfc')],
       occurrences: [occ('netflix', '2026-08-03', 649, 'overdue', { cardPaid: true })],
+      cards: [{ id: 'hdfc', dueDay: 15 }],
     });
-    expect(p.total).toBe(rs(0));
+    expect(p.items).toEqual([]);
+  });
+
+  test('BD-76: a card with no due day has no due, so each open card-paid date up to today is its own item', () => {
+    const p = calc({
+      commitments: [out('netflix', true, 'hdfc')],
+      occurrences: [
+        occ('netflix', '2026-08-03', 649, 'overdue', { cardPaid: true }),
+        occ('netflix', '2026-09-03', 649, 'overdue', { cardPaid: true }),
+        occ('netflix', TODAY, 100, 'upcoming', { cardPaid: true }),
+        occ('netflix', '2026-09-17', 649, 'upcoming', { cardPaid: true }),
+      ],
+      cards: noDueDay,
+    });
+    expect(p.items.map((i) => [i.kind, i.dueDate, i.kind === 'card' ? null : i.status, i.amount])).toEqual([
+      ['bill', '2026-08-03', 'overdue', rs(649)],
+      ['bill', '2026-09-03', 'overdue', rs(649)],
+      ['bill', TODAY, 'upcoming', rs(100)],
+    ]);
+  });
+
+  test('BD-76: a card an active move bill pays holds its card-paid dates inside that bill', () => {
+    const rows = [
+      occ('netflix', '2026-08-03', 649, 'overdue', { cardPaid: true }),
+      occ('card-bill', '2026-09-20', 8_000),
+    ];
+    const run = (moveOn: boolean) =>
+      calc({
+        commitments: [out('netflix', true, 'hdfc'), move('card-bill', moveOn, 'hdfc')],
+        occurrences: moveOn ? rows : rows.slice(0, 1),
+        cards: noDueDay,
+      }).total;
+    expect(run(true)).toBe(rs(8_000));
+    expect(run(false)).toBe(rs(649));
+  });
+
+  test('BD-76: a linked, skipped or turned-off (matched) card-paid date never counts', () => {
+    const p = calc({
+      commitments: [out('netflix', true, 'hdfc'), out('old', false, 'hdfc')],
+      occurrences: [
+        occ('netflix', '2026-07-03', 649, 'matched', { cardPaid: true }),
+        occ('netflix', '2026-08-03', 649, 'skipped', { cardPaid: true }),
+        occ('old', '2026-08-04', 900, 'matched', { cardPaid: true, transactionId: null }),
+      ],
+      cards: noDueDay,
+    });
     expect(p.items).toEqual([]);
   });
 
@@ -240,7 +291,7 @@ describe('sheetLines (FX-07, PL5-14, PL5-15)', () => {
   const lines = (p: Promised) =>
     sheetLines(p, occurrences, cardDues, HORIZON, { commitments, periodStart: PERIOD_START });
   const sumLines = (s: SheetLines) =>
-    sumMoney([s.bills.amount, ...s.moves.map((l) => l.amount), ...s.cards.map((l) => l.amount)]);
+    sumMoney([s.bills.amount, ...[...s.noDueDay, ...s.moves, ...s.cards].map((l) => l.amount)]);
 
   test('the lines sum to Promised exactly', () => {
     const p = calc({ commitments, occurrences, cardDues });
@@ -288,8 +339,21 @@ describe('sheetLines (FX-07, PL5-14, PL5-15)', () => {
     ]);
   });
 
+  test('BD-76: a card-paid item of a card with no due day has a line of its own, outside the "bills" line', () => {
+    const bills = [out('rent'), out('netflix', true, 'hdfc')];
+    const rows = [
+      occ('netflix', '2026-08-03', 649, 'overdue', { cardPaid: true }),
+      occ('rent', '2026-09-02', 22_000, 'overdue'),
+    ];
+    const p = calc({ commitments: bills, occurrences: rows, cards: noDueDay });
+    const s = sheetLines(p, rows, [], HORIZON, { commitments: bills, periodStart: PERIOD_START });
+    expect(s.noDueDay).toEqual([{ commitmentId: 'netflix', dueDate: '2026-08-03', amount: rs(649) }]);
+    expect(s.bills).toEqual({ amount: rs(22_000), count: 1 });
+    expect(p.total).toBe(rs(22_649));
+  });
+
   test('with nothing entered it holds the empty bills line only', () => {
     const none = sheetLines(calc({}), [], [], HORIZON, { commitments: [], periodStart: PERIOD_START });
-    expect(none).toEqual({ bills: { amount: rs(0), count: 0 }, moves: [], cards: [] });
+    expect(none).toEqual({ bills: { amount: rs(0), count: 0 }, noDueDay: [], moves: [], cards: [] });
   });
 });

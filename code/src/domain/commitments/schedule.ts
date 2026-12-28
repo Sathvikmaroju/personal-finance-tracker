@@ -57,6 +57,11 @@ export function isDueNowWindow(
   return due < created && today <= periodRange('this', created, monthStartDay).end;
 }
 
+/** A card's due date before `due`: `day` in the month before (BD-01). A move bill to a card gives no `day`: its own. */
+export function previousDueDate(due: IsoDate, day = Number(due.slice(8))): IsoDate {
+  return dateInMonth(monthIndex(due) - 1, day);
+}
+
 /** The date inside a one-month period that falls on `day`, for card due days (BD-01: 29-31 clamp to month end). */
 export function dayInPeriod(day: number, range: PeriodRange): IsoDate {
   const startMonth = monthIndex(range.start);

@@ -246,6 +246,8 @@ describe('readBillState', () => {
         commitments: state.commitments,
         occurrences: state.occurrences,
         cardDues: [],
+        cards: [],
+        today: '2026-08-16',
         horizon: '2026-08-31',
         activeBills: 1,
         anyCardOwing: true,

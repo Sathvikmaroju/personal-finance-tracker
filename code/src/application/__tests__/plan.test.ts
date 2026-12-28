@@ -108,7 +108,7 @@ const total = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 /** available − every line of money going out − buffer = left, on the Left to spend panel. */
 function expectSheetToAdd(panel: ExplanationPanel) {
   const of = (ref: string) => total(panel.lines.filter((l) => l.ref === ref).map((l) => l.amount!));
-  expect(of('available') - of('bills') - of('move') - of('card') - of('buffer')).toBe(of('left'));
+  expect(of('available') - of('bills') - of('bill') - of('move') - of('card') - of('buffer')).toBe(of('left'));
 }
 
 describe('the base month', () => {
@@ -249,6 +249,90 @@ describe('the base month', () => {
     const sheet = await s.plan.panel('leftToSpend');
     expect(sheet.lines[3]).toEqual({ key: card, ref: 'card', amount: 0, date: '2026-08-16', status: 'paid', drillQuery: null });
     expectSheetToAdd(sheet);
+  });
+
+  /** Paid by the card on the 25th, first due in July and never recorded: the August due of the card holds July's. */
+  const cloud = (expected = rs(500)) =>
+    bill(idFor(12), {
+      name: 'Cloud',
+      categoryId: cat('Health'),
+      accountId: card,
+      expected,
+      anchor: '2026-07-25',
+      createdAt: '2026-06-01T09:00:00+05:30',
+    });
+
+  test('BD-76: an unrecorded card-paid date after the previous card due is in this one, once', async () => {
+    await insert(cloud());
+    const home = await s.plan.home();
+    expect(home.promised.value).toBe(rs(13500));
+    expect(home.leftToSpend.value).toBe(rs(34500)); // 50,000 - 13,500 - 2,000
+    const promised = await s.plan.panel('promised');
+    expect(promised.lines.map((l) => [l.key, l.ref, l.amount])).toEqual([
+      [`${SIP}|2026-08-10`, 'move', rs(5000)],
+      [card, 'card', rs(8500)],
+    ]);
+    expectSheetToAdd(await s.plan.panel('leftToSpend'));
+
+    // The statement is paid: nothing of it is promised again, though July's date stays open.
+    await move('2026-08-16', rs(8000), card);
+    expect((await s.plan.home()).promised.value).toBe(rs(5000));
+    const paid = await s.plan.panel('leftToSpend');
+    expect(paid.lines.find((l) => l.ref === 'card')).toMatchObject({ amount: 0, status: 'paid' });
+    expectSheetToAdd(paid);
+  });
+
+  const cardPayment = () =>
+    bill(idFor(6), { name: 'Card payment', kind: 'move', categoryId: null, toAccountId: card, expected: rs(8000), anchor: '2026-08-20' });
+
+  test('BD-76: a move bill to the card holds its card-paid dates; they are never added on top', async () => {
+    await insert(cloud());
+    await insert(cardPayment());
+    const home = await s.plan.home();
+    expect(home.promised.value).toBe(rs(13000));
+    expect(home.leftToSpend.value).toBe(rs(35000));
+    for (const id of ['promised', 'leftToSpend'] as const) {
+      const panel = await s.plan.panel(id);
+      expect(panel.lines.filter((l) => l.commitmentId === idFor(12))).toEqual([]);
+    }
+    expectSheetToAdd(await s.plan.panel('leftToSpend'));
+  });
+
+  test('PL5-29, BD-76: the move bill’s card test counts the dates after the previous due date', async () => {
+    await insert(cloud(rs(4000)));
+    await insert(cardPayment());
+    // 8,000 owed and July's 4,000: 12,000 pays it, which is outside the band of 8,000 alone.
+    await move('2026-08-16', rs(12000), card);
+    expect((await s.plan.home()).promised.value).toBe(rs(5000));
+  });
+
+  test('BD-76: a card with no due day: each card-paid date up to today is its own item and sheet line', async () => {
+    await db.run('UPDATE accounts SET due_day = NULL WHERE id = ?', [card]);
+    await insert(cloud());
+    clock.set('2026-08-26T12:00:00+05:30');
+    const home = await s.plan.home();
+    // The SIP, Cloud of July and August, and August's internet.
+    expect(home.promised.value).toBe(rs(7000));
+    expect(home.leftToSpend.value).toBe(rs(41000));
+    const line = (id: CommitmentId, dueDate: string, amount: Money) => ({
+      key: `${id}|${dueDate}`,
+      commitmentId: id,
+      ref: 'bill',
+      amount,
+      date: dueDate,
+      status: 'overdue',
+      drillQuery: null,
+    });
+    const lines = [line(idFor(12), '2026-07-25', rs(500)), line(NET, '2026-08-25', rs(1000)), line(idFor(12), '2026-08-25', rs(500))];
+    const own = (panel: ExplanationPanel) => panel.lines.filter((l) => l.ref === 'bill');
+    expect(own(await s.plan.panel('promised'))).toEqual(lines);
+    const sheet = await s.plan.panel('leftToSpend');
+    expect(own(sheet)).toEqual(lines);
+    expect(sheet.lines[1]).toEqual({ key: 'bills', ref: 'bills', amount: 0, count: 0, drillQuery: null });
+    expectSheetToAdd(sheet);
+
+    unwrap(await s.commitments.skip(idFor(12), '2026-07-25'));
+    expect((await s.plan.home()).promised.value).toBe(rs(6500));
   });
 
   test('a move bill to the card is its due: never counted twice (PL5-6); off, the card has its own due again', async () => {

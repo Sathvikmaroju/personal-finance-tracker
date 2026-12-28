@@ -1,6 +1,6 @@
 /**
- * Card dues (Phase 5 Task 5; PL5-6, PL5-30, P5-12, D-20, P1-12a, FX-06, BD-01). A card with an active move bill has no
- * due of its own: the bill is its due.
+ * Card dues (Phase 5 Task 5; PL5-6, PL5-30, BD-76, P5-12, D-20, P1-12a, FX-06, BD-01). A card with an active move bill has no
+ * due of its own: the bill is its due. An unrecorded card-paid charge counts once, in the first due on or after its date.
  */
 import { balancesFromInputs, type BalanceInput } from '../balance';
 import type { Account, AccountId } from '../entities';
@@ -17,17 +17,20 @@ import {
 } from '../planning';
 import type { IsoDate } from '../time';
 import { bestPayment, isOpen, movesInto } from './matching';
-import { dayInPeriod } from './schedule';
+import { dayInPeriod, previousDueDate } from './schedule';
 
-/** P5-12: owed at D − 1, with the payments of D − 5 to D − 1 added back, plus the unpaid card-paid bills up to D. */
+/** P5-12: owed at D − 1, with the payments of D − 5 to D − 1 added back, plus the unpaid card-paid bills of (D_prev, D]. */
 export function cardAmountDue(owedAtDayBefore: Money, paymentsInWindowBeforeD: Money, unpaidCardPaidToD: Money): Money {
   return addMoney(addMoney(owedAtDayBefore, paymentsInWindowBeforeD), unpaidCardPaidToD);
 }
 
-/** The card-paid bills of ONE card still unpaid, dated from the period start to D (PL5-30). */
-export function unpaidCardPaid(occurrences: readonly OccurrenceView[], periodStart: IsoDate, due: IsoDate): Money {
+/**
+ * The card-paid bills of ONE card still unpaid, dated after the previous due date and up to D (PL5-30, BD-76). An
+ * earlier date belonged to an earlier statement, so it is not counted again.
+ */
+export function unpaidCardPaid(occurrences: readonly OccurrenceView[], previousDue: IsoDate, due: IsoDate): Money {
   return sumMoney(
-    occurrences.filter((o) => o.cardPaid && isOpen(o) && o.dueDate >= periodStart && o.dueDate <= due).map((o) => o.expected),
+    occurrences.filter((o) => o.cardPaid && isOpen(o) && o.dueDate > previousDue && o.dueDate <= due).map((o) => o.expected),
   );
 }
 
@@ -60,7 +63,7 @@ export function cardsOwedNow(
 export function cardAmountDueFor(i: {
   cardId: AccountId;
   dueDate: IsoDate;
-  periodStart: IsoDate;
+  previousDue: IsoDate;
   owedAt: (cardId: AccountId, date: IsoDate) => Money;
   payments: readonly MatchCandidate[];
   cardPaid: readonly OccurrenceView[];
@@ -70,7 +73,7 @@ export function cardAmountDueFor(i: {
   return cardAmountDue(
     i.owedAt(i.cardId, addDays(i.dueDate, -1)),
     sumMoney(early.map((t) => t.amount)),
-    unpaidCardPaid(i.cardPaid, i.periodStart, i.dueDate),
+    unpaidCardPaid(i.cardPaid, i.previousDue, i.dueDate),
   );
 }
 
@@ -93,11 +96,12 @@ export function cardDues(i: {
     if (card.subtype !== 'card' || card.isArchived || card.dueDay === null || i.moveBillTargets.has(card.id)) continue;
     const dueDate = dayInPeriod(card.dueDay, i.period);
     const cardPaid = i.occurrences.filter((o) => paidFrom.get(o.commitmentId) === card.id);
-    const unpaid = unpaidCardPaid(cardPaid, i.period.start, dueDate);
+    const previousDue = previousDueDate(dueDate, card.dueDay);
+    const unpaid = unpaidCardPaid(cardPaid, previousDue, dueDate);
     const amountDue = cardAmountDueFor({
       cardId: card.id,
       dueDate,
-      periodStart: i.period.start,
+      previousDue,
       owedAt: i.owedAt,
       payments: i.payments,
       cardPaid,

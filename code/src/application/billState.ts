@@ -14,10 +14,10 @@ import type { SqlExecutor } from '../data/sqlite/sqlDatabase';
 import { balancesFromInputs } from '../domain/balance';
 import { cardAmountDueFor, cardOwedAt } from '../domain/commitments/cardDues';
 import { resolveOccurrences } from '../domain/commitments/matching';
+import { previousDueDate } from '../domain/commitments/schedule';
 import type { Account, AccountId, CommitmentId, TransactionId } from '../domain/entities';
 import { addDays } from '../domain/listing';
 import { ZERO_MONEY } from '../domain/money';
-import { periodRange } from '../domain/periods';
 import {
   MATCH_WINDOW_DAYS,
   MOVE_TO_CARD_USES_CARD_TEST,
@@ -98,7 +98,7 @@ async function read(
       cardAmountDueFor({
         cardId,
         dueDate,
-        periodStart: periodRange('this', dueDate, deps.monthStartDay).start,
+        previousDue: previousDueDate(dueDate),
         owedAt,
         payments: candidates,
         cardPaid,
