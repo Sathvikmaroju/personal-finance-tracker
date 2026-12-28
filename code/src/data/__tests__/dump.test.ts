@@ -4,7 +4,7 @@ import type { Account, Transaction } from '../../domain/entities';
 import { paise } from '../../domain/money';
 import type { Clock, IdGenerator } from '../../domain/time';
 import { initializeDatabase } from '../bootstrap';
-import { DUMP_TABLES, canonicalDump } from '../dump';
+import { DUMP_TABLES, canonicalDump, portableDump } from '../dump';
 import { accountRepository } from '../repositories/accountRepository';
 import { categoryRepository } from '../repositories/categoryRepository';
 import { diagnosticsRepository } from '../repositories/diagnosticsRepository';
@@ -184,4 +184,63 @@ test('the dump never rounds: a stored REAL differs from clean data, so corruptio
   await db.run('UPDATE transactions SET amount_paise = 100.5 WHERE id = ?', [idFor(201)]);
   expect(await canonicalDump(db)).not.toBe(clean);
   await db.close();
+});
+
+describe('portableDump (PL7-18)', () => {
+  const LATER = '2026-12-28T09:30:00+05:30';
+
+  /** An install with no default categories, so two of them differ only in what belongs to the device. */
+  async function install(at: string, installId: string): Promise<SqlDatabase> {
+    const d = openNodeSqliteDatabase(':memory:');
+    const made = await initializeDatabase(d, {
+      clock: { ...clock, nowTimestamp: () => at },
+      newId: () => installId,
+      seedDefaults: false,
+    });
+    expect(made.ok).toBe(true);
+    return d;
+  }
+
+  test('leaves out app_meta, the backup time and the system rows\' first-launch times', async () => {
+    const a = await install(AT, idFor(1));
+    const b = await install(LATER, idFor(2));
+    await b.run('UPDATE preferences SET last_backup_at = ?', [LATER]);
+    await b.run('UPDATE app_meta SET canonical_version = 9');
+
+    expect(await canonicalDump(a)).not.toBe(await canonicalDump(b));
+    const dump = await portableDump(a);
+    expect(dump).toBe(await portableDump(b));
+    expect(dump).not.toContain('app_meta');
+    expect(dump).not.toContain(AT);
+    expect(dump).toContain('rowid\taccounts\t["starting_balance","outside"]\n');
+    expect(dump).toContain('rowid\tcategories\t["interest","not_recorded"]\n');
+    await a.close();
+    await b.close();
+  });
+
+  test('keeps a preference and the times of a row the person made', async () => {
+    const a = await install(AT, idFor(1));
+    const b = await install(AT, idFor(1));
+    await accountRepository(a).insert(accounts[0]);
+    await accountRepository(b).insert({ ...accounts[0], createdAt: LATER });
+    expect(await portableDump(a)).not.toBe(await portableDump(b));
+
+    await b.run('UPDATE accounts SET created_at = ? WHERE id = ?', [AT, BANK]);
+    expect(await portableDump(a)).toBe(await portableDump(b));
+    await b.run('UPDATE preferences SET month_start_day = 5');
+    expect(await portableDump(a)).not.toBe(await portableDump(b));
+    await a.close();
+    await b.close();
+  });
+
+  test('sees a different rowid order that canonicalDump does not (PL7-17)', async () => {
+    const a = await freshDb();
+    const b = await freshDb();
+    await populate(a, false);
+    await populate(b, true);
+    expect(await canonicalDump(a)).toBe(await canonicalDump(b));
+    expect(await portableDump(a)).not.toBe(await portableDump(b));
+    await a.close();
+    await b.close();
+  });
 });

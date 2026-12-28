@@ -47,7 +47,9 @@ function parseJson(text: string): unknown {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-const isCell = (v: unknown): boolean => v === null || typeof v === 'string' || Number.isSafeInteger(v);
+/** What a backup cell may hold: text, a safe integer or NULL. */
+export const isCell = (v: unknown): v is string | number | null =>
+  v === null || typeof v === 'string' || Number.isSafeInteger(v);
 const isCounts = (v: unknown): v is Record<string, number> => isRecord(v) && Object.values(v).every(isCount);
 
 export async function encodeBackup(

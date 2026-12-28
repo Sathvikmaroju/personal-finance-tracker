@@ -1145,6 +1145,10 @@ Every loan and lending behaviour, word and row (D-03c, EX-07) · PDF export (BD-
 
 ## Deferred
 
+- (Task 10 review; fix in Task 13 or 16, before any v2 schema) `tableSpecs` lists every BACKUP_TABLES name even when the staging schema at an older version lacks that table (columns []), and `assertShape` requires a snapshot entry for every spec. With v1 only this is harmless; with v2, a valid v1 backup would be refused. `tableSpecs` must drop tables that have no columns.
+
+- (Task 8a review) A bill's usual category that is in no import file and not in the database is dropped without a warning. Doc 16 §7 implies a warning; that needs a new ImportWarning and owner copy. Owner question; fix in Task 23 or Phase 9.
+
 ## Planner's adversarial pass
 
 One deliberate attempt to break this plan. Each finding names what fails and what changed.
