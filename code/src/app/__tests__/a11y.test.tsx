@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import fs from 'node:fs';
 import path from 'node:path';
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, Text, TextInput } from 'react-native';
+import { AccessibilityInfo, Pressable, Text, TextInput, View } from 'react-native';
 import type { NativeStackHeaderProps } from '@react-navigation/native-stack';
 import type { AppServices } from '../../application/createServices';
 import type { CategoryRowView, DayView } from '../../application/reportService';
@@ -14,6 +14,7 @@ import type { DrillQuery, MonthKey } from '../../domain/reports';
 import type { Result } from '../../domain/result';
 import { buildD02 } from '../../testfixtures/d02';
 import { buildD09 } from '../../testfixtures/d09';
+import { buildD02Bills } from '../../testfixtures/d02bills';
 import { loadDataset, type LoadedDataset } from '../../testfixtures/load';
 import { ToastHost } from '../components/ToastHost';
 import { Fab } from '../components/Fab';
@@ -35,9 +36,15 @@ import { OutsideLabelSheet } from '../screens/add/OutsideLabelSheet';
 import { QuickAccountSheet } from '../screens/add/QuickAccountSheet';
 import { TimeSheet } from '../screens/add/TimeSheet';
 import { HomeScreen } from '../screens/home/HomeScreen';
+import { BillScreen } from '../screens/plan/BillScreen';
+import { CommitmentEditorScreen } from '../screens/plan/CommitmentEditorScreen';
+import { CommitmentsScreen } from '../screens/plan/CommitmentsScreen';
+import { LimitsScreen } from '../screens/plan/LimitsScreen';
+import { PlanScreen } from '../screens/plan/PlanScreen';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { CategoryReportScreen } from '../screens/reports/CategoryReportScreen';
 import { DrillListScreen } from '../screens/reports/DrillListScreen';
+import { LimitsReportScreen } from '../screens/reports/LimitsReportScreen';
 import { OverviewScreen } from '../screens/reports/OverviewScreen';
 import { ReportsHubScreen } from '../screens/reports/ReportsHubScreen';
 import { SplitScreen } from '../screens/reports/SplitScreen';
@@ -74,6 +81,9 @@ jest.setTimeout(120000);
  *  8. every chart has its caption and a table of every value (the bar list is its own table, ND4-7), and every
  *     calendar day and month column has a label.
  * D-09 July is swept too, so that negative figures are proved to be spoken with their minus.
+ * The Phase 5 cases (phase-5 Task 33) run on D-02B plus a private card, a quarterly bill, a date that is due now and a
+ * limit that is over. They add: estimates are said as estimates, a limit bar says "X of Y, Z per cent" (doc 12 L99),
+ * and a date cell that cannot be chosen says "not available" (brief phase-5 NC5-59).
  */
 
 type Tree = string | { type: string; props: Record<string, unknown>; children: Tree[] | null };
@@ -82,6 +92,7 @@ interface Control {
   kind: 'pressable' | 'switch' | 'input';
   role: string | undefined;
   name: string;
+  disabled: boolean;
 }
 
 interface Snapshot {
@@ -89,6 +100,8 @@ interface Snapshot {
   headers: string[];
   /** Every spoken label and every text on the screen (the strings a screen reader or a reader of the screen meets). */
   labels: string[];
+  /** Where in `labels` a radio of a named radio group speaks: the group says what the choice is for. */
+  choiceAt?: Set<number>;
   texts: string[];
   /** Each labelled focus stop with the texts it shows: the label is all a screen reader says of them. */
   stops: { label: string; shown: string[] }[];
@@ -115,8 +128,9 @@ function shownTexts(node: Tree): string[] {
 }
 
 function snapshot(): Snapshot {
-  const out: Snapshot = { controls: [], headers: [], labels: [], texts: [], stops: [] };
-  const walk = (node: Tree) => {
+  const choiceAt = new Set<number>();
+  const out: Snapshot = { controls: [], headers: [], labels: [], choiceAt, texts: [], stops: [] };
+  const walk = (node: Tree, inNamedGroup = false) => {
     if (typeof node === 'string') {
       out.texts.push(node);
       return;
@@ -125,20 +139,27 @@ function snapshot(): Snapshot {
     const p = node.props;
     const role = asString(p.accessibilityRole) ?? asString(p.role);
     const label = asString(p.accessibilityLabel) ?? asString(p['aria-label']);
-    if (label !== undefined) out.labels.push(label);
+    if (label !== undefined) {
+      if (inNamedGroup && role === 'radio') choiceAt.add(out.labels.length);
+      out.labels.push(label);
+    }
     if (label !== undefined && (typeof p.onClick === 'function' || p.accessible === true)) out.stops.push({ label, shown: shownTexts(node) });
     if (role === 'header' || role === 'heading') out.headers.push(label ?? textOf(node));
+    const disabled = (p.accessibilityState as { disabled?: boolean } | undefined)?.disabled === true || p['aria-disabled'] === true;
+    const add = (kind: Control['kind'], as: string | undefined, name: string) =>
+      out.controls.push({ kind, role: as, name, disabled });
     if (typeof p.onClick === 'function') {
-      out.controls.push({ kind: 'pressable', role, name: label ?? textOf(node) });
+      add('pressable', role, label ?? textOf(node));
     } else if (node.type === 'RCTSwitch') {
-      out.controls.push({ kind: 'switch', role, name: label ?? '' });
+      add('switch', role, label ?? '');
     } else if (node.type === 'TextInput') {
-      out.controls.push({ kind: 'input', role: role ?? 'text', name: label ?? asString(p.placeholder) ?? '' });
+      add('input', role ?? 'text', label ?? asString(p.placeholder) ?? '');
     }
-    (node.children ?? []).forEach(walk);
+    const group = inNamedGroup || (role === 'radiogroup' && label !== undefined);
+    (node.children ?? []).forEach((child) => walk(child, group));
   };
   const json = screen.toJSON() as Tree | Tree[] | null;
-  (Array.isArray(json) ? json : json === null ? [] : [json]).forEach(walk);
+  (Array.isArray(json) ? json : json === null ? [] : [json]).forEach((node) => walk(node));
   return out;
 }
 
@@ -169,9 +190,19 @@ interface Options {
   counts?: [RegExp, number][];
   /** Chart captions (C-13), and other lines that must be on screen. */
   texts?: (string | RegExp)[];
+  /** On a calendar: how many day cells at least cannot be chosen. Each is disabled and says "not available". */
+  unavailableDays?: number;
 }
 
 const AMOUNT = /[+−]?₹\d+(,\d+)*(\.\d\d)?/g;
+/** A day cell of a date sheet: "5 August 2026", or "29 Aug, not available" (NC5-59). */
+const DAY_CELL = /^\d{1,2} [A-Z][a-z]+( \d{4})?(, selected|, not available)?$/;
+/**
+ * A limit bar inside its limit shows "₹R left of ₹L" and says "₹S of ₹L, P per cent" (doc 12 L99; brief phase-5 ND5-1
+ * names exactly that, plus "₹Y over" or the pace word). So R, which is L minus S, is not said. L still must be.
+ */
+const BAR_LABEL = /₹[\d,.]+ of ₹[\d,.]+, \d+ per cent/;
+const LEFT_OF = /^₹[\d,.]+ left( of |$)/;
 /** A transaction row doubles its sign with a word instead (check 3), so its label carries the bare amount. */
 const TRANSACTION_ROW = /^(₹[\d,.]+|Amount hidden) (spent|received|came back|moved),/;
 const matches = (want: string | RegExp, text: string) => (typeof want === 'string' ? text === want : want.test(text));
@@ -199,15 +230,25 @@ function problems(s: Snapshot, o: Options = {}): string[] {
       if (!MONEY_WORDS.test(c.name)) found.push(`money row without a sign word: "${c.name}"`);
     }
   }
+  if (o.unavailableDays !== undefined) {
+    const days = s.controls.filter((c) => DAY_CELL.test(c.name));
+    for (const c of days) {
+      if (c.disabled !== c.name.endsWith(', not available')) found.push(`day cell state and words differ: "${c.name}"`);
+    }
+    const off = days.filter((c) => c.disabled).length;
+    if (off < o.unavailableDays) found.push(`${off} unavailable days, expected at least ${o.unavailableDays}`);
+  }
   if (o.figures) {
-    for (const label of s.labels) {
-      if (label.includes('₹') && !/[A-Za-z]{2}/.test(label.replace(AMOUNT, ''))) {
+    // A bare amount is a fine name for a choice in a named radio group ("Buffer kept back", "Limit for Shopping").
+    for (const [i, label] of s.labels.entries()) {
+      if (!s.choiceAt?.has(i) && label.includes('₹') && !/[A-Za-z]{2}/.test(label.replace(AMOUNT, ''))) {
         found.push(`money label with no word: "${label}"`);
       }
     }
     for (const { label, shown } of s.stops) {
       if (TRANSACTION_ROW.test(label)) continue;
-      for (const amount of shown.flatMap((text) => text.match(AMOUNT) ?? [])) {
+      const said = BAR_LABEL.test(label) ? shown.map((text) => text.replace(LEFT_OF, '')) : shown;
+      for (const amount of said.flatMap((text) => text.match(AMOUNT) ?? [])) {
         if (!label.includes(amount)) found.push(`${amount} is shown but not spoken: "${label}"`);
       }
     }
@@ -290,10 +331,12 @@ beforeAll(async () => {
   backCategory = july.categories.find((c) => isNegative(c.amount.value!))!;
   backCategoryName = (await refunds.services.categories.list()).find((c) => c.id === backCategory.categoryId)!.name;
   backDay = july.daily.find((d) => isNegative(d.spent.value!))!;
+  await buildBillsWorld();
 });
 afterAll(async () => {
   await loaded.db.close();
   await refunds.db.close();
+  await bills.db.close();
 });
 beforeEach(() => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
@@ -976,6 +1019,321 @@ const REFUND_CASES: Case[] = [
   },
 ];
 
+/** D-02B with what the Phase 5 screens need beside it. */
+let bills: LoadedDataset;
+let billIds: Record<'rent' | 'dueNow' | 'quarterly' | 'priced', string>;
+let rentPaymentId: string;
+let limitedCategoryId: string;
+
+/** The private card's figure is odd, so no D-02B amount can equal it by chance. */
+const CARD_OWED = paise(913700);
+const PRIVATE_DUE = ['9,137'];
+
+async function buildBillsWorld() {
+  bills = await loadDataset(buildD02Bills());
+  const s = bills.services;
+  const category = async (name: string) => (await s.categories.list({ kind: 'out' })).find((c) => c.name === name)!.id;
+  unwrap(await s.accounts.create({ name: 'Secret card', subtype: 'card', openingBalance: CARD_OWED, dueDay: 25, isPrivate: true }));
+  const bank = bills.accountIds['Bank']!;
+  const health = await category('Health');
+  const out = { kind: 'out' as const, categoryId: health, accountId: bank };
+  // Due earlier in this month and unpaid: due now, with the overdue sheet (PL5-3).
+  unwrap(await s.commitments.create({ ...out, name: 'Gym', expected: paise(1733300), cadence: 'monthly', nextDue: '2026-08-01' }));
+  unwrap(await s.commitments.create({ ...out, name: 'Insurance', expected: paise(900000), cadence: 'quarterly', nextDue: '2026-10-05' }));
+  const id = async (name: string) => (await s.commitments.list()).find((b) => b.commitment.name === name)!.commitment.id;
+  // A new amount, so that one bill has a price history.
+  const priced = await id('Video streaming');
+  const { prefill } = await s.commitments.editDefaults(priced);
+  const stored = (await s.commitments.detail(priced))!.commitment;
+  unwrap(
+    await s.commitments.update(priced, { name: stored.name, kind: 'out', categoryId: stored.categoryId!, expected: paise(79900), cadence: 'monthly', nextDue: prefill }),
+  );
+  limitedCategoryId = await category('Eating Out');
+  // A limit that is over, beside D-02B's two.
+  unwrap(await s.limits.set(health, paise(100)));
+  unwrap(await s.transactions.record({ chip: 'Spent', amount: paise(50000), date: s.clock.today(), accountId: bank, categoryId: health }));
+  billIds = { rent: await id('Rent'), dueNow: await id('Gym'), quarterly: await id('Insurance'), priced };
+  const matched = (await s.commitments.detail(billIds.rent as never))!.matched;
+  rentPaymentId = matched[0]!.transactionId!;
+}
+
+const onBills = (title: string, make: (nav: MockNavigation) => ReactElement) => stack(title, make, bills.services);
+const home5 = () => (
+  <Providers on={bills.services}>
+    <HomeScreen navigation={mockNavigation() as never} />
+  </Providers>
+);
+const plan = () => onBills('Plan', (nav) => <PlanScreen navigation={nav as never} />);
+const billList = () => onBills('Regular bills', (nav) => <CommitmentsScreen navigation={nav as never} />);
+const billScreen = (key: keyof typeof billIds) => () =>
+  onBills('Bill', (nav) => <BillScreen navigation={nav as never} route={{ params: { commitmentId: billIds[key] } } as never} />);
+const billForm = (key?: keyof typeof billIds) => () =>
+  onBills(key === undefined ? 'New regular bill' : 'Edit bill', (nav) => (
+    <CommitmentEditorScreen
+      navigation={nav as never}
+      route={{ params: key === undefined ? undefined : { commitmentId: billIds[key] } } as never}
+    />
+  ));
+const limitList = () => onBills('Spending limits', (nav) => <LimitsScreen navigation={nav as never} />);
+
+const press = async (name: string | RegExp) => fireEvent.press((await screen.findAllByRole('button', { name }))[0]!);
+const planReady = () => screen.findByRole('header', { name: 'The maths' });
+const formReady = () => screen.findByRole('header', { name: 'When & how' });
+/** Opens a sheet from a bill form row. */
+const formSheet = (label: string, row: RegExp, header: string, options: Options = {}, key?: keyof typeof billIds): Case => ({
+  name: `Bill form sheet: ${label}`,
+  element: billForm(key),
+  ready: formReady,
+  then: pressAndWait(row, header),
+  options,
+});
+
+const LIMIT_BAR = /^[^,]+, −?₹[\d,.]+ of ₹[\d,.]+, \d+ per cent(, .+)?$/;
+const HOME_CARD = /^Left to spend, (short by )?about ₹[\d,.]+, an estimate\. .+ Opens how it is worked out\.$/;
+const SHEET_STATE = 'An estimate, from your balances and bills.';
+/** The Left to spend line, said as an estimate with "about" or "short by" (brief phase-5 §2, NC5-2 and NC5-3). */
+const PROMISED_TOTAL = /still to come, ₹[\d,.]+, an estimate$/;
+const LEFT_LINE = /^Left to spend, (short by )?about ₹[\d,.]+, an estimate$/;
+
+const PHASE5_CASES: Case[] = [
+  {
+    name: "Home's Left to spend card",
+    element: home5,
+    ready: () => button(/^Left to spend, /),
+    options: { noHeader: true, figures: true, spoken: [HOME_CARD], texts: ['Left to spend · estimate'] },
+  },
+  {
+    name: 'Left to spend sheet',
+    element: home5,
+    ready: () => button(/^Left to spend, /),
+    then: pressAndWait(/^Left to spend, /, 'Left to spend'),
+    options: {
+      noHeader: false,
+      figures: true,
+      hidden: PRIVATE_DUE,
+      texts: [SHEET_STATE],
+      spoken: [/^Money available, ₹/, /^Bills still to come, An estimate — .+, −₹/, /^Secret card.+, Amount hidden$/, LEFT_LINE],
+    },
+  },
+  {
+    name: 'Left to spend sheet: the bills and dues list',
+    element: home5,
+    ready: () => button(/^Left to spend, /),
+    then: async () => {
+      await pressAndWait(/^Left to spend, /, 'Left to spend')();
+      await pressAndWait(/^Bills still to come, /, 'Bills and dues still to come')();
+    },
+    options: { figures: true, hidden: PRIVATE_DUE, texts: [SHEET_STATE], spoken: [/^Gym.+₹17,333$/, /^Secret card.+, Amount hidden$/, PROMISED_TOTAL] },
+  },
+  {
+    name: 'Plan',
+    element: plan,
+    ready: planReady,
+    options: {
+      figures: true,
+      hidden: PRIVATE_DUE,
+      headers: ['Plan', /^Left to spend this month, .+ an estimate\./, 'Overdue', 'The maths', 'Regular bills', 'Spending limits'],
+      texts: ['Left to spend this month · estimate', /^An estimate — /],
+      spoken: [
+        /^Left to spend this month, (short by )?about ₹[\d,.]+, an estimate\./,
+        /^Bills still to come, An estimate — .+, −₹/,
+        LEFT_LINE,
+        /, ₹[\d,.]+ over ₹/,
+      ],
+      counts: [[LIMIT_BAR, 3]],
+    },
+  },
+  ...(
+    [
+      ['bills still to come', /^Bills still to come, /],
+      ['the monthly figure', 'How the monthly figure is worked out'],
+      ['set aside', /a month/],
+    ] as const
+  ).map(
+    ([label, name]): Case => ({
+      name: `Plan panel: ${label}`,
+      element: plan,
+      ready: planReady,
+      then: async () => {
+        const buttons = await screen.findAllByRole('button', { name });
+        await fireEvent.press(buttons[buttons.length - 1]!);
+        await screen.findByLabelText(/^Period, /);
+      },
+      options: { figures: true, hidden: PRIVATE_DUE, texts: [/estimate/i], spoken: label === 'bills still to come' ? [PROMISED_TOTAL] : [] },
+    }),
+  ),
+  {
+    name: 'Buffer sheet',
+    element: plan,
+    ready: planReady,
+    then: pressAndWait(/^Buffer kept back, /, 'Buffer kept back'),
+    options: { figures: true, spoken: [/^No buffer, Show the full amount available$/] },
+  },
+  {
+    name: 'Bills list',
+    element: billList,
+    ready: () => screen.findByRole('header', { name: 'Every regular bill' }),
+    options: {
+      figures: true,
+      headers: ['Regular bills', 'Every regular bill'],
+      spoken: [/^Rent, .+, ₹22,000$/, /^Choose what to do, Gym$/, /^Insurance, .+, ₹9,000$/],
+    },
+  },
+  {
+    name: 'Bill form (new)',
+    element: billForm(),
+    ready: formReady,
+    options: { figures: true, headers: ['New regular bill', 'Kind', 'What & how much', 'When & how'] },
+  },
+  {
+    name: 'Bill form (edit)',
+    element: billForm('rent'),
+    ready: formReady,
+    options: { figures: true, headers: ['Edit bill', 'What & how much', 'When & how'], spoken: [/^Amount, .+, ₹22,000$/] },
+  },
+  formSheet('name', /^Name this bill, /, 'What is this bill?'),
+  formSheet('category', /^Category, /, 'Category'),
+  formSheet('amount', /^Amount, /, 'Typical amount'),
+  formSheet('repeats', /^Repeats, /, 'How often?'),
+  formSheet('next due date', /^Next due date, /, 'Next due date', { unavailableDays: 3 }),
+  formSheet('next due date of a stored bill', /^Next due date, /, 'Next due date', { unavailableDays: 2 }, 'rent'),
+  formSheet('paid to', /^Paid to, /, 'Who do you pay?'),
+  formSheet('paid from', /^Paid from, /, 'Paid from'),
+  {
+    name: 'Bill form sheet: moves to',
+    element: billForm(),
+    ready: formReady,
+    then: async () => {
+      await fireEvent.press(screen.getByRole('radio', { name: /^Money you move regularly/ }));
+      await pressAndWait(/^Moves to, /, 'Where does it go?')();
+    },
+    options: { hidden: PRIVATE_DUE },
+  },
+  {
+    name: 'Bill screen: paid history',
+    element: billScreen('rent'),
+    ready: () => screen.findByRole('header', { name: 'Matched payments' }),
+    options: {
+      figures: true,
+      headers: ['Bill', /^Rent, ₹22,000, /, 'Settings', 'Matched payments'],
+      spoken: [/^\d{1,2} [A-Z][a-z]{2}( \d{4})?, .+, −₹22,000$/],
+    },
+  },
+  {
+    name: 'Bill screen: due now',
+    element: billScreen('dueNow'),
+    ready: () => screen.findByRole('header', { name: 'Matched payments' }),
+    options: { figures: true, spoken: [/due now.*₹17,333$/i] },
+  },
+  {
+    name: 'Bill screen: quarterly, with its set-aside line',
+    element: billScreen('quarterly'),
+    ready: () => screen.findByRole('header', { name: 'Matched payments' }),
+    options: { figures: true, texts: [/about ₹[\d,.]+ a month/i] },
+  },
+  {
+    name: 'Bill screen: price history',
+    element: billScreen('priced'),
+    ready: () => screen.findByRole('header', { name: 'Price history' }),
+    options: { figures: true, headers: ['Price history'], spoken: [/^A year at the new price, /] },
+  },
+  {
+    name: 'Bill amount sheet',
+    element: billScreen('rent'),
+    ready: () => screen.findByRole('header', { name: 'Matched payments' }),
+    then: pressAndWait(/^Amount, /, 'Expected amount'),
+    options: { figures: true, spoken: [/^₹22,000, Current$/] },
+  },
+  {
+    name: 'Bill amount sheet: custom amount',
+    element: billScreen('rent'),
+    ready: () => screen.findByRole('header', { name: 'Matched payments' }),
+    then: async () => {
+      await pressAndWait(/^Amount, /, 'Expected amount')();
+      await press('Enter a custom amount');
+      await screen.findByLabelText('Amount');
+    },
+    options: { figures: true },
+  },
+  {
+    name: 'Overdue sheet',
+    element: billList,
+    ready: () => button(/^Choose what to do, Gym$/),
+    then: pressAndWait('Choose what to do, Gym', /^Gym · due now$/),
+    options: { figures: true, spoken: [/^Link a payment, /, /^Record it now, /, /^Skip this month$/] },
+  },
+  {
+    name: 'Overdue sheet: link step',
+    element: billList,
+    ready: () => button(/^Choose what to do, Gym$/),
+    then: async () => {
+      await pressAndWait('Choose what to do, Gym', /^Gym · due now$/)();
+      await pressAndWait(/^Link a payment, /, 'Link a payment')();
+      await settled();
+      await screen.findAllByRole('button', { name: /spent/ });
+    },
+    options: { figures: true, transactionRows: true, notTransactionRows: /^(Gym|Rent|Electricity|Video streaming|Insurance|Card payment), / },
+  },
+  {
+    name: 'Limits list',
+    element: limitList,
+    ready: () => screen.findByRole('header', { name: 'Your limits' }),
+    options: { figures: true, headers: ['Spending limits', 'Your limits', 'Without a limit'], spoken: [/^Eating Out, .*₹/] },
+  },
+  {
+    name: 'Limit sheet',
+    element: limitList,
+    ready: () => screen.findByRole('header', { name: 'Your limits' }),
+    then: pressAndWait(/^Eating Out, /, /Eating Out/),
+    options: { figures: true, spoken: [/^Remove /] },
+  },
+  {
+    name: 'Limit sheet: custom amount',
+    element: limitList,
+    ready: () => screen.findByRole('header', { name: 'Your limits' }),
+    then: async () => {
+      await pressAndWait(/^Eating Out, /, /Eating Out/)();
+      await settled();
+      await press(/custom amount/i);
+      await screen.findByLabelText('Amount');
+    },
+    options: { figures: true },
+  },
+  {
+    name: 'Limits report',
+    element: () => onBills('Limits', (nav) => <LimitsReportScreen navigation={nav as never} />),
+    ready: () => screen.findByRole('header', { name: 'This month' }),
+    options: {
+      figures: true,
+      headers: ['Limits', 'This month'],
+      spoken: [/, ₹[\d,.]+ over$/],
+      counts: [[LIMIT_BAR, 3]],
+    },
+  },
+  {
+    name: 'Category screen: the limit section',
+    element: () =>
+      onBills('Category', (nav) => (
+        <CategoryReportScreen navigation={nav as never} route={{ params: { month: 'this', categoryId: limitedCategoryId } } as never} />
+      )),
+    ready: () => screen.findByRole('header', { name: 'Limit' }),
+    options: {
+      figures: true,
+      transactionRows: true,
+      notTransactionRows: /^([A-Z][a-z]+ \d{4}: |Eating Out, )/,
+      headers: ['Limit'],
+      counts: [[LIMIT_BAR, 1]],
+    },
+  },
+  {
+    name: 'TransactionDetail: the Bill row',
+    element: () =>
+      onBills('Transaction', (nav) => <TransactionDetailScreen navigation={nav as never} route={{ params: { id: rentPaymentId } } as never} />),
+    ready: () => screen.findByRole('button', { name: /^Bill, / }),
+    options: { spoken: [/^Bill, Rent/] },
+  },
+];
+
 function resolveOptions(c: Case): Options {
   return typeof c.options === 'function' ? c.options() : (c.options ?? {});
 }
@@ -1011,6 +1369,14 @@ describe('Phase 4 accessibility sweep over D-09 July', () => {
   it.each(REFUND_CASES.map((c) => [c.name, c] as const))('%s', async (_name, c) => audit(c));
 });
 
+describe.each([false, true])('Phase 5 accessibility sweep, Hide all %s', (hideAll) => {
+  beforeAll(async () => {
+    unwrap(await bills.services.preferences.setHideAll(hideAll));
+  });
+
+  it.each(PHASE5_CASES.map((c) => [c.name, c] as const))('%s', async (_name, c) => audit(c));
+});
+
 describe('the audit itself', () => {
   it('flags a pressable with no role or name, an unlabelled input, a masked label with digits, and a missing header', async () => {
     await render(
@@ -1043,8 +1409,41 @@ describe('the audit itself', () => {
     expect(snapshot().labels).toContain('Wallet, Private · Cash · never checked, Amount hidden');
   });
 
+  it('flags a day cell whose state and words differ, and a bare amount outside a radio group', () => {
+    const day = { kind: 'pressable' as const, role: 'button' };
+    const s: Snapshot = {
+      controls: [
+        { ...day, name: '29 Aug, not available', disabled: false },
+        { ...day, name: '30 August 2026', disabled: true },
+      ],
+      headers: ['x'],
+      labels: ['₹42'],
+      texts: [],
+      stops: [{ label: 'Food, ₹7 of ₹10, 70 per cent', shown: ['₹3 left of ₹10', '₹5'] }],
+    };
+    expect(problems(s, { figures: true, unavailableDays: 3 })).toEqual([
+      'day cell state and words differ: "29 Aug, not available"',
+      'day cell state and words differ: "30 August 2026"',
+      '1 unavailable days, expected at least 3',
+      'money label with no word: "₹42"',
+      '₹5 is shown but not spoken: "Food, ₹7 of ₹10, 70 per cent"',
+    ]);
+  });
+
+  it('exempts a bare amount only on the radio itself, not the same words elsewhere on the screen', async () => {
+    await render(
+      <>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Buffer kept back">
+          <Pressable accessibilityRole="radio" accessibilityLabel="₹5,000" onPress={() => {}} />
+        </View>
+        <View accessible accessibilityLabel="₹5,000" />
+      </>,
+    );
+    expect(problems(snapshot(), { noHeader: true, figures: true })).toEqual(['money label with no word: "₹5,000"']);
+  });
+
   it('flags a money row with no sign word', () => {
-    const s: Snapshot = { controls: [{ kind: 'pressable', role: 'button', name: 'Eating Out, ₹42' }], headers: ['x'], labels: [], texts: [], stops: [] };
+    const s: Snapshot = { controls: [{ kind: 'pressable', role: 'button', name: 'Eating Out, ₹42', disabled: false }], headers: ['x'], labels: [], texts: [], stops: [] };
     expect(problems(s, { transactionRows: true })).toEqual(['money row without a sign word: "Eating Out, ₹42"']);
   });
 

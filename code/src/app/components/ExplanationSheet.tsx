@@ -211,7 +211,7 @@ function PlanPanelBody({ panel, id, periodText, today, total, planNames = new Ma
   const { colors } = useTheme();
   const input = { panel, names: planNames, masked: maskedCards, today };
   const model =
-    id === 'leftToSpend' ? buildLeftToSpendModel(input) : buildPromisedModel({ ...input, total, totalLabel: COPY[id].title });
+    id === 'leftToSpend' ? buildLeftToSpendModel(input) : buildPromisedModel({ ...input, total, totalLabel: COPY[id].title, estimate: id === 'promised' });
   const lines = model.lines.map((line): Line => ({
     id: line.key,
     label: line.label,

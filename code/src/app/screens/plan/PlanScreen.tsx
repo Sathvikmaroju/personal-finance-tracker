@@ -196,7 +196,7 @@ export function PlanScreen({ navigation }: Props) {
             onAction={() => navigation.navigate('AccountEditor')}
           />
         ) : (
-          <View accessible accessibilityLabel={hero.spoken}>
+          <View accessible accessibilityRole="header" accessibilityLabel={hero.spoken}>
             <Text style={caption}>{hero.label}</Text>
             <Text
               maxFontSizeMultiplier={1.5}
@@ -249,6 +249,7 @@ export function PlanScreen({ navigation }: Props) {
               <Row
                 title="Left to spend"
                 amount={maths.left}
+                accessibilityLabel={maths.leftSpoken}
                 amountColor={maths.leftNegative ? colors.att : undefined}
                 titleWeight="600"
               />

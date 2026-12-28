@@ -140,7 +140,7 @@ describe('PlanScreen on D-02B at the anchor (S-22)', () => {
       }),
     ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Buffer kept back, ₹0' })).toBeOnTheScreen();
-    expect(screen.getByLabelText(`Left to spend, ${money(value)}`)).toBeOnTheScreen();
+    expect(screen.getByLabelText(`Left to spend, about ${money(value)}, an estimate`)).toBeOnTheScreen();
   });
 
   it('"Bills still to come" opens the itemised panel, whose lines add up to it', async () => {
@@ -155,7 +155,7 @@ describe('PlanScreen on D-02B at the anchor (S-22)', () => {
     expect(await sheet().findByLabelText('Electricity · was due 10 Apr, ₹2,100')).toBeOnTheScreen();
     expect(sheet().getByLabelText('Electricity · was due 10 May, ₹2,100')).toBeOnTheScreen();
     expect(sheet().getByLabelText('Card payment · due 20 Aug, ₹13,000')).toBeOnTheScreen();
-    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹17,200`)).toBeOnTheScreen();
+    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹17,200, an estimate`)).toBeOnTheScreen();
     expect(sheet().getByLabelText('Period, Aug 2026')).toBeOnTheScreen();
     expect(sheet().getByText('An estimate, from your balances and bills.')).toBeOnTheScreen();
     await pressInSheet('Close');
@@ -248,7 +248,7 @@ describe('PlanScreen on D-02B at the anchor (S-22)', () => {
     await fireEvent.press(sheet().getByRole('radio', { name: '₹5,000' }));
 
     const left = money(subtractMoney(report.leftToSpend.value!, rs(5000)));
-    expect(await screen.findByLabelText(`Left to spend, ${left}`)).toBeOnTheScreen();
+    expect(await screen.findByLabelText(`Left to spend, about ${left}, an estimate`)).toBeOnTheScreen();
     expect(screen.queryByTestId('sheet')).toBeNull();
     expect(screen.getByRole('button', { name: 'Buffer kept back, −₹5,000' })).toBeOnTheScreen();
     expect(screen.getByText(`After ₹17,200 of bills still to come and a ₹5,000 buffer you asked me to keep back.`)).toBeOnTheScreen();
@@ -263,13 +263,13 @@ describe('PlanScreen on D-02B at the anchor (S-22)', () => {
     const before = await services.plan.plan();
     const category = (await services.categories.list({ kind: 'out' }))[0]!.id;
     await renderPlan(services);
-    await screen.findByLabelText(`Left to spend, ${money(before.leftToSpend.value!)}`);
+    await screen.findByLabelText(`Left to spend, about ${money(before.leftToSpend.value!)}, an estimate`);
     await act(async () => {
       unwrap(
         await observed!.transactions.record({ chip: 'Spent', amount: rs(100), date: '2026-08-16', accountId: accountIds['Bank']!, categoryId: category }),
       );
     });
-    expect(await screen.findByLabelText(`Left to spend, ${money(subtractMoney(before.leftToSpend.value!, rs(100)))}`)).toBeOnTheScreen();
+    expect(await screen.findByLabelText(`Left to spend, about ${money(subtractMoney(before.leftToSpend.value!, rs(100)))}, an estimate`)).toBeOnTheScreen();
   });
 });
 
@@ -367,7 +367,7 @@ describe('PlanScreen: states (brief §6)', () => {
     expect(
       await screen.findByLabelText(/^Left to spend this month, short by about ₹4,000, an estimate\./),
     ).toBeOnTheScreen();
-    expect(screen.getByLabelText('Left to spend, −₹4,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, short by about ₹4,000, an estimate')).toBeOnTheScreen();
     expect(screen.getAllByText('−₹4,000')).toHaveLength(2);
     expect(screen.getByRole('header', { name: 'Due now' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Rent, Due now · 5 Aug, ₹5,000' })).toBeOnTheScreen();
@@ -410,7 +410,7 @@ describe('PlanScreen: states (brief §6)', () => {
     for (const month of ['Jun', 'Jul', 'Aug']) {
       expect(await sheet().findByLabelText(`Streaming · was due 15 ${month}, ₹649`)).toBeOnTheScreen();
     }
-    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹1,947`)).toBeOnTheScreen();
+    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹1,947, an estimate`)).toBeOnTheScreen();
   });
 
   it('under Hide all a card due line is hidden in the panel, and the total is not (D-05c, OQ5-1)', async () => {
@@ -423,7 +423,7 @@ describe('PlanScreen: states (brief §6)', () => {
     await press(/^Bills still to come, /);
     expect(await sheet().findByLabelText('Travel card · due 25 Aug, Amount hidden')).toBeOnTheScreen();
     expect(sheet().getByText('₹•••••')).toBeOnTheScreen();
-    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹800`)).toBeOnTheScreen();
+    expect(sheet().getByLabelText(`${PROMISED_TITLE}, ₹800, an estimate`)).toBeOnTheScreen();
   });
 
   it('loading shows a skeleton after 300 ms', async () => {
@@ -484,7 +484,7 @@ describe('ExplanationSheet: the Plan panels (brief §5.12)', () => {
     );
     expect(screen.getByText('₹•••••')).toBeOnTheScreen();
     expect(screen.getByLabelText('Travel card · due 5 Sep, Amount hidden')).toBeOnTheScreen();
-    expect(screen.getByLabelText(`${PROMISED_TITLE}, ₹800`)).toBeOnTheScreen();
+    expect(screen.getByLabelText(`${PROMISED_TITLE}, ₹800, an estimate`)).toBeOnTheScreen();
     expect(
       screen.getByText(
         'An estimate of what is still to pay before this period ends: bills, regular moves and card dues. Overdue ones are included, except earlier months’ bills paid by card and regular payments into a card. A bill paid by card counts when the card is due.',
@@ -520,11 +520,11 @@ describe('ExplanationSheet: the Plan panels (brief §5.12)', () => {
     expect(screen.getByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
     for (const line of [
       'Money available, ₹50,000',
-      'Bills still to come, 1 left this month, −₹1,000',
+      'Bills still to come, 1 left this month, −₹1,000, an estimate',
       'SIP · paid 9 Aug, Paid',
       'Travel card · due 5 Sep, −₹800',
       'Buffer kept back, ₹0',
-      'Left to spend, −₹200',
+      'Left to spend, short by about ₹200, an estimate',
     ]) {
       expect(screen.getByLabelText(line)).toBeOnTheScreen();
     }

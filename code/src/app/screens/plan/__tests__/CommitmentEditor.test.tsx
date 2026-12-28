@@ -147,6 +147,18 @@ const only = async () => {
 
 const saved = () => waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
 
+describe('the value rows at a narrow width (T33 review)', () => {
+  it('draws a text value in the variant that shrinks and wraps, and a money value as money', async () => {
+    await rent();
+    const [stored] = await services.commitments.list();
+    await renderForm(stored!.commitment.id);
+    const texts = screen.getAllByTestId('text-value').map((node) => node.props.children);
+    expect(texts).toEqual(expect.arrayContaining(['Home & Rent', 'City Landlord', 'Salary bank', 'Monthly']));
+    expect(texts).not.toContain('₹15,000');
+    expect(screen.getByText('₹15,000')).toBeOnTheScreen();
+  });
+});
+
 describe('the new bill form', () => {
   it('creates a monthly rent with a payee, which is listed with its next due date', async () => {
     await renderForm();

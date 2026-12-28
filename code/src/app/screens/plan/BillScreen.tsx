@@ -234,7 +234,12 @@ export function BillScreen({ navigation, route }: Props) {
     <>
       <ScreenBody>
         {notice !== null ? <InlineAlert>{notice}</InlineAlert> : null}
-        <View accessible accessibilityLabel={`${model.name}, ${model.value}, ${model.note}`} style={{ gap: space[4] }}>
+        <View
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={`${model.name}, ${model.value}, ${model.note}`}
+          style={{ gap: space[4] }}
+        >
           <Text style={caption}>{model.name}</Text>
           <Text
             maxFontSizeMultiplier={1.5}

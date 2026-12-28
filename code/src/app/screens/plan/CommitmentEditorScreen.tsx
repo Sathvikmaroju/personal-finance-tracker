@@ -229,6 +229,7 @@ export function CommitmentEditorScreen({ navigation, route }: Props) {
       title={title}
       sub={sub}
       amount={value ?? empty}
+      textValue={open !== 'amount'}
       amountColor={value === undefined ? colors.n500 : undefined}
       chevron
       rowRef={openers[open]}

@@ -47,6 +47,8 @@ type RowProps = {
   /** What a screen reader says in place of `amount`, for a masked amount ("Amount hidden"). */
   amountLabel?: string;
   amountColor?: string;
+  /** `amount` is words, not money: it shrinks and wraps, so a long name never squeezes out the title (doc 19 §2). */
+  textValue?: boolean;
   /** An `Icon` name, drawn in a 32 dp `sunken` circle (prototype 468). */
   iconName?: string;
   chevron?: boolean;
@@ -79,6 +81,7 @@ export function Row({
   amount,
   amountLabel,
   amountColor,
+  textValue = false,
   iconName,
   chevron = false,
   trailing,
@@ -97,8 +100,10 @@ export function Row({
   const figure =
     amount !== undefined ? (
       <Text
+        testID={textValue ? 'text-value' : undefined}
         style={{
-          flexShrink: 0,
+          // A money figure never shrinks; a text value takes at most a little over half the row.
+          ...(textValue ? { flexShrink: 1, maxWidth: narrow ? '100%' : '55%' } : { flexShrink: 0 }),
           textAlign: narrow ? 'left' : 'right',
           color: amountColor ?? colors.n900,
           fontSize: type.bodyStrong.size,

@@ -60,6 +60,8 @@ export interface PlanModel {
     billsAmount: string;
     buffer: string;
     left: string;
+    /** Said in place of the row's words and figure: an estimate, "about" or "short by" (brief §2). */
+    leftSpoken: string;
     leftNegative: boolean;
   } | null;
   overdue: { title: 'Overdue' | 'Due now'; rows: OverdueRowModel[] } | null;
@@ -139,6 +141,7 @@ export function buildPlanModel({ report, bills, accounts, categories, hideAll, t
       billsAmount: promised === null ? '—' : formatMoneyRow(promised, '−'),
       buffer: formatMoneyRow(report.buffer, '−'),
       left: value,
+      leftSpoken: `Left to spend, ${negative ? 'short by about' : 'about'} ${money(left)}, an estimate`,
       leftNegative: negative,
     };
   }

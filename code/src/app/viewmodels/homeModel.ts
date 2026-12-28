@@ -228,13 +228,22 @@ export function buildLeftToSpendModel({ panel, names, masked, today }: SheetInpu
             ? `An estimate \u2014 ${count} still to pay, including overdue, at the amounts you gave me`
             : `${count} left this month`,
           value: out(amount),
+          // The older sub already says it is an estimate; the other one does not (brief §2).
+          ...(older ? {} : { valueLabel: `${out(amount)}, an estimate` }),
           opensPromised: true,
         };
       }
       case 'buffer':
         return { ...base, label: 'Buffer kept back', value: out(amount) };
       case 'left':
-        return { ...base, label: 'Left to spend', value: figure(amount), strong: true, negative: isNegative(amount) };
+        return {
+          ...base,
+          label: 'Left to spend',
+          value: figure(amount),
+          valueLabel: `${isNegative(amount) ? 'short by about' : 'about'} ${formatMoneyRow(amount, 'none')}, an estimate`,
+          strong: true,
+          negative: isNegative(amount),
+        };
       default:
         // A move, a card due, and any other line of money going out, so the list still adds up.
         return {
@@ -262,7 +271,13 @@ export function buildPromisedModel({
   today,
   total,
   totalLabel = LEFT_TO_SPEND_COPY.promised.title,
-}: SheetInput & { total: Money | null; totalLabel?: string }): SheetModel {
+  estimate = true,
+}: SheetInput & {
+  total: Money | null;
+  totalLabel?: string;
+  /** True for the Promised total, which is said as an estimate (brief §2). */
+  estimate?: boolean;
+}): SheetModel {
   const items = panel.lines.map(
     (line): SheetLine => ({
       key: line.key,
@@ -275,6 +290,16 @@ export function buildPromisedModel({
   const totalLines: SheetLine[] =
     total === null
       ? []
-      : [{ key: 'total', ref: undefined, amount: total, label: totalLabel, value: formatMoneyRow(total, 'none'), strong: true }];
+      : [
+          {
+            key: 'total',
+            ref: undefined,
+            amount: total,
+            label: totalLabel,
+            value: formatMoneyRow(total, 'none'),
+            ...(estimate ? { valueLabel: `${formatMoneyRow(total, 'none')}, an estimate` } : {}),
+            strong: true,
+          },
+        ];
   return { note: null, lines: [...items, ...totalLines], periodText: rangeLabel(panel.period, today) };
 }

@@ -605,7 +605,7 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
   const LEFT_CARD = card('about ₹7,100', maths('₹42,500', '₹33,400', '₹2,000'));
   const openSheet = async () => fireEvent.press(await screen.findByRole('button', { name: LEFT_CARD }));
   const openPromised = async () =>
-    fireEvent.press(await screen.findByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000, an estimate' }));
 
   it('shows the figure as an estimate with the maths sentence, and no overdue text (T-49, P5-5)', async () => {
     const { s } = await month();
@@ -648,7 +648,7 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     expect(await screen.findByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
     expect(await screen.findByLabelText('Buffer kept back, −₹2,000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Money available, ₹42,500')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Left to spend, ₹40,500')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, about ₹40,500, an estimate')).toBeOnTheScreen();
     expect(screen.queryByLabelText(/Bills still to come/)).toBeNull();
     // The sentence is on the card and above the box of the sheet.
     expect(screen.getAllByText(UNKNOWN)).toHaveLength(2);
@@ -669,11 +669,11 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     expect(await screen.findByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
     expect(screen.getByText(BODY)).toBeOnTheScreen();
     expect(await screen.findByLabelText('Money available, ₹42,500')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000, an estimate' })).toBeOnTheScreen();
     expect(screen.getByLabelText('SIP \u00B7 was due 10 Aug, −₹5,000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Axis card \u00B7 due 20 Aug, −₹18,400')).toBeOnTheScreen();
     expect(screen.getByLabelText('Buffer kept back, −₹2,000')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, about ₹7,100, an estimate')).toBeOnTheScreen();
     expect(screen.getByLabelText('Period, Aug 2026')).toBeOnTheScreen();
     expect(screen.getByText('An estimate, from your balances and bills.')).toBeOnTheScreen();
     expect(screen.queryByText(/loan|lent|borrow|EMI\b/i)).toBeNull();
@@ -707,8 +707,8 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     await renderHome(p.s);
     await fireEvent.press(await screen.findByRole('button', { name: /^Left to spend, about ₹49,000,/ }));
     expect(await screen.findByLabelText('Internet \u00B7 was due 5 Aug, −₹1,000')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Bills still to come, 0 left this month, ₹0' })).toBeOnTheScreen();
-    expect(screen.getByLabelText('Left to spend, ₹49,000')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Bills still to come, 0 left this month, ₹0, an estimate' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, about ₹49,000, an estimate')).toBeOnTheScreen();
   });
 
   it('"Bills still to come" opens the itemised list in the same sheet, with its total (PL5-14)', async () => {
@@ -721,7 +721,7 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     expect(screen.getByLabelText('SIP \u00B7 was due 10 Aug, ₹5,000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Rent \u00B7 due 25 Aug, ₹10,000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Axis card \u00B7 due 20 Aug, ₹18,400')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400, an estimate')).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: 'Left to spend' })).toBeNull();
     expect(screen.getAllByTestId('sheet')).toHaveLength(1);
   });
@@ -736,11 +736,11 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     await openSheet();
     expect(await screen.findByLabelText('Axis card \u00B7 due 20 Aug, Amount hidden')).toBeOnTheScreen();
     for (const shown of ['₹18,400', '−₹18,400']) expect(screen.queryByText(shown)).toBeNull();
-    expect(screen.getByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, about ₹7,100, an estimate')).toBeOnTheScreen();
     await openPromised();
     expect(await screen.findByLabelText('Axis card \u00B7 due 20 Aug, Amount hidden')).toBeOnTheScreen();
     for (const shown of ['₹18,400', '−₹18,400']) expect(screen.queryByText(shown)).toBeNull();
-    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400, an estimate')).toBeOnTheScreen();
   });
 
   it('a failed sheet read shows Retry in the sheet, and Retry loads it', async () => {
@@ -750,7 +750,7 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     await openSheet();
     expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Left to spend, about ₹7,100, an estimate')).toBeOnTheScreen();
     expect(failing).toHaveBeenCalledTimes(2);
   });
 
@@ -770,12 +770,12 @@ describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-
     const { s, bankId } = await month();
     const observed = await renderObserved(s);
     await openSheet();
-    expect(await screen.findByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Left to spend, about ₹7,100, an estimate')).toBeOnTheScreen();
     await observed.spend(bankId, 100);
     expect(
       await screen.findByRole('button', { name: card('about ₹7,000', maths('₹42,400', '₹33,400', '₹2,000')) }),
     ).toBeOnTheScreen();
-    expect(screen.queryByLabelText('Left to spend, ₹7,100')).toBeNull();
+    expect(screen.queryByLabelText('Left to spend, about ₹7,100, an estimate')).toBeNull();
     expect(screen.queryByRole('header', { name: 'Left to spend' })).toBeNull();
   });
 });
