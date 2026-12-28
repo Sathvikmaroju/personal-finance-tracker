@@ -80,10 +80,21 @@ function money(amount: Money | null, plus = false): string {
   return formatMoneyRow(amount, plus ? '+' : 'none');
 }
 
-type Line = { id: string; label: string; value: string; strong?: boolean; onPress?: () => void };
+export type Line = {
+  id: string;
+  label: string;
+  value: string;
+  /** A second line under the label. */
+  sub?: string;
+  /** Spoken in place of `value` (a masked amount). */
+  valueLabel?: string;
+  valueColor?: string;
+  strong?: boolean;
+  onPress?: () => void;
+};
 
 /** One key and value: a button with a chevron when it drills, plain text otherwise. */
-function PanelLine({ label, value, strong = false, onPress }: Omit<Line, 'id'>) {
+export function PanelLine({ label, value, sub, valueLabel, valueColor, strong = false, onPress }: Omit<Line, 'id'>) {
   const { colors, type, space } = useTheme();
   const text = {
     color: strong ? colors.n900 : colors.n800,
@@ -91,13 +102,18 @@ function PanelLine({ label, value, strong = false, onPress }: Omit<Line, 'id'>) 
     lineHeight: type.body.lineHeight,
     fontWeight: strong ? ('600' as const) : ('400' as const),
   };
-  const spoken = `${label}, ${value}`;
+  const spoken = [label, sub, valueLabel ?? value].filter((part) => part !== undefined).join(', ');
   const layout = [styles.line, { gap: space[12], paddingVertical: space[12] }];
   const body = (
     <>
       <View style={[styles.pair, { columnGap: space[12] }]}>
-        <Text style={[text, styles.key]}>{label}</Text>
-        <Text style={[text, styles.value]}>{value}</Text>
+        <View style={styles.key}>
+          <Text style={text}>{label}</Text>
+          {sub !== undefined ? (
+            <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{sub}</Text>
+          ) : null}
+        </View>
+        <Text style={[text, styles.value, valueColor === undefined ? null : { color: valueColor }]}>{value}</Text>
       </View>
       {onPress ? <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} /> : null}
     </>
@@ -121,10 +137,24 @@ function PanelLine({ label, value, strong = false, onPress }: Omit<Line, 'id'>) 
   );
 }
 
+/** The sunken key and value box of a sheet: one `PanelLine` each, with a divider between them. */
+export function PanelBox({ lines }: { lines: readonly Line[] }) {
+  const { colors, space, radius } = useTheme();
+  return (
+    <View style={{ backgroundColor: colors.sunken, borderRadius: radius.md, paddingHorizontal: space[16], paddingVertical: space[8] }}>
+      {lines.map(({ id, ...line }, i) => (
+        <View key={id} style={i > 0 ? { borderTopWidth: 1, borderTopColor: colors.border } : null}>
+          <PanelLine {...line} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 type BodyProps = Omit<Props, 'visible' | 'id' | 'panel' | 'onClose' | 'onRetry'> & { panel: ExplanationPanel };
 
 function PanelBody({ panel, periodText, today, total, percent = null, categoryName, onDrill }: BodyProps) {
-  const { colors, type, space, radius } = useTheme();
+  const { colors, type, space } = useTheme();
   const { id } = panel;
   const kept = id === 'kept' || id === 'keptPct';
   const notRecorded = id === 'notRecordedOut' || id === 'notRecordedIn';
@@ -178,13 +208,7 @@ function PanelBody({ panel, periodText, today, total, percent = null, categoryNa
       <Text style={{ color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>
         {COPY[id]?.definition}
       </Text>
-      <View style={{ backgroundColor: colors.sunken, borderRadius: radius.md, paddingHorizontal: space[16], paddingVertical: space[8] }}>
-        {lines.map((line, i) => (
-          <View key={line.id} style={i > 0 ? { borderTopWidth: 1, borderTopColor: colors.border } : null}>
-            <PanelLine label={line.label} value={line.value} strong={line.strong} onPress={line.onPress} />
-          </View>
-        ))}
-      </View>
+      <PanelBox lines={lines} />
       <PanelLine label="Period" value={periodText} />
       <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>{state}</Text>
     </>

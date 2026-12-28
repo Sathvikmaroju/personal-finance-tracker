@@ -6,6 +6,7 @@ import { createServices, type AppServices } from '../../../../application/create
 import { createReportService, ReportReadUnstableError, type HomeReport } from '../../../../application/reportService';
 import { openNodeSqliteDatabase } from '../../../../data/sqlite/nodeSqliteDatabase';
 import type { SqlDatabase } from '../../../../data/sqlite/sqlDatabase';
+import { SYSTEM_IDS } from '../../../../domain/entities';
 import { storageError } from '../../../../domain/errors';
 import type { ReliabilityRule } from '../../../../domain/metrics/reliability';
 import { paise } from '../../../../domain/money';
@@ -19,6 +20,7 @@ import { formatMoneyRow } from '../../../format/money';
 import { TabBarHeightProvider, useReportTabBarHeight } from '../../../navigation/TabBarHeight';
 import { ServicesProvider, useServices } from '../../../ServicesContext';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
+import { buildLeftToSpendModel } from '../../../viewmodels/homeModel';
 import { HomeScreen } from '../HomeScreen';
 
 jest.setTimeout(120000);
@@ -47,6 +49,9 @@ async function gapsServices(): Promise<AppServices> {
   );
   return { ...s, reports };
 }
+
+/** The Money available button. The bare amount can also be on the Left to spend card. */
+const hero = (rupees: string) => ({ name: `Money available, ${rupees}. Opens your accounts.` });
 
 function nav() {
   const listeners: (() => void)[] = [];
@@ -138,7 +143,7 @@ describe('HomeScreen bottom clearance (brief §2.3, FX-25)', () => {
 });
 
 describe('HomeScreen (S-01, BD-38)', () => {
-  it('shows the D-02 figures from the service and leaves out Left to spend', async () => {
+  it('shows the D-02 figures from the service, with Left to spend as an estimate', async () => {
     const { services, db } = await loadDataset(buildD02());
     try {
       const summary = await services.accounts.summary();
@@ -150,10 +155,19 @@ describe('HomeScreen (S-01, BD-38)', () => {
       expect(screen.getByText('Money available')).toBeOnTheScreen();
       expect(screen.getByText('16 Aug · Aug 2026')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: /^Separately, you owe |^You owe nothing\.$/ })).toBeOnTheScreen();
-      expect(screen.queryByText('Left to spend')).toBeNull();
+      expect(screen.getByText('Left to spend \u00B7 estimate')).toBeOnTheScreen();
     } finally {
       await db.close();
     }
+  });
+
+  it('shows and speaks the minus of a negative Money available (doc 13 §9)', async () => {
+    const s = await emptyServices();
+    const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(10000) }));
+    await spend(s, id, 600);
+    await renderHome(s);
+    expect(await screen.findByRole('button', hero('−₹500'))).toBeOnTheScreen();
+    expect(screen.queryByRole('button', hero('₹500'))).toBeNull();
   });
 
   it('keeps hero and Owed visible when Hide all is on (D-05e)', async () => {
@@ -161,7 +175,7 @@ describe('HomeScreen (S-01, BD-38)', () => {
     await seedBankAndCard(s);
     unwrap(await s.preferences.setHideAll(true));
     await renderHome(s);
-    expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹42,500'))).toBeOnTheScreen();
     expect(screen.getByText('You owe ₹18,400')).toBeOnTheScreen();
   });
 
@@ -209,7 +223,7 @@ describe('HomeScreen (S-01, BD-38)', () => {
     const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
     await spend(s, id, 100);
     await renderHome(s);
-    expect(await screen.findByText('₹900')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹900'))).toBeOnTheScreen();
     expect(screen.queryByText('Add your first expense to see where your money goes.')).toBeNull();
   });
 
@@ -222,18 +236,21 @@ describe('HomeScreen (S-01, BD-38)', () => {
     expect(await screen.findByText('Home could not be loaded.')).toBeOnTheScreen();
     failing.mockImplementation(real);
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
   });
 
-  it('reads balances once per load: the account count comes from the accounts table, the totals from summary', async () => {
+  it('reads balances once per load: plan.home() lists them once and hands the list to the summary (FX-28)', async () => {
     const s = await emptyServices();
     await seedBankAndCard(s);
     const all = jest.spyOn(s.accounts, 'listWithBalances');
     const summary = jest.spyOn(s.accounts, 'summary');
+    const home = jest.spyOn(s.plan, 'home');
     await renderHome(s);
-    expect(await screen.findByText('₹42,500')).toBeOnTheScreen();
-    expect(all).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Money available, ₹42,500. Opens your accounts.' })).toBeOnTheScreen();
+    expect(home).toHaveBeenCalledTimes(1);
+    expect(all).toHaveBeenCalledTimes(1);
     expect(summary).toHaveBeenCalledTimes(1);
+    expect(summary.mock.calls[0]![0]).toBeDefined();
   });
 
   it('reloads on focus only when data was written', async () => {
@@ -241,13 +258,13 @@ describe('HomeScreen (S-01, BD-38)', () => {
     const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
     const spy = jest.spyOn(s.accounts, 'summary');
     const n = await renderHome(s);
-    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
     const calls = spy.mock.calls.length;
     await act(async () => n.focus());
     expect(spy.mock.calls.length).toBe(calls); // quiet: nothing was written
     await spend(s, id, 400);
     await act(async () => n.focus());
-    expect(await screen.findByText('₹600')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹600'))).toBeOnTheScreen();
   });
 
   it('reads again on focus after the month rolls over, with no write', async () => {
@@ -273,29 +290,28 @@ describe('HomeScreen (S-01, BD-38)', () => {
       const s = await emptyServices();
       const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
       const { spend: spendObserved } = await renderObserved(s);
-      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+      expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
       await spendObserved(id, 340);
-      expect(await screen.findByText('₹660')).toBeOnTheScreen();
+      expect(await screen.findByRole('button', hero('₹660'))).toBeOnTheScreen();
     });
 
     it('two quick writes: an older load that resolves last never overwrites the newer one', async () => {
       const s = await emptyServices();
       const id = unwrap(await s.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(100000) }));
       const { spend: spendObserved } = await renderObserved(s);
-      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
-      const real = s.accounts.summary.bind(s.accounts);
+      expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
+      const real = s.plan.home.bind(s.plan);
       let releaseFirst: () => void = () => {};
       const gate = new Promise<void>((resolve) => (releaseFirst = resolve));
       // The load after the first write reads ₹600 and is held back; the load after the second write reads ₹500 at once.
-      jest.spyOn(s.accounts, 'summary').mockImplementationOnce(async () => {
+      jest.spyOn(s.plan, 'home').mockImplementationOnce(async () => {
         const stale = await real();
         await gate;
         return stale;
       });
       await spendObserved(id, 400);
       await spendObserved(id, 100);
-      // By the hero's own label: the Spent card shows ₹500 too.
-      const hero = (rupees: string) => ({ name: `Money available, ${rupees}. Opens your accounts.` });
+      // By the hero's own label: the Left to spend and Spent cards show ₹500 too.
       expect(await screen.findByRole('button', hero('₹500'))).toBeOnTheScreen();
       await act(async () => releaseFirst());
       expect(screen.getByRole('button', hero('₹500'))).toBeOnTheScreen();
@@ -308,14 +324,14 @@ describe('HomeScreen (S-01, BD-38)', () => {
       const n = nav();
       n.isFocused.mockReturnValue(false);
       const { spend: spendObserved } = await renderObserved(s, n);
-      expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+      expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
       const spy = jest.spyOn(s.accounts, 'summary');
       await spendObserved(id, 340);
       expect(spy).not.toHaveBeenCalled();
-      expect(screen.getByText('₹1,000')).toBeOnTheScreen();
+      expect(screen.getByRole('button', hero('₹1,000'))).toBeOnTheScreen();
       n.isFocused.mockReturnValue(true);
       await act(async () => n.focus());
-      expect(await screen.findByText('₹660')).toBeOnTheScreen();
+      expect(await screen.findByRole('button', hero('₹660'))).toBeOnTheScreen();
     });
   });
 
@@ -326,7 +342,7 @@ describe('HomeScreen (S-01, BD-38)', () => {
     const summary = jest.spyOn(s.transactionQuery, 'summary');
     const hasAny = jest.spyOn(s.transactionQuery, 'hasAny');
     await renderHome(s);
-    expect(await screen.findByText('₹600')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹600'))).toBeOnTheScreen();
     expect(hasAny).toHaveBeenCalled();
     expect(summary).not.toHaveBeenCalled();
   });
@@ -530,5 +546,236 @@ describe('HomeScreen: reliability behind the G-40 seam', () => {
     // The held load did land (its new figure shows), without the prompt.
     expect(await screen.findByText('₹340')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Check a balance' })).toBeNull();
+  });
+});
+
+describe('HomeScreen: Left to spend and its sheet (Phase 5 T17, BD-63, M-13, FX-28, T-49)', () => {
+  const UNKNOWN = 'I don\u2019t know your bills yet \u2014 add them for a better picture';
+  const BODY =
+    'A rough guide, not a rule. Bills, regular moves and card dues still to come are estimates, at the amounts you gave me, so this figure is never added to your actual spending anywhere. A bill paid by card is counted once, when the card is due.';
+  const DEFINITION =
+    'An estimate of what is still to pay before this period ends: bills, regular moves and card dues. Overdue ones are included, except earlier months\u2019 bills paid by card and regular payments into a card. A bill paid by card counts when the card is due.';
+  const card = (about: string, sub: string) => `Left to spend, ${about}, an estimate. ${sub}. Opens how it is worked out.`;
+  const maths = (available: string, promised: string, buffer: string) =>
+    `${available} available, ${promised} of bills and dues still to come, ${buffer} buffer kept back`;
+
+  /** A clock on 1 Aug, so that bills made now have dates that have passed by 16 Aug. */
+  async function planServices() {
+    const clock = testClock('2026-08-01T09:00:00+05:30');
+    const db = openNodeSqliteDatabase(':memory:');
+    const s = unwrap(await createServices({ db, clock, newId: seededIdGenerator('home-plan') }));
+    const bank = async (rupees: number) =>
+      unwrap(await s.accounts.create({ name: 'HDFC Bank', subtype: 'bank', openingBalance: paise(rupees * 100) }));
+    const bill = async (name: string, rupees: number, day: string, accountId: string, over: { move?: true } = {}) => {
+      const other = (await s.categories.list({ kind: 'out' }))[0]!;
+      unwrap(
+        await s.commitments.create({
+          name,
+          accountId,
+          expected: paise(rupees * 100),
+          cadence: 'monthly',
+          nextDue: `2026-08-${day}`,
+          ...(over.move ? { kind: 'move' as const, toAccountId: SYSTEM_IDS.outside } : { kind: 'out' as const, categoryId: other.id }),
+        }),
+      );
+    };
+    return { s, db, clock, bank, bill, today: () => clock.set(ANCHOR_TIMESTAMP) };
+  }
+
+  /** Bank 42,500, a card owing 18,400 due on the 20th, rent 10,000 due on the 25th, a SIP of 5,000 unpaid since the 10th. */
+  async function month(options: { isPrivateCard?: boolean } = {}) {
+    const p = await planServices();
+    const bankId = await p.bank(42500);
+    const cardId = unwrap(
+      await p.s.accounts.create({
+        name: 'Axis card',
+        subtype: 'card',
+        openingBalance: paise(1840000),
+        dueDay: 20,
+        isPrivate: options.isPrivateCard ?? false,
+      }),
+    );
+    await p.bill('Rent', 10000, '25', bankId);
+    await p.bill('SIP', 5000, '10', bankId, { move: true });
+    unwrap(await p.s.preferences.setBuffer(paise(200000)));
+    p.today();
+    return { ...p, bankId, cardId };
+  }
+
+  const LEFT_CARD = card('about ₹7,100', maths('₹42,500', '₹33,400', '₹2,000'));
+  const openSheet = async () => fireEvent.press(await screen.findByRole('button', { name: LEFT_CARD }));
+  const openPromised = async () =>
+    fireEvent.press(await screen.findByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000' }));
+
+  it('shows the figure as an estimate with the maths sentence, and no overdue text (T-49, P5-5)', async () => {
+    const { s } = await month();
+    await renderHome(s);
+    expect(await screen.findByRole('button', { name: LEFT_CARD })).toBeOnTheScreen();
+    expect(screen.getByText('Left to spend \u00B7 estimate')).toBeOnTheScreen();
+    expect(screen.getByText('₹7,100')).toBeOnTheScreen();
+    expect(screen.getByText(maths('₹42,500', '₹33,400', '₹2,000'))).toBeOnTheScreen();
+    expect(screen.queryByText(/overdue/i)).toBeNull();
+  });
+
+  it('keeps Left to spend visible under Hide all (D-05e)', async () => {
+    const { s } = await month();
+    unwrap(await s.preferences.setHideAll(true));
+    await renderHome(s);
+    expect(await screen.findByRole('button', { name: LEFT_CARD })).toBeOnTheScreen();
+  });
+
+  it('below zero: the minus sign, and "short by" when spoken', async () => {
+    const p = await planServices();
+    const bankId = await p.bank(1000);
+    await p.bill('Rent', 10000, '25', bankId);
+    p.today();
+    await renderHome(p.s);
+    expect(
+      await screen.findByRole('button', { name: card('short by about ₹9,000', maths('₹1,000', '₹10,000', '₹0')) }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('−₹9,000')).toBeOnTheScreen();
+  });
+
+  it('with no bills: says so, shows available less the buffer, and the sheet has no bill lines (PL5-16)', async () => {
+    const p = await planServices();
+    await p.bank(42500);
+    unwrap(await p.s.preferences.setBuffer(paise(200000)));
+    p.today();
+    await renderHome(p.s);
+    const button = await screen.findByRole('button', { name: card('about ₹40,500', UNKNOWN) });
+    expect(screen.getByText(UNKNOWN)).toBeOnTheScreen();
+    await fireEvent.press(button);
+    expect(await screen.findByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Buffer kept back, −₹2,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Money available, ₹42,500')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, ₹40,500')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/Bills still to come/)).toBeNull();
+    // The sentence is on the card and above the box of the sheet.
+    expect(screen.getAllByText(UNKNOWN)).toHaveLength(2);
+  });
+
+  it('has no Left to spend card with no account (FX-28)', async () => {
+    const s = await emptyServices();
+    await renderHome(s);
+    expect(await screen.findByRole('button', { name: 'Add an account' })).toBeOnTheScreen();
+    expect(screen.queryByText(/Left to spend/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Left to spend/ })).toBeNull();
+  });
+
+  it('the sheet: every line with its name, BD-09\u2019s card sentence and no loan word', async () => {
+    const { s } = await month();
+    await renderHome(s);
+    await openSheet();
+    expect(await screen.findByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
+    expect(screen.getByText(BODY)).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Money available, ₹42,500')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Bills still to come, 1 left this month, −₹10,000' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('SIP \u00B7 was due 10 Aug, −₹5,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Axis card \u00B7 due 20 Aug, −₹18,400')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Buffer kept back, −₹2,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Period, Aug 2026')).toBeOnTheScreen();
+    expect(screen.getByText('An estimate, from your balances and bills.')).toBeOnTheScreen();
+    expect(screen.queryByText(/loan|lent|borrow|EMI\b/i)).toBeNull();
+  });
+
+  it('the sheet lines add up to the figure on the card (raw values through the model)', async () => {
+    const { s } = await month();
+    const model = buildLeftToSpendModel({
+      panel: await s.plan.panel('leftToSpend'),
+      names: new Map(),
+      masked: new Set(),
+      today: '2026-08-16',
+    });
+    const of = (ref: string) => model.lines.filter((l) => l.ref === ref).reduce((sum, l) => sum + l.amount, 0);
+    const out = of('bills') + of('bill') + of('move') + of('card') + of('buffer');
+    expect(of('available') - out).toBe(of('left'));
+    expect(of('left')).toBe((await s.plan.home()).leftToSpend.value);
+    expect(of('left')).toBe(710000);
+  });
+
+  it('a card with no due day: its card-paid date is a line of its own, and the sheet still adds up (BD-76)', async () => {
+    const p = await planServices();
+    await p.bank(50000);
+    const cardId = unwrap(
+      await p.s.accounts.create({ name: 'Axis card', subtype: 'card', openingBalance: paise(800000), dueDay: 20 }),
+    );
+    // A card from before due days were required.
+    await p.db.run('UPDATE accounts SET due_day = NULL WHERE id = ?', [cardId]);
+    await p.bill('Internet', 1000, '05', cardId);
+    p.today();
+    await renderHome(p.s);
+    await fireEvent.press(await screen.findByRole('button', { name: /^Left to spend, about ₹49,000,/ }));
+    expect(await screen.findByLabelText('Internet \u00B7 was due 5 Aug, −₹1,000')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Bills still to come, 0 left this month, ₹0' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Left to spend, ₹49,000')).toBeOnTheScreen();
+  });
+
+  it('"Bills still to come" opens the itemised list in the same sheet, with its total (PL5-14)', async () => {
+    const { s } = await month();
+    await renderHome(s);
+    await openSheet();
+    await openPromised();
+    expect(await screen.findByRole('header', { name: 'Bills and dues still to come' })).toBeOnTheScreen();
+    expect(await screen.findByText(DEFINITION)).toBeOnTheScreen();
+    expect(screen.getByLabelText('SIP \u00B7 was due 10 Aug, ₹5,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Rent \u00B7 due 25 Aug, ₹10,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Axis card \u00B7 due 20 Aug, ₹18,400')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400')).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Left to spend' })).toBeNull();
+    expect(screen.getAllByTestId('sheet')).toHaveLength(1);
+  });
+
+  it.each([
+    ['a private card', { isPrivateCard: true }, false],
+    ['Hide all', {}, true],
+  ])('masks a card due line for %s, and keeps the totals (D-05, OQ5-1)', async (_name, options, hideAll) => {
+    const { s } = await month(options);
+    unwrap(await s.preferences.setHideAll(hideAll));
+    await renderHome(s);
+    await openSheet();
+    expect(await screen.findByLabelText('Axis card \u00B7 due 20 Aug, Amount hidden')).toBeOnTheScreen();
+    for (const shown of ['₹18,400', '−₹18,400']) expect(screen.queryByText(shown)).toBeNull();
+    expect(screen.getByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    await openPromised();
+    expect(await screen.findByLabelText('Axis card \u00B7 due 20 Aug, Amount hidden')).toBeOnTheScreen();
+    for (const shown of ['₹18,400', '−₹18,400']) expect(screen.queryByText(shown)).toBeNull();
+    expect(screen.getByLabelText('Bills and dues still to come, ₹33,400')).toBeOnTheScreen();
+  });
+
+  it('a failed sheet read shows Retry in the sheet, and Retry loads it', async () => {
+    const { s } = await month();
+    const failing = jest.spyOn(s.plan, 'panel').mockRejectedValueOnce(new ReportReadUnstableError());
+    await renderHome(s);
+    await openSheet();
+    expect(await screen.findByText('This could not be loaded. Try again.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    expect(failing).toHaveBeenCalledTimes(2);
+  });
+
+  it('Close closes the sheet, and it opens on the maths again', async () => {
+    const { s } = await month();
+    await renderHome(s);
+    await openSheet();
+    await openPromised();
+    await screen.findByRole('header', { name: 'Bills and dues still to come' });
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    expect(screen.queryByRole('header', { name: 'Bills and dues still to come' })).toBeNull();
+    await openSheet();
+    expect(await screen.findByRole('header', { name: 'Left to spend' })).toBeOnTheScreen();
+  });
+
+  it('a save updates the card without leaving Home, and closes a sheet of older figures', async () => {
+    const { s, bankId } = await month();
+    const observed = await renderObserved(s);
+    await openSheet();
+    expect(await screen.findByLabelText('Left to spend, ₹7,100')).toBeOnTheScreen();
+    await observed.spend(bankId, 100);
+    expect(
+      await screen.findByRole('button', { name: card('about ₹7,000', maths('₹42,400', '₹33,400', '₹2,000')) }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Left to spend, ₹7,100')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Left to spend' })).toBeNull();
   });
 });

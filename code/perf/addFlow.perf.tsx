@@ -69,14 +69,19 @@ const PINNED: Record<Size, { save: Cost; prewarm: Cost }> = {
 };
 
 /**
- * One whole Home load (balances, account list, hasAny and `reports.home()`), Phase 4 Task 15.
+ * One whole Home load (`plan.home()`, account list, hasAny and `reports.home()`), Phase 5 Task 17.
+ * Before Left to spend it was {11, 1518, 6201} at 1k and {13, 14856, 59229} at 10k. `plan.home()` replaced the summary
+ * read: the bill state, the card rows and the buffer are the 10 new statements. D-14 has no bill, so there is one
+ * balance-input read; a move-to-card bill would make `readBillState` read the card's balance inputs a second time.
+ *
+ * The history before that:
  * Before the report read it was {6, 1019, 3178} at 1k and {6, 10019, 30178} at 10k; the report's rows are the rest.
  * With the full report read it was {12, 1534, 9790} and {21, 14872, 93184}; the lean read (`figureRows`) dropped the
  * category list, the purchase lookup and seven columns, and reads 2,000 rows a statement.
  */
 const PINNED_HOME: Record<Size, Cost> = {
-  1000: { reads: 11, rows: 1518, cells: 6201 },
-  10000: { reads: 13, rows: 14856, cells: 59229 },
+  1000: { reads: 21, rows: 1548, cells: 6368 },
+  10000: { reads: 23, rows: 15008, cells: 59884 },
 };
 
 function unwrap<T>(r: Result<T>): T {
@@ -293,7 +298,7 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     expect(balanceReads()).toHaveLength(0);
   });
 
-  test('a Home load reads the balance inputs once (the summary), not twice, and costs exactly the pinned reads', async () => {
+  test('a Home load reads the balance inputs once (in plan.home()), not twice, and costs exactly the pinned reads', async () => {
     const view = await mountScreenCounted(<HomeScreen navigation={navigation as never} />);
     await screen.findByRole('button', { name: /^Money available, / });
     const balances = balanceReads();
@@ -321,7 +326,7 @@ describe.each(SIZES)('D-14 at %i rows', (size) => {
     );
     const parts: [string, () => Promise<unknown>][] = [
       ['  Home: reports.home()', () => plain.reports.home()],
-      ['  Home: balance summary', () => plain.accounts.summary()],
+      ['  Home: plan.home()', () => plain.plan.home()],
       ['  Home: list+hasAny+version', async () => [await plain.accounts.listUser(false), await plain.transactionQuery.hasAny(), await plain.transactionQuery.dataVersion()]],
     ];
     for (const [what, read] of parts) {

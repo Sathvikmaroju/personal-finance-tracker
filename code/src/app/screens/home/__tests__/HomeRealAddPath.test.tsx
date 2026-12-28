@@ -31,6 +31,9 @@ function Opener() {
   );
 }
 
+/** By the hero's own label: with no bills the Left to spend card shows the same amount. */
+const hero = (rupees: string) => ({ name: `Money available, ${rupees}. Opens your accounts.` });
+
 /** Home stays mounted under the real add sheet and toast; no focus event is ever sent. */
 describe('Home through the real add sheet and toast', () => {
   beforeEach(() => jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true));
@@ -54,7 +57,7 @@ describe('Home through the real add sheet and toast', () => {
         </ServicesProvider>
       </ThemeProvider>,
     );
-    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Open add' }));
     await screen.findByText('Cash');
@@ -62,11 +65,11 @@ describe('Home through the real add sheet and toast', () => {
     await fireEvent.press(screen.getByRole('button', { name: /^Food & Groceries/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Spent ₹340 on Food & Groceries');
-    expect(await screen.findByText('₹660')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹660'))).toBeOnTheScreen();
 
     await act(async () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
     });
-    expect(await screen.findByText('₹1,000')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', hero('₹1,000'))).toBeOnTheScreen();
   });
 });

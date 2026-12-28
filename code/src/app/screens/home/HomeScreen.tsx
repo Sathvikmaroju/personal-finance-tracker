@@ -1,9 +1,10 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
+import { type HostInstance, Pressable, ScrollView, Text, View } from 'react-native';
 import type { AccountId } from '../../../domain/entities';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { LeftToSpendSheet } from '../../components/LeftToSpendSheet';
 import { PressOverlay } from '../../components/PressOverlay';
 import type { HomeStackParamList } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
@@ -30,13 +31,14 @@ const SKELETON_DELAY_MS = 300;
 
 /**
  * S-01 Home: the date line, Money available and the Owed line (two buttons that open Accounts), the reliability line
- * and its prompt (nothing while G-40 has no rule), the Spent this month card (opens Overview), then the first-use card.
- * With no accounts, only the card that adds one. Left to spend and the insight are not built (PL4-3, G-38).
+ * and its prompt (nothing while G-40 has no rule), the Left to spend card (opens its sheet), the Spent this month card
+ * (opens Overview), then the first-use card. With no accounts, only the card that adds one. No overdue line (P5-5) and
+ * no insight (G-38).
  * Reloads on a write, and on focus or a return to the app when something was written or the date moved. A failed read
  * shows an inline error with Retry, never an older figure. Nothing here throws.
  */
 export function HomeScreen({ navigation }: Props) {
-  const { accounts, transactionQuery, reports, clock } = useServices();
+  const { accounts, transactionQuery, reports, plan, clock } = useServices();
   const { colors, type, space, radius } = useTheme();
   const bottomClearance = useBottomClearance();
   const addSheet = useAddSheet();
@@ -47,22 +49,26 @@ export function HomeScreen({ navigation }: Props) {
   const promptPresses = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const leftCard = useRef<HostInstance>(null);
 
   /** `isLatest`: two quick writes never let the older read land last. */
   const load = useCallback(async (isLatest: () => boolean) => {
     const pressesAtStart = promptPresses.current;
     try {
-      // The count needs no balances; the totals read them once, inside summary.
-      const [listed, summary, hasEntries, report] = await Promise.all([
+      // The count needs no balances; the plan reads them once and Money available comes from that read (FX-28).
+      const [listed, planHome, hasEntries, report] = await Promise.all([
         accounts.listUser(false),
-        accounts.summary(),
+        plan.home(),
         transactionQuery.hasAny(),
         reports.home(),
       ]);
       if (!isLatest()) return false;
+      // An open sheet holds lines of the older figures.
+      setSheetOpen(false);
       assetIds.current = listed.filter((a) => a.class === 'asset').map((a) => a.id);
       const next = buildHomeModel({
-        summary,
+        plan: planHome,
         accountCount: listed.length,
         entryCount: hasEntries ? 1 : 0,
         today: clock.today(),
@@ -75,10 +81,13 @@ export function HomeScreen({ navigation }: Props) {
       return !promptPressed;
     } catch {
       // The cause is a storage failure; the user gets plain words and Retry (doc 18 section 5).
-      if (isLatest()) setLoadFailed(true);
+      if (isLatest()) {
+        setSheetOpen(false);
+        setLoadFailed(true);
+      }
       return false;
     }
-  }, [accounts, transactionQuery, reports, clock]);
+  }, [accounts, transactionQuery, reports, plan, clock]);
 
   const reload = useReloadOnFocus(navigation, load);
   useReloadOnWrite(navigation, () => void reload());
@@ -208,25 +217,58 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       )}
 
+      {model.state !== 'noAccounts' && model.leftLine !== null ? (
+        <FigureCard
+          ref={leftCard}
+          title={'Left to spend \u00B7 estimate'}
+          label={model.leftLabel}
+          figure={model.leftLine}
+          negative={model.leftNegative}
+          sub={model.leftWhy}
+          onPress={() => setSheetOpen(true)}
+        />
+      ) : null}
+
       {model.state !== 'noAccounts' ? (
-        <SpentCard model={model} onPress={() => navigation.navigate('Overview', { month: { month: model.monthKey } })} />
+        <FigureCard
+          title="Spent this month"
+          label={model.spentLabel}
+          figure={model.spentLine}
+          sub={model.comparisonLine}
+          onPress={() => navigation.navigate('Overview', { month: { month: model.monthKey } })}
+        />
       ) : null}
 
       {model.state === 'firstUse' ? (
         <EmptyState message={HOME_FIRST_USE_MESSAGE} actionLabel={HOME_FIRST_USE_ACTION} onAction={() => addSheet.open()} />
       ) : null}
+
+      <LeftToSpendSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} returnFocusTo={leftCard} />
     </ScrollView>
   );
 }
 
-/** "Spent this month" (prototype 137-146): one button with the figure, the comparison line and a chevron. */
-function SpentCard({ model, onPress }: { model: HomeModel; onPress: () => void }) {
+type CardProps = {
+  title: string;
+  /** What the whole card says to a screen reader. */
+  label: string;
+  figure: string;
+  /** Below zero: the attention colour, beside the minus sign in the figure. */
+  negative?: boolean;
+  sub: string | null;
+  onPress: () => void;
+  ref?: Ref<HostInstance>;
+};
+
+/** A figure card (prototype 127-146): one button with the title, the figure, a line under it and a chevron. */
+function FigureCard({ title, label, figure, negative = false, sub, onPress, ref }: CardProps) {
   const { colors, type, space, radius } = useTheme();
   const caption = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight };
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
-      accessibilityLabel={model.spentLabel}
+      accessibilityLabel={label}
       onPress={onPress}
       style={{
         flexDirection: 'row',
@@ -242,10 +284,10 @@ function SpentCard({ model, onPress }: { model: HomeModel; onPress: () => void }
         <>
           <PressOverlay pressed={pressed} radius={radius.md} />
           <View style={{ flex: 1 }}>
-            <Text style={caption}>Spent this month</Text>
+            <Text style={caption}>{title}</Text>
             <Text
               style={{
-                color: colors.n900,
+                color: negative ? colors.att : colors.n900,
                 fontSize: type.figureMd.size,
                 lineHeight: type.figureMd.lineHeight,
                 fontWeight: type.figureMd.weight,
@@ -253,9 +295,9 @@ function SpentCard({ model, onPress }: { model: HomeModel; onPress: () => void }
                 marginTop: space[4],
               }}
             >
-              {model.spentLine}
+              {figure}
             </Text>
-            {model.comparisonLine !== null ? <Text style={[caption, { marginTop: space[4] }]}>{model.comparisonLine}</Text> : null}
+            {sub !== null ? <Text style={[caption, { marginTop: space[4] }]}>{sub}</Text> : null}
           </View>
           <Icon name="chevron_right" size={20} color={colors.n400} strokeWidth={2} />
         </>
@@ -265,7 +307,7 @@ function SpentCard({ model, onPress }: { model: HomeModel; onPress: () => void }
 }
 
 /**
- * The loading shape of the screen: the label, the hero, the Owed line and the Spent card, so nothing shifts when the
+ * The loading shape of the screen: the label, the hero, the Owed line and the two cards, so nothing shifts when the
  * data arrives.
  */
 function HomeSkeleton() {
@@ -283,6 +325,8 @@ function HomeSkeleton() {
       {bar('30%', 18)}
       {bar('55%', 46)}
       {bar('40%', 22)}
+      <View style={{ height: space[16] }} />
+      {bar('100%', 108)}
       <View style={{ height: space[16] }} />
       {bar('100%', 108)}
     </View>
