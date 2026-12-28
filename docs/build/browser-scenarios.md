@@ -30,7 +30,15 @@ Run at every phase close, after the reviews and green checks and before sign-off
 
 15. Add sheet: bill preset and the BD-02 warning (Task 18).
 16. Home: Left to spend card and its sheet; Promised equals a hand sum of unpaid bills, card dues and set-aside (Task 17).
-- Later: Plan hub and buffer, bills list, bill form, bill screen (link, skip, turn off), limits screens, Settings rows, transaction detail "Bill" row, Plan tab.
+17. Plan tab (fourth tab; re-tap): Plan hub figures, the four panels, the buffer sheet (set, refuse a bad amount).
+18. Regular bills list: due, overdue and paid groups; the overdue sheet (link a payment, skip).
+19. Bill form: new (payee bill, category bill, move to a card, yearly) and edit; refusals from the field sheets.
+20. Bill screen: history, the year line (BD-77), Record (preset date), link, skip, turn off and on, edit amount.
+21. Spending limits: list, set a suggested or custom limit (BD-78 refusal on empty), remove; the "Regular bills" button from the Reports stack.
+22. Limits report and the Reports hub row; the category report's limit section; drill from a limit row.
+23. Settings bill and limit rows; onboarding "Add a bill"; the card due-day hint; archive an account a bill uses (refusal and "See the bill").
+24. Transaction detail "Bill" row on every tab; edit an automatically matched payment's amount by more than 20 % and its date by more than 7 days: the bill stays paid (BD-79); change its category: the bill is owed again.
+25. Figures by hand: Promised, Left to spend and each limit's spent equal hand sums of the entered rows.
 
 ## Scope
 
