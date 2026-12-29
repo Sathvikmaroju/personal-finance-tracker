@@ -381,6 +381,14 @@ describe('sums past the safe range of paise', () => {
     expect(result.ok ? null : result.error.rule).toBe('csv_total_too_large');
   });
 
+  it('refuses it when the balance of an account that is not archived passes the range', () => {
+    const rows = [move(CASH.id, { amount: MAX_BALANCE_PAISE })];
+
+    const result = planImport([txFile(...rows)], ctx({ balances: new Map([[CASH.id, paise(Number.MAX_SAFE_INTEGER)]]) }), ids);
+
+    expect(result.ok ? null : result.error.rule).toBe('csv_total_too_large');
+  });
+
   it('plans sums that stay inside it', () => {
     expect(plan([txFile(...large(90))]).transactions).toHaveLength(90);
   });

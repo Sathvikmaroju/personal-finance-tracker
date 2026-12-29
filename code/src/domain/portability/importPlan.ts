@@ -58,7 +58,7 @@ export interface ImportContext extends ReferenceContext {
   existingGroupIds: ReadonlySet<string>;
   /** Accounts with a stored `start` row. */
   accountsWithStart: ReadonlySet<AccountId>;
-  /** At least every archived account with a balance other than zero; an absent account is at zero. */
+  /** Every account with a balance other than zero; an absent account is at zero. */
   balances: ReadonlyMap<AccountId, Money>;
   billState: BillStateForKeep;
 }
@@ -353,6 +353,8 @@ export function planImport(files: readonly CsvFile[], ctx: ImportContext, newId:
   let settled: ReturnType<typeof settle>;
   try {
     settled = settle(sheet, ctx, validation);
+    // The stored balance and the new rows together must stay a safe whole number, as the Writer computes them.
+    for (const [id, delta] of balanceDeltas(settled.accepted.map((r) => r.tx))) addMoney(ctx.balances.get(id) ?? ZERO_MONEY, delta);
   } catch (e) {
     // Only a crafted file reaches this: its amounts, each within its cap, add up past the safe range of paise.
     if (!(e instanceof MoneyIntegrityError)) throw e;

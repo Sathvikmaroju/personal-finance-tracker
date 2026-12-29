@@ -97,8 +97,10 @@ class StageRefused extends Error {
  */
 export const SPEC_SCRATCH_NAME = 'backup-spec-scratch.db';
 
-/** `pf-backup-YYYY-MM-DD-HHmm.json`, from the local time of `at` (PL7-3). */
-const backupName = (at: IsoTimestamp): string => `pf-backup-${at.slice(0, 10)}-${at.slice(11, 13)}${at.slice(14, 16)}.json`;
+/** `YYYY-MM-DD-HHmm` in the local time of `at`, as a file name holds it (PL7-3, PL7-13). */
+export const fileStamp = (at: IsoTimestamp): string => `${at.slice(0, 10)}-${at.slice(11, 13)}${at.slice(14, 16)}`;
+
+const backupName = (at: IsoTimestamp): string => `pf-backup-${fileStamp(at)}.json`;
 
 /** The rule and code of anything a staging step threw. */
 function stageFailure(e: unknown): StageRefused {

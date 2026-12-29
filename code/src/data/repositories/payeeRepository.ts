@@ -50,6 +50,8 @@ export interface PayeeRepository {
   /** The stored payees among `ids`, one read; an id with no row is left out. */
   getByIds(ids: readonly PayeeId[]): Promise<Payee[]>;
   findByNormalized(normalizedName: string): Promise<Payee | null>;
+  /** Every payee, used or not, ordered by id (CSV export and import). */
+  listAll(): Promise<Payee[]>;
   /** Normalised names that start with `prefixNormalized`; `times_used` desc, then `last_seen` desc, then id. */
   suggest(prefixNormalized: string, limit: number): Promise<Payee[]>;
   /** Newest `last_seen` first; only payees still in use (`times_used > 0`). */
@@ -89,6 +91,9 @@ export function payeeRepository(ex: SqlExecutor): PayeeRepository {
     async findByNormalized(normalizedName) {
       const row = await ex.get<PayeeRow>(`SELECT ${COLUMNS} FROM payees WHERE normalized_name = ?`, [normalizedName]);
       return row === undefined ? null : mapPayeeRow(row);
+    },
+    async listAll() {
+      return (await ex.all<PayeeRow>(`SELECT ${COLUMNS} FROM payees ORDER BY id`)).map(mapPayeeRow);
     },
     async suggest(prefixNormalized, limit) {
       // substr, not LIKE: "%" and "_" in a name stay plain characters.

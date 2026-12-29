@@ -137,8 +137,8 @@ export interface TransactionQueryService {
 
 const CHIP_KIND = { Spent: 'out', Received: 'in', Moved: 'move' } as const;
 
-/** The search text, or undefined when it is too short to search (a 1-character query is ignored). */
-function searchText(query: string | undefined): string | undefined {
+/** The search text, or undefined when it is too short to search (a 1-character query is ignored). Export uses it too. */
+export function searchText(query: string | undefined): string | undefined {
   const trimmed = (query ?? '').trim();
   return [...trimmed].length >= SEARCH_MIN_CHARS ? trimmed : undefined;
 }
