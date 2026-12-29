@@ -39,6 +39,11 @@ export function toastAfterReload(message: string, options?: { untimed?: boolean 
   afterReload = { message, untimed: options?.untimed === true };
 }
 
+/** For a start that draws no toast host, so that the notice does not appear after a later, unrelated start. */
+export function dropToastAfterReload(): void {
+  afterReload = null;
+}
+
 type ToastApi = {
   /** Shows a toast and replaces any toast on screen. An undoable toast stays until the next action. */
   show: (message: string, options?: ToastOptions) => void;

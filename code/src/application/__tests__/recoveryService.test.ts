@@ -773,7 +773,8 @@ describe('restoreFromBackup', () => {
     expect(await portableDump(await files.open(LIVE))).toBe(backupDump);
   });
 
-  it('reports a restored database that fails the startup checks', async () => {
+  // The live file is already replaced, so no refusal is true here: the next start's checks decide the outcome.
+  it('a restored database that fails the startup checks asks for a new start, not another file', async () => {
     put(LIVE);
     const reader = backupReader();
     const unchecked: BackupReader = {
@@ -785,8 +786,20 @@ describe('restoreFromBackup', () => {
       },
     };
 
-    expect(await restore(writeBackup(), { backup: unchecked })).toEqual(refused('restore_check_failed'));
+    expect(await restore(writeBackup(), { backup: unchecked })).toEqual(ok('unchecked'));
     expect(bytes(DAMAGED_NAME).equals(garbage(LIVE))).toBe(true);
+    // The restored file is in place: nothing is left that a second restore could use.
+    expect(await service().canRestore()).toBe(false);
+  });
+
+  it('asks for a new start when the restored database cannot even be opened again', async () => {
+    put(LIVE);
+    jest.spyOn(files, 'reopenLive').mockRejectedValue(new Error('EIO'));
+
+    expect(await restore()).toEqual(ok('unchecked'));
+
+    expect(bytes(DAMAGED_NAME).equals(garbage(LIVE))).toBe(true);
+    expect(await portableDump(await files.open(LIVE))).toBe(backupDump);
   });
 
   it('runs one restore at a time', async () => {
@@ -913,7 +926,7 @@ describe('restoreFromBackup', () => {
     seededLive();
     jest.spyOn(files, 'reopenLive').mockRejectedValue(new Error('cannot reopen'));
 
-    expect(await restore()).toEqual(refused('recovery_copy_failed'));
+    expect(await restore()).toEqual(ok('unchecked'));
 
     expect(sql(LIVE, 'SELECT install_id, canonical_version FROM app_meta')).toEqual([
       { install_id: '11111111-2222-4333-8444-555555555555', canonical_version: 8 },
@@ -935,19 +948,70 @@ describe('restoreFromBackup', () => {
     };
     const copy = jest.spyOn(files, 'copy');
 
-    expect(await restore(writeBackup(), { backup: failing })).toEqual(refused('recovery_copy_failed'));
+    // The live database is already copied aside, so this is not a refusal that another file could get past.
+    expect(await restore(writeBackup(), { backup: failing })).toEqual(ok('unchecked'));
 
     expect(copy).not.toHaveBeenCalled();
     expect(sql(LIVE, 'SELECT * FROM transactions ORDER BY id')).toEqual(before);
     expect(existsSync(path(STAGING_NAME))).toBe(false);
   });
 
+  // The saved-copy slot is now full, so another file would only meet `move_target_exists`. The next start decides.
+  it.each<[string, () => Promise<void>, readonly string[], boolean]>([
+    ['left as it was', async () => {}, ['INV-06'], false],
+    [
+      'left empty',
+      async () => {
+        await files.remove(LIVE);
+        await (await files.open(LIVE)).close();
+      },
+      ['aside_complete'],
+      true,
+    ],
+  ])(
+    'asks for a new start when the copy onto a live database %s fails after it was copied aside',
+    async (_name, leave, checks, canRestoreThen) => {
+      seededLive();
+      damage(LIVE, `UPDATE transactions SET amount_paise = 100000000000 WHERE kind = 'back'`);
+      let saved: Buffer | undefined;
+      let spies: jest.SpyInstance[] = [];
+      jest.spyOn(files, 'copy').mockImplementation(async () => {
+        saved = bytes(DAMAGED_NAME);
+        await leave();
+        // From here on, nothing may open, write or remove the saved copy.
+        spies = (['open', 'remove', 'copyToName', 'moveAside', 'undoMoveAside', 'removeSidecars'] as const).map((method) =>
+          jest.spyOn(files, method),
+        );
+        throw new Error('database_copy_unverified');
+      });
+      const savedFiles = () => listing().filter((name) => name.startsWith(DAMAGED_NAME));
+
+      expect(await restore()).toEqual(ok('unchecked'));
+
+      expect(spies.flatMap((spy) => spy.mock.calls).flat()).not.toContain(DAMAGED_NAME);
+      expect(savedFiles()).toEqual([DAMAGED_NAME]);
+      expect(bytes(DAMAGED_NAME).equals(saved!)).toBe(true);
+
+      // The app closes, then starts again over the same folder.
+      await (await files.open(LIVE)).close();
+      const next = createNodeDatabaseFiles(dir, LIVE);
+      const open = jest.spyOn(next, 'open');
+      const started = await openForStartup({ files: next, liveName: LIVE, clock, newId: seededIdGenerator('startup') });
+      expect(started).toEqual({ outcome: { kind: 'recovery', checks: expect.any(Array) }, db: null });
+      expect([...new Set(started.outcome.kind === 'recovery' ? started.outcome.checks : [])]).toEqual(checks);
+      expect(await service({ files: next }).canRestore()).toBe(canRestoreThen);
+      expect(open.mock.calls.flat()).not.toContain(DAMAGED_NAME);
+      expect(savedFiles()).toEqual([DAMAGED_NAME]);
+      expect(bytes(DAMAGED_NAME).equals(saved!)).toBe(true);
+    },
+  );
+
   it('keeps the live database when the copy onto it fails without a move', async () => {
     seededLive();
     const before = sql(LIVE, 'SELECT * FROM transactions ORDER BY id');
     jest.spyOn(files, 'copy').mockRejectedValue(new Error('database_copy_unverified'));
 
-    expect(await restore()).toEqual(refused('recovery_copy_failed'));
+    expect(await restore()).toEqual(ok('unchecked'));
 
     expect(sql(LIVE, 'SELECT * FROM transactions ORDER BY id')).toEqual(before);
     expect(sql(DAMAGED_NAME, 'SELECT * FROM transactions ORDER BY id')).toEqual(before);

@@ -15,6 +15,7 @@ import { storageError } from '../../domain/errors';
 import { isNegative, paise } from '../../domain/money';
 import type { DrillQuery, MonthKey } from '../../domain/reports';
 import { ok, type Result } from '../../domain/result';
+import { ANCHOR_TIMESTAMP, testClock } from '../../testfixtures/clock';
 import { buildD02 } from '../../testfixtures/d02';
 import { buildD09 } from '../../testfixtures/d09';
 import { buildD02Bills } from '../../testfixtures/d02bills';
@@ -1380,7 +1381,7 @@ const noop = () => {};
 
 const recoveryScreen = () => (
   <ThemeProvider>
-    <RecoveryScreen recovery={files.recovery} checks={['integrity_check']} onReload={noop} />
+    <RecoveryScreen recovery={files.recovery} checks={['integrity_check']} clock={testClock(ANCHOR_TIMESTAMP)} onReload={noop} />
   </ThemeProvider>
 );
 const recoveryReady = () => screen.findByRole('button', { name: 'Choose a file, restore from backup' });

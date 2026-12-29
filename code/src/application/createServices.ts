@@ -79,12 +79,12 @@ export type SessionServices = AppServices & Required<Pick<AppServices, 'portabil
 /** What one app start gives: the services when the outcome is `ok`, else the full recovery actions. */
 export type AppStartup = {
   outcome: StartupOutcome;
-  /** Releases the live database. It never rejects. */
+  /** Waits for the portability and recovery actions that run, then releases the live database. It never rejects. */
   close(): Promise<void>;
 } & (
   | { services: SessionServices; recovery: null }
-  /** Needs no services tree: the recovery and newer-version screens get only this. */
-  | { services: null; recovery: RecoveryService }
+  /** Needs no services tree: the recovery and newer-version screens get only these. */
+  | { services: null; recovery: RecoveryService; clock: Clock }
 );
 
 interface BuildDeps {
@@ -167,8 +167,8 @@ async function logStartupFault(db: SqlDatabase, clock: Clock, rule: string): Pro
 function oneAtATime(
   portability: PortabilityServices,
   recovery: RecoveryService,
+  exclusive: ReturnType<typeof createSerialisedLock>,
 ): { portability: PortabilityServices; recovery: SessionRecovery } {
-  const exclusive = createSerialisedLock();
   const queued =
     <A extends unknown[], R>(action: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> =>
@@ -222,8 +222,14 @@ export async function startServices(deps: {
 }): Promise<AppStartup> {
   const { files, liveName, filePort, hasher, clock, newId, registry } = deps;
   const reader = createBackupReader({ files, filePort, hasher, clock, registry });
-  const recovery = createRecoveryService({ files, liveName, filePort, backup: reader, clock, newId, registry });
+  const recoveryQueue = createSerialisedLock();
+  const sessionQueue = createSerialisedLock();
+  const recovery = createRecoveryService({ files, liveName, filePort, backup: reader, clock, newId, registry, lock: recoveryQueue });
   const close = async () => {
+    // Every queued action ends first. One that still ran would keep, or open, a connection while the next start moves
+    // files. The session's queue comes first: its recovery reads go through the recovery queue too.
+    await sessionQueue(async () => {});
+    await recoveryQueue(async () => {});
     // The session's handle, or one that a recovery action left open.
     if (!files.isOpen(liveName)) return;
     await files
@@ -234,7 +240,7 @@ export async function startServices(deps: {
 
   const { outcome, db } = await openForStartup({ files, liveName, clock, newId, registry });
   const stagingFault = await files.remove(STAGING_NAME).then(() => null, errorCode);
-  if (db === null) return { outcome, services: null, recovery, close };
+  if (db === null) return { outcome, services: null, recovery, clock, close };
 
   if (stagingFault !== null) await logStartupFault(db, clock, `staging_remove_failed:${stagingFault}`);
   try {
@@ -252,6 +258,7 @@ export async function startServices(deps: {
       erase: createEraseService({ writer, undo, files }),
     },
     recovery,
+    sessionQueue,
   );
   return { outcome, services: { ...services, ...session }, recovery: null, close };
 }

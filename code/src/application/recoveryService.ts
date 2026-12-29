@@ -72,6 +72,8 @@ export interface SalvageResult {
   skippedRows: number;
 }
 
+export type RestoreEnd = 'unchecked' | undefined;
+
 export interface RecoveryService {
   pickFolder(): Promise<Result<FolderRef | null>>;
   pickBackup(): Promise<Result<FileRef | null>>;
@@ -85,9 +87,12 @@ export interface RecoveryService {
   /**
    * PL7-16 (2). The caller reloads on success. Refusal rules of its own: `restore_stale`, `newer_schema`,
    * `recovery_restore_unavailable`, `move_target_exists`, `move_partial`, the other `move_*`, `recovery_copy_failed`
-   * and `restore_check_failed`.
+   * and `restore_check_failed`. A refusal means the backup is not in place.
+   * `unchecked`: this attempt cannot be repeated, and its result is not verified. Either the backup replaced the live
+   * file and the checks after that did not pass, or the live database was copied aside and the copy onto it failed.
+   * The caller reloads, claims nothing, and the startup checks decide what the person sees.
    */
-  restoreFromBackup(file: FileRef, confirmed: { checksum: string }): Promise<Result<void>>;
+  restoreFromBackup(file: FileRef, confirmed: { checksum: string }): Promise<Result<RestoreEnd>>;
   /** PL7-16 (3): deletes every copy of the data on the device and makes a new, empty database. */
   reset(typed: string): Promise<Result<void>>;
 }
@@ -230,11 +235,13 @@ export function createRecoveryService(deps: {
   newId: IdGenerator;
   /** For tests; the app uses the shipped chain. */
   registry?: readonly Migration[];
+  /** The queue of these actions. The app start passes its own, so that `close` can wait for them. */
+  lock?: ReturnType<typeof createSerialisedLock>;
 }): RecoveryService {
   const { files, liveName, filePort, backup, clock, newId } = deps;
   const registry = deps.registry ?? MIGRATIONS;
   // One action at a time: two restores would share the staging file and the saved name.
-  const exclusive = createSerialisedLock();
+  const exclusive = deps.lock ?? createSerialisedLock();
 
   const isNewer = async () =>
     (await withLive(files, liveName, async (db) => ((await storedSchemaVersion(db)) ?? 0) > latestVersion(registry))) ===
@@ -303,7 +310,7 @@ export function createRecoveryService(deps: {
   }
 
   /** PL7-16 (2) (c) to (e), with `staging` already checked. */
-  async function putInPlace(staging: SqlDatabase): Promise<Result<void>> {
+  async function putInPlace(staging: SqlDatabase): Promise<Result<RestoreEnd>> {
     // Before the slot rule: both its answers that go on would write over a live database that only looks absent.
     if (await liveUnseen()) return refusal('recovery_restore_unavailable', 'mover_unseen');
     const rule = await slotRule();
@@ -320,16 +327,25 @@ export function createRecoveryService(deps: {
       await writeDeviceFacts(staging, facts);
       await files.copy(staging, await files.open(liveName));
     } catch (e) {
+      // The live database was copied aside, so another attempt would only meet `move_target_exists`. Neither file is
+      // touched here: the next start decides from what it finds.
+      if (!moved) return ok('unchecked');
       // Without the new file the next start sees the saved copy and opens recovery; a half-made one could pass for a
       // fresh install.
-      if (moved) await files.remove(liveName).catch(() => undefined);
+      await files.remove(liveName).catch(() => undefined);
       return refusal('recovery_copy_failed', errorCode(e));
     }
-    const db = await files.reopenLive();
-    return (await runStartupChecks(db, { clock })).ok ? ok(undefined) : err(storageError('restore_check_failed'));
+    // From here the backup is the live file and the old data is aside: no refusal could say that nothing changed, and
+    // another restore would find the saved copy in its way. So a fault is not a refusal (PL7-16).
+    try {
+      const db = await files.reopenLive();
+      return ok((await runStartupChecks(db, { clock })).ok ? undefined : 'unchecked');
+    } catch {
+      return ok('unchecked');
+    }
   }
 
-  async function restore(file: FileRef, confirmed: { checksum: string }): Promise<Result<void>> {
+  async function restore(file: FileRef, confirmed: { checksum: string }): Promise<Result<RestoreEnd>> {
     // Without the move primitives a database that cannot be read cannot be saved first (gate P7).
     if (!files.moveAside || !files.asideState) return refusal('recovery_restore_unavailable');
     if (await isNewer()) return err(storageError('newer_schema'));

@@ -20,7 +20,8 @@ import { SYSTEM_ROW_IDS } from '../dump';
 import { metaRepository, storedDeviceFacts } from '../repositories/metaRepository';
 import { preferencesRepository } from '../repositories/preferencesRepository';
 import { SCHEMA_VERSION } from '../schema/v1';
-import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
+import { errorCode } from '../errorCode';
+import type { SqlDatabase, SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 import { checkDatabase, findingTable, isBlocking } from '../startupChecks';
 import { storedOccurrenceFailure, totalChanges } from '../writeChecks';
 import { insertSnapshot, portableDump, readSnapshot, SnapshotRefused, tableSpecs } from './snapshot';
@@ -193,7 +194,8 @@ export async function replaceAllIn(tx: SqlExecutor, staging: SqlExecutor, seams?
 
 /**
  * Erase everything (PL7-14, FX-10): removes every user row but the categories, the preferences and, unless
- * `removePayees`, the payees. Call inside the Writer's transaction. Returns the rows removed, by table.
+ * `removePayees`, the payees. A kept payee loses what the erased entries counted, its use count and last use, so it
+ * is no longer offered as recent (ND7-13). Call inside the Writer's transaction. Returns the rows removed, by table.
  */
 export async function eraseUserDataIn(
   tx: SqlExecutor,
@@ -205,12 +207,33 @@ export async function eraseUserDataIn(
   const removed = await deleteUserRows(tx, { payees: opts.removePayees, categories: false });
   await reach(seams, 'after_deletes');
 
+  // Counted before the UPDATE, as the deletes are; no row is left to count when the payees went.
+  const kept = (await tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM payees'))!.n;
+  await tx.run('UPDATE payees SET times_used = 0, last_seen = first_seen');
+
   await reach(seams, 'check');
   await assertChecks(tx);
 
-  await assertCount(tx, before, Object.values(removed).reduce((sum, n) => sum + n, 0));
+  await assertCount(tx, before, Object.values(removed).reduce((sum, n) => sum + n, kept));
   await metaRepository(tx).bumpCanonicalVersion();
   return removed;
+}
+
+/**
+ * ND7-12: a DELETE leaves its rows in free pages and in the `-wal`. VACUUM rebuilds the file from the rows that are
+ * left, and the TRUNCATE checkpoint writes that into the file and empties the `-wal`. Call after the erase has
+ * committed, outside any transaction, with no write able to run. Null when done, else a code for the log. It does not
+ * reject: the rows are already erased, so a failure here is not a failure of the erase.
+ */
+export async function removeErasedPages(db: SqlDatabase): Promise<string | null> {
+  try {
+    await db.exec('VACUUM');
+    // A reader on another connection blocks the checkpoint without an error: `busy` is how it says so.
+    const done = await db.get<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)');
+    return done?.busy === 0 ? null : 'busy';
+  } catch (e) {
+    return errorCode(e);
+  }
 }
 
 /**

@@ -405,7 +405,7 @@ describe('eraseUserData (PL7-14, FX-10)', () => {
   test('erase on D-02B removes every user row but categories, payees and preferences, and fires no SET NULL', async () => {
     const db = await erasable();
     const categories = await db.all('SELECT * FROM categories ORDER BY rowid');
-    const payees = await db.all('SELECT * FROM payees ORDER BY rowid');
+    const payees = await db.all<{ first_seen: string }>('SELECT * FROM payees ORDER BY rowid');
     const preferences = await db.all('SELECT * FROM preferences');
     const systemAccounts = await db.all(`SELECT * FROM accounts WHERE id IN ('starting_balance', 'outside') ORDER BY rowid`);
     const expected = {
@@ -428,7 +428,10 @@ describe('eraseUserData (PL7-14, FX-10)', () => {
     }
     expect(await db.all('SELECT * FROM accounts ORDER BY rowid')).toEqual(systemAccounts);
     expect(await db.all('SELECT * FROM categories ORDER BY rowid')).toEqual(categories);
-    expect(await db.all('SELECT * FROM payees ORDER BY rowid')).toEqual(payees);
+    // ND7-13: the rows stay, their use counters do not.
+    expect(await db.all('SELECT * FROM payees ORDER BY rowid')).toEqual(
+      payees.map((p) => ({ ...p, times_used: 0, last_seen: p.first_seen })),
+    );
     expect(await db.all('SELECT * FROM preferences')).toEqual(preferences);
     expect(await facts(db)).toEqual({ ...before, canonical_version: before.canonical_version + 1 });
   });

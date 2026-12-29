@@ -26,7 +26,8 @@
  *
  * The bulk path (Phase 7 Task 12, `portability/bulkWrite.ts`): `replaceAll`, `eraseUserData` and `recordBackupTime`
  * take the same queue slot and run in one transaction each. Replace and erase re-check the whole database before
- * COMMIT (`checkDatabase`, INV-08, the change count); any failure rolls back and returns a code only.
+ * COMMIT (`checkDatabase`, INV-08, the change count); any failure rolls back and returns a code only. An erase then
+ * runs VACUUM and a TRUNCATE checkpoint before it gives up its slot (ND7-12).
  */
 import type { ChangeSet, RowChange, RowSnapshot } from '../domain/changeSet';
 import type { AccountId, CommitmentId, Transaction, TransactionId } from '../domain/entities';
@@ -41,6 +42,7 @@ import {
   BulkRefused,
   eraseUserDataIn,
   recordBackupTimeIn,
+  removeErasedPages,
   replaceAllIn,
   type BulkSeams,
 } from './portability/bulkWrite';
@@ -94,7 +96,10 @@ export interface Writer {
    * `staging` must not be this database.
    */
   replaceAll(staging: SqlExecutor): Promise<Result<void>>;
-  /** Erase everything (PL7-14). The categories, the preferences and, unless `removePayees`, the payees stay. */
+  /**
+   * Erase everything (PL7-14). The categories, the preferences and, unless `removePayees`, the payees stay. After the
+   * commit, on the same queue slot, the erased rows are removed from the file too (ND7-12).
+   */
   eraseUserData(opts: { removePayees: boolean }): Promise<Result<{ removed: Readonly<Record<string, number>> }>>;
   /** The last backup time, with no `canonical_version` bump (PL7-23). */
   recordBackupTime(at: IsoTimestamp): Promise<Result<void>>;
@@ -384,24 +389,28 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock; bulkSeams?: 
     });
   }
 
+  type CheckRule = 'restore_check_failed' | 'write_failed';
+
   /**
-   * One bulk write on the queue, in one transaction. A failed check is logged after the rollback (a code, a table and
-   * one record ID) and returned as `checkRule`; anything else is `write_failed` with a code.
+   * One bulk transaction, on a queue slot the caller holds. A failed check is logged after the rollback (a code, a
+   * table and one record ID) and returned as `checkRule`; anything else is `write_failed` with a code.
    */
-  function bulk<T>(checkRule: 'restore_check_failed' | 'write_failed', work: (tx: SqlExecutor) => Promise<T>): Promise<Result<T>> {
-    return writeQueue.enqueue(async (): Promise<Result<T>> => {
-      try {
-        return ok(await db.transaction(work));
-      } catch (e) {
-        if (e instanceof BulkRefused) return err(e.error);
-        if (e instanceof SnapshotRefused) return err(storageError(e.rule));
-        if (e instanceof BulkCheckFailed) {
-          await logFailure({ invariant: e.code, recordIds: e.recordId === null ? [] : [e.recordId], table: e.table });
-          return err(storageError(checkRule, e.code));
-        }
-        return err(storageError('write_failed', causeOf(e)));
+  async function bulkNow<T>(checkRule: CheckRule, work: (tx: SqlExecutor) => Promise<T>): Promise<Result<T>> {
+    try {
+      return ok(await db.transaction(work));
+    } catch (e) {
+      if (e instanceof BulkRefused) return err(e.error);
+      if (e instanceof SnapshotRefused) return err(storageError(e.rule));
+      if (e instanceof BulkCheckFailed) {
+        await logFailure({ invariant: e.code, recordIds: e.recordId === null ? [] : [e.recordId], table: e.table });
+        return err(storageError(checkRule, e.code));
       }
-    });
+      return err(storageError('write_failed', causeOf(e)));
+    }
+  }
+
+  function bulk<T>(checkRule: CheckRule, work: (tx: SqlExecutor) => Promise<T>): Promise<Result<T>> {
+    return writeQueue.enqueue(() => bulkNow(checkRule, work));
   }
 
   return {
@@ -412,9 +421,18 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock; bulkSeams?: 
       if ((staging as unknown) === db) return err(storageError('write_failed', 'staging_is_live'));
       return bulk('restore_check_failed', (tx) => replaceAllIn(tx, staging, deps.bulkSeams));
     },
-    async eraseUserData(opts) {
-      const removed = await bulk('write_failed', (tx) => eraseUserDataIn(tx, opts, deps.bulkSeams));
-      return removed.ok ? ok({ removed: removed.value }) : removed;
+    eraseUserData(opts) {
+      // One slot for the erase and for what follows it, so that no write can run beside the VACUUM.
+      return writeQueue.enqueue(async (): Promise<Result<{ removed: Readonly<Record<string, number>> }>> => {
+        const removed = await bulkNow('write_failed', (tx) => eraseUserDataIn(tx, opts, deps.bulkSeams));
+        if (!removed.ok) return removed;
+        const fault = await removeErasedPages(db);
+        // This database passed its checks inside the erase, so the log may be written into it.
+        if (fault !== null) {
+          await logFailure({ invariant: `erase_scrub_failed:${fault}`.slice(0, 40), recordIds: [], table: null });
+        }
+        return ok({ removed: removed.value });
+      });
     },
     async recordBackupTime(at) {
       if (!isValidTimestamp(at)) return err(storageError('write_failed', 'invalid_timestamp'));

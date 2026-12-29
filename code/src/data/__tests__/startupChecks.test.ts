@@ -691,6 +691,70 @@ describe('startServices: the app startup (Phase 7 Task 19)', () => {
     expect(after.isOpen(LIVE)).toBe(false);
   });
 
+  /** A step the test holds: `reached` resolves when the code under test gets there. */
+  function held() {
+    let release!: () => void;
+    let arrive!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (arrive = resolve));
+    return {
+      release,
+      reached,
+      wait: async () => {
+        arrive();
+        await gate;
+      },
+    };
+  }
+
+  // Retry reloads while canRestore may still run: the next start moves files, so no old handle may be left.
+  test('close waits for the recovery action that runs, and leaves no handle open', async () => {
+    await seeded();
+    change(LIVE, 'DELETE FROM app_meta');
+    const files = freshFiles();
+    const startup = await start({ files });
+    const recovery = recoveryOf(startup);
+    const step = held();
+    const asideState = files.asideState!;
+    files.asideState = async (name, toName) => {
+      await step.wait();
+      return asideState(name, toName);
+    };
+    const order: string[] = [];
+    const answer = recovery.canRestore().then((can) => order.push(`canRestore ${can}`));
+    await step.reached;
+
+    const closed = startup.close().then(() => order.push('closed'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(order).toEqual([]);
+
+    step.release();
+    await Promise.all([answer, closed]);
+    expect(order).toEqual(['canRestore true', 'closed']);
+    expect(files.isOpen(LIVE)).toBe(false);
+  });
+
+  test('close waits for the session actions that run or are queued, and leaves no handle open', async () => {
+    await seeded();
+    const step = held();
+    const files = freshFiles();
+    const startup = await start({ files, port: { pause: step.wait } });
+    const s = session(startup);
+    const order: string[] = [];
+    const backup = s.portability.backup.backup({ uri: userDir }).then((r) => order.push(`backup ${r.ok}`));
+    await step.reached;
+    const answer = s.recovery.canRestore().then((can) => order.push(`canRestore ${can}`));
+
+    const closed = startup.close().then(() => order.push('closed'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(order).toEqual([]);
+
+    step.release();
+    await Promise.all([backup, answer, closed]);
+    expect(order).toEqual(['backup true', 'canRestore true', 'closed']);
+    expect(files.isOpen(LIVE)).toBe(false);
+  });
+
   test('portability actions run one at a time: an erase waits for the backup that is writing', async () => {
     await seeded();
     let release!: () => void;

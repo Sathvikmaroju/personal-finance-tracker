@@ -33,16 +33,18 @@ import { AccessibilityInfo } from 'react-native';
 import App from '../../App';
 import { startServices, type AppStartup } from '../application/createServices';
 import { createDeviceServices } from '../application/deviceServices';
+import type { FileRef } from '../application/files/filePort';
 import { canonicalDump, portableDump } from '../data/dump';
 import { readSnapshot, STAGING_NAME } from '../data/portability/snapshot';
 import { SCHEMA_VERSION } from '../data/schema/v1';
 import { createNodeDatabaseFiles, openNodeSqliteDatabase } from '../data/sqlite/nodeSqliteDatabase';
-import type { DatabaseFiles } from '../data/sqlite/sqlDatabase';
+import type { DatabaseFiles, SqlDatabase } from '../data/sqlite/sqlDatabase';
 import { storageError } from '../domain/errors';
 import { decodeHeader, encodeBackup } from '../domain/portability/backupFormat';
 import { ANCHOR_TIMESTAMP, testClock } from '../testfixtures/clock';
 import { buildD02Bills } from '../testfixtures/d02bills';
 import { buildD06 } from '../testfixtures/d06';
+import { DATASETS } from '../testfixtures/registry';
 import { nodeHasher } from '../testfixtures/hash';
 import { seededIdGenerator } from '../testfixtures/ids';
 import { loadDataset } from '../testfixtures/load';
@@ -412,5 +414,100 @@ describe('a process killed while it moved the damaged database aside (D-C9)', ()
     expect(dbListing()).toEqual([ASIDE, `${ASIDE}-wal`]);
     expect(readFileSync(dbPath(ASIDE)).equals(before.main)).toBe(true);
     expect(readFileSync(dbPath(`${ASIDE}-wal`)).equals(before.wal)).toBe(true);
+  });
+});
+
+/**
+ * The path the recovery screen advises: save what can be read, start again, then import what was saved. The salvaged
+ * files hold the raw rows, the system rows among them, so they are not the files of a normal export.
+ */
+describe('save what can be read, start again, then import it', () => {
+  /** Every transaction, with its category by name: each install makes its own default categories. */
+  const rows = (db: SqlDatabase) =>
+    db.all<Record<string, unknown>>(
+      `SELECT t.*, c.name AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id ORDER BY t.id`,
+    ).then((found) => found.map(({ category_id: _own, ...rest }) => rest));
+
+  /** Validates and imports `saved` into the session's database. */
+  async function imported(startup: AppStartup, saved: readonly FileRef[]) {
+    const { csv } = startup.services!.portability;
+    const shown = await csv.validate(saved);
+    if (!shown.ok) throw new Error(shown.error.rule);
+    const counts = await csv.importCsv(shown.value.token);
+    if (!counts.ok) throw new Error(counts.error.rule);
+    return { shown: shown.value, counts: counts.value };
+  }
+
+  /** A new install in its own folder, holding the import of `saved`. */
+  async function installWith(dir: string, saved: readonly FileRef[]) {
+    folder = dir;
+    mkdirSync(dbDir(), { recursive: true });
+    const { startup, files } = await startApp();
+    const result = await imported(startup, saved);
+    return { ...result, startup, db: await files.open(LIVE) };
+  }
+
+  it.each(['D-02B', 'D-06', 'D-12'])('%s: the same transactions as from a normal export, with no problems', async (id) => {
+    const home = folder;
+    const source = await DATASETS.find((d) => d.id === id)!.load();
+    // The datasets hold no note or time. One typed row has both, with text that the CSV writer must escape.
+    await source.db.run(
+      `UPDATE transactions SET note = '=1+1, "two"', time = '09:15', updated_at = '2026-08-16T12:00:00+05:30'
+       WHERE id = (SELECT id FROM transactions WHERE kind = 'out' ORDER BY id LIMIT 1)`,
+    );
+    const image = join(home, 'source.db');
+    await source.db.exec(`VACUUM INTO '${image.replace(/\\/g, '/')}'`);
+    const count = async (from: string) =>
+      (await source.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${from}`))!.n;
+    const transactions = await count('transactions');
+    const system = (await count('accounts WHERE is_system = 1')) + (await count('categories WHERE is_system = 1'));
+    await source.db.close();
+
+    // The normal export, imported into a new install: what the salvaged files must give as well.
+    folder = join(home, 'exporter');
+    mkdirSync(dbDir(), { recursive: true });
+    mkdirSync(join(home, 'export'));
+    copyFileSync(image, dbPath(LIVE));
+    const exporter = await startApp();
+    const exported = await exporter.startup.services!.portability.csv.exportCsv({ kind: 'all' }, { uri: join(home, 'export') });
+    if (!exported.ok) throw new Error(exported.error.rule);
+    await exporter.startup.close();
+    const normal = await installWith(join(home, 'normal'), exported.value.files);
+
+    // The same data, too damaged to open: its records all read.
+    folder = join(home, 'damaged');
+    mkdirSync(dbDir(), { recursive: true });
+    mkdirSync(join(folder, 'user'));
+    copyFileSync(image, dbPath(LIVE));
+    const broken = new DatabaseSync(dbPath(LIVE));
+    broken.exec('DELETE FROM app_meta');
+    broken.close();
+    const { startup } = await startApp();
+    expect(startup.outcome.kind).toBe('recovery');
+    const salvaged = await startup.recovery!.salvageCsv({ uri: join(folder, 'user') });
+    if (!salvaged.ok) throw new Error(salvaged.error.rule);
+    expect(salvaged.value).toMatchObject({ unreadTables: [], skippedRows: 0 });
+    expect(await startup.recovery!.reset('start again')).toEqual({ ok: true, value: undefined });
+    await startup.close();
+    const again = await startApp();
+    expect(again.startup.outcome).toEqual({ kind: 'ok' });
+    const result = await imported(again.startup, salvaged.value.files);
+    const db = await again.files.open(LIVE);
+
+    expect(result.shown.invalid).toEqual([]);
+    // The 14 default categories of a new install (OQ7-3), and the system rows of the source.
+    expect(normal.counts.skipped).toBe(14);
+    expect(system).toBeGreaterThan(0);
+    expect(result.shown.warnings).toEqual(normal.shown.warnings);
+    // A salvage adds only the system rows to what a normal export holds, and they are skipped with the defaults.
+    expect(result.counts).toEqual({
+      read: normal.counts.read + system,
+      added: normal.counts.added,
+      skipped: normal.counts.skipped + system,
+    });
+    const expected = await rows(normal.db);
+    expect(expected).toHaveLength(transactions);
+    expect(await rows(db)).toEqual(expected);
+    folder = home;
   });
 });

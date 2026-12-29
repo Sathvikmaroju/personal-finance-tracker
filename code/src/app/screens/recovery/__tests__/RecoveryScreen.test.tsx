@@ -35,6 +35,7 @@ import { nodeHasher } from '../../../../testfixtures/hash';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset } from '../../../../testfixtures/load';
 import { createNodeFilePort, type NodeFilePort } from '../../../../testfixtures/nodeFilePort';
+import * as toastHost from '../../../components/ToastHost';
 import { formatMoneyRow } from '../../../format/money';
 import { RecoveryScreen } from '../RecoveryScreen';
 
@@ -123,9 +124,13 @@ function fakeService(): jest.Mocked<RecoveryService> {
   } as unknown as jest.Mocked<RecoveryService>;
 }
 
-async function show(service = fakeService(), checks: readonly string[] = ['integrity_check']) {
+async function show(
+  service = fakeService(),
+  checks: readonly string[] = ['integrity_check'],
+  clock = testClock(ANCHOR_TIMESTAMP),
+) {
   const onReload = jest.fn();
-  await render(<RecoveryScreen recovery={service} checks={checks} onReload={onReload} />);
+  await render(<RecoveryScreen recovery={service} checks={checks} clock={clock} onReload={onReload} />);
   return { service, onReload };
 }
 
@@ -543,6 +548,23 @@ describe('restore from backup', () => {
     },
   );
 
+  it('a restore that replaced the data but could not check it starts the app again, with no other file and no claim', async () => {
+    const toast = jest.spyOn(toastHost, 'toastAfterReload');
+    const service = fakeService();
+    service.restoreFromBackup.mockResolvedValue(ok('unchecked'));
+    const { onReload } = await show(service);
+    await toConfirm();
+
+    await pressInSheet(CONFIRM);
+
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(queryButton(CHOOSE_OTHER)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(inSheet(KEEP)).toBeDisabled();
+    expect(toast).not.toHaveBeenCalled();
+    toast.mockRestore();
+  });
+
   /** The service's refusals carry the `recovery_copy_failed` message; the screen picks the words by `rule`. */
   const refusal = (rule: string, cause = rule) => err({ ...storageError('recovery_copy_failed', cause), rule });
 
@@ -624,6 +646,12 @@ describe('restore from backup', () => {
     expect(screen.queryByText('native')).toBeNull();
     expect(onReload).not.toHaveBeenCalled();
   });
+});
+
+it('leaves the year out of "Made on" by the clock the app passes in, not one of its own', async () => {
+  await show(fakeService(), ['integrity_check'], testClock('2020-12-01T10:00:00+05:30'));
+  await toConfirm();
+  expect(screen.getByLabelText('Made on, 3 Nov, 9:07 pm')).toBeOnTheScreen();
 });
 
 describe('erase and start again: only with the typed words', () => {

@@ -3,6 +3,7 @@ import { Text, View, type HostInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RecoveryService } from '../../../application/recoveryService';
 import { storageError } from '../../../domain/errors';
+import type { Clock } from '../../../domain/time';
 import { Button } from '../../components/Button';
 import { ScreenBody, Section } from '../../components/ScreenParts';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -29,6 +30,8 @@ type Props = {
   recovery: RecoveryService;
   /** Why the app did not open (`StartupOutcome.checks`). */
   checks: readonly string[];
+  /** The app's clock. */
+  clock: Clock;
   /** Starts the app again. */
   onReload: () => void;
 };
@@ -37,7 +40,7 @@ type Props = {
  * The recovery screen (Phase 7 brief §5.6, ND7-8; PL7-16, D-C13; doc 14 §9): three actions in order, save what can be
  * read, restore from a backup, erase and start again. Nothing runs until the person chooses it.
  */
-export function RecoveryScreen({ recovery, checks, onReload }: Props) {
+export function RecoveryScreen({ recovery, checks, clock, onReload }: Props) {
   const { colors, type, space } = useTheme();
   const insets = useSafeAreaInsets();
   /** Restore is offered only once the service says it can run. Nothing else waits for that answer. */
@@ -116,6 +119,7 @@ export function RecoveryScreen({ recovery, checks, onReload }: Props) {
         visible={sheet === 'restore'}
         onClose={close}
         recovery={recovery}
+        clock={clock}
         onReload={onReload}
         returnFocusTo={restoreButton}
       />

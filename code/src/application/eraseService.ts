@@ -1,8 +1,8 @@
 /**
  * "Erase everything" (Phase 7 Task 18a; BD-05, FX-10, PL7-14, D-C4, D-C9). The typed word is checked first, then
- * the Writer erases in one transaction, and only after that commit are the older copies removed: each holds data from
- * before the erase. A copy that cannot be removed does not stop the others and is reported as `erase_copy_remains`:
- * the data stays erased, and erasing again tries the copies again.
+ * the Writer erases in one transaction and takes the erased rows out of the file (ND7-12). Only after that commit are
+ * the older copies removed: each holds data from before the erase. A copy that cannot be removed does not stop the
+ * others and is reported as `erase_copy_remains`: the data stays erased, and erasing again tries the copies again.
  */
 import { safetyCopyName } from '../data/migrations/runner';
 import { DAMAGED_NAME, STAGING_NAME } from '../data/portability/snapshot';

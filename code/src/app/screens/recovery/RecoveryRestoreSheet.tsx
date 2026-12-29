@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Text, View, type HostInstance } from 'react-native';
 import type { FileRef } from '../../../application/files/filePort';
 import type { BackupDetails, RecoveryService } from '../../../application/recoveryService';
-import { createSystemClock } from '../../../application/systemClock';
 import { storageError, type DomainError } from '../../../domain/errors';
-import type { IsoDate } from '../../../domain/time';
+import type { Clock, IsoDate } from '../../../domain/time';
 import { BackupDetailsPanel } from '../../components/BackupDetailsPanel';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
@@ -20,7 +19,7 @@ const BODY =
 
 /**
  * The refusals that no other file can change, with their own lines (plan Task 18b, D-C8).
- * DRAFT, owner approval pending.
+ * Owner approved 2026-12-29 (BD-80).
  */
 const CANNOT_RESTORE: Readonly<Record<string, string>> = {
   move_target_exists:
@@ -37,6 +36,8 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   recovery: RecoveryService;
+  /** Gives "today" for the date of the file: there is no services tree to take a clock from. */
+  clock: Clock;
   /** Starts the app again, on the restored data. */
   onReload: () => void;
   /** The button that opened the sheet: focus goes back to it. */
@@ -53,7 +54,7 @@ const noop = () => {};
  * The restore sheet of recovery (Phase 7 brief §5.2 and §5.6, ND7-4; P1-37, S-27): the warning, then the file, then
  * its date, transaction count and data format, and only then "Replace and restore". It needs no services tree.
  */
-export function RecoveryRestoreSheet({ visible, onClose, recovery, onReload, returnFocusTo }: Props) {
+export function RecoveryRestoreSheet({ visible, onClose, recovery, clock, onReload, returnFocusTo }: Props) {
   const { colors, type, space } = useTheme();
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [work, setWork] = useState<Work>('idle');
@@ -92,7 +93,7 @@ export function RecoveryRestoreSheet({ visible, onClose, recovery, onReload, ret
       setWork('checking');
       const inspected = await recovery.inspect(picked.value);
       if (!stillOpen()) return;
-      if (inspected.ok) setChosen({ file: picked.value, details: inspected.value, today: createSystemClock().today() });
+      if (inspected.ok) setChosen({ file: picked.value, details: inspected.value, today: clock.today() });
       else setRefusal(inspected.error);
     } catch {
       // Plain words, never the cause (doc 20 §3).
@@ -113,8 +114,9 @@ export function RecoveryRestoreSheet({ visible, onClose, recovery, onReload, ret
     try {
       const result = await recovery.restoreFromBackup(file, { checksum: details.checksum });
       if (result.ok) {
-        // `pending` stays set: the app starts again on the restored data.
-        toastAfterReload('Backup restored');
+        // `pending` stays set: the app starts again on the restored data. When the service could not check that data,
+        // nothing is claimed: the startup checks decide what the person sees.
+        if (result.value !== 'unchecked') toastAfterReload('Backup restored');
         onReload();
         return;
       }

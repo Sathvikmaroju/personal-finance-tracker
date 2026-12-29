@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SessionServices } from './src/application/createServices';
 import { createDeviceServices } from './src/application/deviceServices';
 import type { RecoveryService } from './src/application/recoveryService';
+import { dropToastAfterReload } from './src/app/components/ToastHost';
 import { RootNavigator } from './src/app/navigation/RootNavigator';
 import { NewerVersionScreen } from './src/app/screens/recovery/NewerVersionScreen';
 import { RecoveryScreen } from './src/app/screens/recovery/RecoveryScreen';
@@ -12,11 +13,12 @@ import { ServicesProvider } from './src/app/ServicesContext';
 import { ThemeProvider } from './src/app/theme/ThemeProvider';
 import type { Palette } from './src/app/theme/tokens';
 import { storageError } from './src/domain/errors';
+import type { Clock } from './src/domain/time';
 
 type Startup =
   | { state: 'opening' }
   | { state: 'failed'; message: string }
-  | { state: 'recovery'; recovery: RecoveryService; checks: readonly string[] }
+  | { state: 'recovery'; recovery: RecoveryService; clock: Clock; checks: readonly string[] }
   | { state: 'newer' }
   | { state: 'ready'; services: SessionServices; palette: Palette; dark: boolean; onboarding: boolean };
 
@@ -44,9 +46,10 @@ export default function App() {
         if (!active || opened === undefined) return; // the cleanup below releases it
         const { services } = opened;
         if (services === null) {
-          const { outcome, recovery } = opened;
+          const { outcome, recovery, clock } = opened;
+          if (outcome.kind === 'recovery') dropToastAfterReload();
           setStartup(
-            outcome.kind === 'recovery' ? { state: 'recovery', recovery, checks: outcome.checks } : { state: 'newer' },
+            outcome.kind === 'recovery' ? { state: 'recovery', recovery, clock, checks: outcome.checks } : { state: 'newer' },
           );
           return;
         }
@@ -57,7 +60,9 @@ export default function App() {
       } catch {
         // The cause is not shown: an error message could echo user data (doc 20 §3).
         void release();
-        if (active) setStartup({ state: 'failed', message: storageError('startup_check_failed').message });
+        if (!active) return;
+        dropToastAfterReload();
+        setStartup({ state: 'failed', message: storageError('startup_check_failed').message });
       }
     })();
     return () => {
@@ -91,7 +96,7 @@ export default function App() {
       <SafeAreaProvider>
         <ThemeProvider>
           {startup.state === 'recovery' ? (
-            <RecoveryScreen recovery={startup.recovery} checks={startup.checks} onReload={reload} />
+            <RecoveryScreen recovery={startup.recovery} checks={startup.checks} clock={startup.clock} onReload={reload} />
           ) : (
             <NewerVersionScreen />
           )}

@@ -548,7 +548,7 @@ const erase = async () => {
 async function recoveryScreen(options?: FakeOptions) {
   await render(
     <ThemeProvider>
-      <RecoveryScreen recovery={fake(options).recovery} checks={['integrity_check']} onReload={close} />
+      <RecoveryScreen recovery={fake(options).recovery} checks={['integrity_check']} clock={testClock(ANCHOR_TIMESTAMP)} onReload={close} />
     </ThemeProvider>,
   );
 }

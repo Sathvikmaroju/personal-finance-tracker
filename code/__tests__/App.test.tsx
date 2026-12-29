@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { createDeviceServices } from '../src/application/deviceServices';
+import { toastAfterReload } from '../src/app/components/ToastHost';
 import { storageError } from '../src/domain/errors';
 
 // A factory, so Jest does not load the real module (it imports the native expo-sqlite).
@@ -23,7 +24,13 @@ const preferences = { theme: 'light', palette: 'sage' };
 const readyServices = (close: () => Promise<void>, get: () => Promise<unknown> = async () => preferences) =>
   ({ outcome: { kind: 'ok' }, services: { preferences: { get } }, recovery: {}, close }) as never;
 const notReady = (outcome: object, close: () => Promise<void> = async () => {}) =>
-  ({ outcome, services: null, recovery: { canRestore: async () => false }, close }) as never;
+  ({
+    outcome,
+    services: null,
+    recovery: { canRestore: async () => false },
+    clock: { today: () => '2026-08-16' },
+    close,
+  }) as never;
 
 describe('App', () => {
   it('shows the heading and the loading line while the database opens', async () => {
@@ -137,6 +144,55 @@ describe('App', () => {
     expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
     expect(closeSecond).toHaveBeenCalledTimes(1);
     expect(mockedCreate).toHaveBeenCalledTimes(3);
+  });
+
+  describe('a toast that waits for the next start', () => {
+    it('is shown by a start that is ready', async () => {
+      toastAfterReload('Backup restored');
+      mockedCreate.mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+      await render(<App />);
+      expect(await screen.findByText('Backup restored')).toBeOnTheScreen();
+    });
+
+    // It would otherwise say that a restore worked, on top of whatever a later start shows.
+    it('is dropped by a start that lands on the recovery screen', async () => {
+      toastAfterReload('Backup restored');
+      mockedCreate.mockReset();
+      mockedCreate
+        .mockResolvedValueOnce(notReady({ kind: 'recovery', checks: ['database_copy_unverified'] }))
+        .mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+      await render(<App />);
+
+      await fireEvent.press(await screen.findByRole('button', { name: 'Retry' }));
+
+      expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+      expect(screen.queryByText('Backup restored')).toBeNull();
+    });
+
+    it.each<[string, () => void]>([
+      ['the start throws', () => mockedCreate.mockRejectedValueOnce(new Error('boom'))],
+      [
+        'the preferences cannot be read',
+        () =>
+          mockedCreate.mockResolvedValueOnce(
+            readyServices(jest.fn().mockResolvedValue(undefined), () => Promise.reject(new Error('boom'))),
+          ),
+      ],
+    ])('is dropped by a start that fails: %s', async (_name, fail) => {
+      // Untimed, as the erase notice is: it would stay until closed.
+      toastAfterReload('Backup restored', { untimed: true });
+      mockedCreate.mockReset();
+      fail();
+      const failed = await render(<App />);
+      await screen.findByRole('alert');
+      await failed.unmount();
+
+      mockedCreate.mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+      await render(<App />);
+
+      expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+      expect(screen.queryByText('Backup restored')).toBeNull();
+    });
   });
 
   it('closes a database that finishes opening after the app has unmounted', async () => {

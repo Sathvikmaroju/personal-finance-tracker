@@ -4,14 +4,14 @@
  * "Erase everything" (Phase 7 Task 18a; BD-05, FX-10, PL7-14, D-C4, D-C9, OQ7-5).
  * Oracles are plain SQL reads and the folder listing, never the erase path.
  */
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initializeDatabase } from '../../data/bootstrap';
 import { canonicalDump } from '../../data/dump';
 import { safetyCopyName } from '../../data/migrations/runner';
 import { createNodeDatabaseFiles, openNodeSqliteDatabase } from '../../data/sqlite/nodeSqliteDatabase';
-import type { DatabaseFiles, SqlDatabase } from '../../data/sqlite/sqlDatabase';
+import type { DatabaseFiles, SqlDatabase, SqlValue } from '../../data/sqlite/sqlDatabase';
 import { DAMAGED_NAME, STAGING_NAME } from '../../data/portability/snapshot';
 import { createWriter } from '../../data/writer';
 import { storageError } from '../../domain/errors';
@@ -160,6 +160,7 @@ test.each([[''], ['erase'], ['erase  everything'], ['erase everything!'], ['eras
 );
 
 test('"Erase Everything " erases with the FX-10 counts; categories, payees, preferences and last_backup_at survive', async () => {
+  // ND7-13: a payee row stays, but nothing it counted does.
   const loaded = await loadDataset(buildD02Bills());
   opened.push(loaded.db);
   const { db } = loaded;
@@ -169,7 +170,7 @@ test('"Erase Everything " erases with the FX-10 counts; categories, payees, pref
   }
   expect(await count(db, 'accounts')).toBeGreaterThan(2);
   const categories = await db.all('SELECT * FROM categories ORDER BY rowid');
-  const payees = await db.all('SELECT * FROM payees ORDER BY rowid');
+  const payees = await db.all<{ first_seen: string }>('SELECT * FROM payees ORDER BY rowid');
   const preferences = await db.all('SELECT * FROM preferences');
 
   const result = await eraseOn(loaded).erase('Erase Everything ');
@@ -178,9 +179,26 @@ test('"Erase Everything " erases with the FX-10 counts; categories, payees, pref
   for (const table of EMPTIED) expect(await count(db, table)).toBe(0);
   expect(await db.all('SELECT id FROM accounts ORDER BY id')).toEqual([{ id: 'outside' }, { id: 'starting_balance' }]);
   expect(await db.all('SELECT * FROM categories ORDER BY rowid')).toEqual(categories);
-  expect(await db.all('SELECT * FROM payees ORDER BY rowid')).toEqual(payees);
+  expect(await db.all('SELECT * FROM payees ORDER BY rowid')).toEqual(
+    payees.map((p) => ({ ...p, times_used: 0, last_seen: p.first_seen })),
+  );
   expect(await db.all('SELECT * FROM preferences')).toEqual(preferences);
   expect(preferences).toMatchObject([{ palette: 'berry', last_backup_at: LAST_BACKUP_AT }]);
+});
+
+test('after erase the add sheet has no recent-payee chips, and the payee rows stay (ND7-13)', async () => {
+  const app = await install(openNodeSqliteDatabase(':memory:'));
+  await addSpending(app);
+  // What the chips are read from (ServicesContext, PayeeField).
+  const chips = async () => (await app.services.payees.recent(6)).filter((p) => p.timesUsed > 0).map((p) => p.name);
+  expect(await chips()).toEqual(['Corner shop']);
+
+  expect((await eraseOn(app).erase(WORD)).ok).toBe(true);
+
+  expect(await chips()).toEqual([]);
+  // Typing the name offers no chip either, and the row is still found by it.
+  expect((await app.services.payees.suggest('Corner', 6)).filter((p) => p.timesUsed > 0)).toEqual([]);
+  expect(await app.services.payees.findByName('Corner shop')).toMatchObject({ name: 'Corner shop', timesUsed: 0 });
 });
 
 test('with the payee switch flipped, payees go and categories stay (OQ7-5)', async () => {
@@ -250,6 +268,86 @@ test('erase on an empty install succeeds', async () => {
 
   for (const table of [...EMPTIED, 'payees']) expect(await count(app.db, table)).toBe(0);
   expect(await count(app.db, 'categories')).toBe(categories);
+});
+
+const NOTE = 'zq-erased-note-7f3a';
+
+/** The bytes of the live database and its `-wal`: `-shm` holds only the WAL's index. */
+const diskBytes = () =>
+  Buffer.concat(['live.db', 'live.db-wal'].filter((f) => existsSync(join(folder, f))).map((f) => readFileSync(join(folder, f))));
+
+/** `db.exec`, with `VACUUM` handed to `replaced`. */
+function onVacuum(db: SqlDatabase, replaced: (run: () => Promise<void>) => Promise<void>): void {
+  const exec = db.exec;
+  db.exec = (sql) => (sql === 'VACUUM' ? replaced(() => exec(sql)) : exec(sql));
+}
+
+test('erased rows are not left in free pages of the file or its -wal (ND7-12)', async () => {
+  const app = await install(await files.open('live.db'));
+  await addSpending(app);
+  // Within the 200-character limit of a note.
+  await app.db.run('UPDATE transactions SET note = ?', [NOTE.repeat(9)]);
+  await app.db.get('PRAGMA wal_checkpoint(TRUNCATE)');
+  expect(diskBytes().includes(NOTE)).toBe(true);
+
+  expect(await eraseOn(app).erase(WORD)).toEqual({ ok: true, value: undefined });
+
+  expect(diskBytes().includes(NOTE)).toBe(false);
+  expect(existsSync(join(folder, 'live.db-wal')) ? statSync(join(folder, 'live.db-wal')).size : 0).toBe(0);
+});
+
+test.each<[string, (db: SqlDatabase) => void, string]>([
+  [
+    'a VACUUM that fails',
+    (db) => onVacuum(db, () => Promise.reject(new Error('database or disk is full'))),
+    'erase_scrub_failed:Error',
+  ],
+  [
+    'a checkpoint that a reader blocks',
+    (db) => {
+      const get = db.get;
+      db.get = <R>(sql: string, params?: readonly SqlValue[]) =>
+        sql.includes('wal_checkpoint') ? Promise.resolve({ busy: 1 } as R) : get<R>(sql, params);
+    },
+    'erase_scrub_failed:busy',
+  ],
+])('%s does not report the erase as failed, and logs a code (ND7-12)', async (_name, sabotage, rule) => {
+  const app = await install(openNodeSqliteDatabase(':memory:'));
+  await addSpending(app);
+  sabotage(app.db);
+  const { calls, fake } = fakeFiles({ sidecars: 'ok' });
+
+  expect(await eraseOn(app, { files: fake }).erase(WORD)).toEqual({ ok: true, value: undefined });
+
+  expect(await count(app.db, 'transactions')).toBe(0);
+  expect(app.services.undo.current()).toBeNull();
+  expect(calls).toHaveLength(3);
+  expect(await app.db.all('SELECT event, rule, table_name, record_id FROM diagnostics_log')).toEqual([
+    { event: 'invariant_failure', rule, table_name: null, record_id: null },
+  ]);
+});
+
+test('no other write runs while the erased pages are being removed (ND7-12)', async () => {
+  const app = await install(openNodeSqliteDatabase(':memory:'));
+  await addSpending(app);
+  const order: string[] = [];
+  onVacuum(app.db, async (run) => {
+    order.push('vacuum start');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await run();
+    order.push('vacuum end');
+  });
+  const writer = createWriter(app.db, { clock: testClock(ANCHOR_TIMESTAMP) });
+
+  const erase = eraseOn(app, { writer }).erase(WORD);
+  // Queued behind the erase. It refuses, so it writes nothing.
+  const next = writer.run(async () => {
+    order.push('next write');
+    return err(storageError('write_failed'));
+  });
+  await Promise.all([erase, next]);
+
+  expect(order).toEqual(['vacuum start', 'vacuum end', 'next write']);
 });
 
 test('a failed erase keeps the data, Undo and every copy', async () => {
