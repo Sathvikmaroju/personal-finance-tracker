@@ -139,6 +139,56 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 
 ---
 
+## EX-12 — The CSV column list has no `time` column · **CLARIFICATION**
+
+**Requirements involved:** doc 16 §1 (fixed column list); doc 16 §2 (validates a `time`); design doc 32 D-09 (an entry keeps an optional time); T-73.
+
+**Problem.** Doc 16 §1 lists the CSV columns and has no `time`. Doc 16 §2 and D-09 use one. Without the column, T-73 passes, but the CSV path loses every time of day.
+
+**Resolution adopted (default taken under OQ7-4; owner review pending).** A `time` column follows `date`.
+
+**Traceability:** doc 16 §1 · PL7-7 · OQ7-4 · Test T-73.
+
+---
+
+## EX-13 — T-121 "no partial file" cannot hold in a picked folder · **OVERRIDE**
+
+**Requirements involved:** doc 22 T-121 ("interrupted backup leaves no partial file"); doc 16 §4 (temporary file, then atomic rename).
+
+**Problem.** A folder that the user picks on Android has no rename (Expo SDK 58: `File.rename` throws; a move is a copy and a delete). An atomic rename needs a native module, which the build does not use (it keeps Expo Go and the EAS budget).
+
+**Resolution adopted (main thread, 2026-12-28; owner review pending, OQ7-8).** PL7-6: the app writes the final name, reads it back, verifies it, and deletes it on any failure that it catches. A process killed during the write can leave a partial file with the final name. That file fails the checks, so restore refuses it (`backup_corrupt`, or `backup_not_ours` when the cut is inside the header line) and never restores it.
+
+**Traceability:** doc 16 §4 · doc 22 T-121 · PL7-6 · OQ7-8.
+
+---
+
+## EX-14 — Diagnosing a damaged database can change its sidecar files · **LIMITATION**
+
+**Requirements involved:** doc 14 §9 (recovery); PL7-16 (recovery never deletes the damaged database except by "start again").
+
+**Problem.** Recovery opens the damaged database to diagnose it at every launch. So SQLite may fold a valid `-wal` into the main file, or delete an unusable `-wal` or `-journal`, even when the main file is not a database.
+
+**Impact.** Only the sidecars of an unreadable main file are lost, and nothing in the app could read them. Measured on `node:sqlite` only.
+
+**Resolution adopted (accepted limitation; owner review pending).** Avoiding this needs a byte-copy primitive, which needs a native module (not used: keeps Expo Go and the EAS budget).
+
+**Traceability:** PL7-16 · D-C12.
+
+---
+
+## EX-15 — Startup does not write the failure reason into a damaged database · **OVERRIDE**
+
+**Requirements involved:** doc 14 §9 (the reason is written to `diagnostics_log`).
+
+**Problem.** A write into a database that failed its checks can damage it further.
+
+**Resolution adopted (main thread; owner review pending).** Startup writes `diagnostics_log` only to a database that passed its checks. The recovery outcome still carries the reason. This departs from doc 14 §9.
+
+**Traceability:** doc 14 §9 · PL7-16 · D-C13.
+
+---
+
 ## Summary
 
 | ID | Severity | Status |
@@ -154,5 +204,9 @@ This is distinct from the balance-check case (§15), where interest has **accrue
 | EX-09 | CLARIFICATION | Resolved (owner to confirm) — T-17 is a balance transfer stored B→A; M-03 unchanged |
 | EX-10 | Resolved | Answered by P5-1 (2026-12-27): per-category typical in Phase 5 for limits; the overall typical and its comparison lines in Phase 6 |
 | EX-11 | OVERRIDE | Owner decision P5-9 (2026-12-27): turning a bill off drops its unpaid occurrences, overriding T-112's "history retained" wording for unpaid ones |
+| EX-12 | CLARIFICATION | Resolved (default, owner review pending): a `time` column follows `date` in the CSV |
+| EX-13 | OVERRIDE | T-121 amended (main thread, owner review pending): a killed backup can leave a named partial file that restore refuses |
+| EX-14 | LIMITATION | Accepted (owner review pending): the diagnosing open can fold or delete the sidecars of an unreadable database |
+| EX-15 | OVERRIDE | Main thread (owner review pending): startup logs only into a database that passed its checks, departing from doc 14 §9 |
 
 EX-07 does alter a product decision (D-03, lending in v1) and changes the classification of the loan features and tests (P0 to deferred). (amended 2026-11-15 per EX-07) No other exception alters a product decision, adds a user-facing feature, or changes any P0/P1/P2 classification.

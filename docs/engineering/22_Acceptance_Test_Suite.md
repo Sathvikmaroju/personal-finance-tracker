@@ -113,6 +113,8 @@ T-106 (P0) commitment generates occurrences to a 12-month horizon · T-107 (P0) 
 
 ## I. Portability & migration — T-114…T-123
 
+> Amended 2026-12-29 per PL7-6, EX-13: T-121 changes for a picked folder, which has no rename. A backup that the app sees fail is deleted. A killed process can leave a partial file with the final name. That file fails the checks, so restore refuses it.
+
 T-114 (P0) CSV with an unknown account ID → row invalid, reported, not fabricated · T-115 (P0) CSV renamed account, same ID → imports correctly (IDs authoritative) · T-116 (P0) partial group in import → refused · T-117 (P0) import ordering: refunds after parents regardless of file order · T-118 (P0) backup with newer schema → refused with a clear message · T-119 (P0) backup with older schema → migrated then restored · T-120 (P0) restore validation failure leaves live data untouched · T-121 (P0) interrupted backup leaves no partial file · T-122 (P0) migration from each prior schema version preserves all balances exactly · T-123 (P0) CSV field beginning with `=` is escaped on export.
 
 ## J. Recovery & integrity — T-124…T-129

@@ -246,6 +246,130 @@ Already decided elsewhere and unchanged: delete only when nothing was repaid, ot
 | P5-11 | Archiving an account that an active bill uses (Awaiting owner 3) | **Owner:** refused with a reason: "This account pays a regular bill. Move or turn off the bill first.", with a link to the bill. |
 | P5-12 | Credit card amount due for the payment match (Awaiting owner 4) | **Owner:** what is owed on the card at the end of the day before the due day (D − 1). Card payments made inside the payment window (D − 5 to D + 7) are not netted out of that balance (owner confirmed 2026-12-27), so an early payment still matches; card-paid bills due by D are added as the plan states. |
 
+## Phase 7 decisions (2026-12-28 and 2026-12-29, data portability)
+
+Sources: `docs/build/plans/phase-7.md` and the task logs `docs/build/tasks/P7-T*.md`. Where a row differs from the plan, it states the build. On 2026-12-29 the Phase 7 screens are not all built or committed; they wait for owner copy approval.
+
+### Owner answers and defaults (plan and brief "OQ7" questions)
+
+| ID | Question | Answer | Status |
+| --- | --- | --- | --- |
+| OQ7-1 (gate P7) | Add `expo-file-system` as a direct dependency? | Yes. No `expo-document-picker`, no `expo-sharing`. | **Owner approved, 2026-12-29** (commit b90b385) |
+| OQ7-2 | Upper bound on entered amounts | The keypad caps: ₹99,99,99,999.99 for every amount; ₹9,99,99,99,99,999.99 for a move and an opening or checked balance. On every entry path and CSV import, not restore. Message "That amount is too large." | Default taken, owner review pending |
+| OQ7-3 | Fixed IDs for the 14 default categories in new installs? | Yes, 14 fixed UUIDs. Existing installs keep their IDs, so their CSV clashes on default categories in a new install; move phones by backup and restore. | Default taken, owner review pending |
+| OQ7-4 | A `time` column in the CSV? | Yes, after `date` (EX-12). | Default taken, owner review pending |
+| OQ7-5 | Does "Erase everything" remove payees? | No: payees stay (doc 11 reading), behind `ERASE_REMOVES_PAYEES = false`. The planner recommends erasing them. | Default taken, owner review pending |
+| OQ7-6 | A restore copies `month_start_day` with no warning (touches G-41) | No extra line in Phase 7. G-41 stays undecided. | Default taken, owner review pending |
+| OQ7-7 (gate G7) | May the main thread approve the Phase 7 copy batch? | Yes (see BD-80). | Default taken, owner review pending. The copy batch is approved by the main thread only; owner approval is pending |
+| OQ7-8 | Accept EX-13 (T-121 amended, no native module)? | Yes. | Default taken, owner review pending |
+| OQ7-9 | Getting Phase 7 onto the phone | One EAS build at the Phase 7 close, only when the owner asks. | Default taken, owner review pending |
+| OQ7-10 (plan) | Should a successful recovery restore free the saved-copy slot? | Not yet: one saved copy `recovery-damaged.db` stays, replaced only through "start again". The Task 18b reviewer recommends one slot per incident. | Default taken, owner review pending |
+| OQ7-10 (brief) | May the folder hint name "Downloads"? | No: the hint names no folder. | Default taken, owner review pending |
+| OQ7-11 (brief) | What do loan rows and loan backups say? | "A kind of account this app does not support"; no lending words (D-03c). | Default taken, owner review pending |
+| OQ7-12 (brief) | One erase sheet or two? | Two: the backup prompt, then the confirm. | Default taken, owner review pending |
+| OQ7-13 (brief) | Add "There is no undo." beside the prototype erase body? | Yes. | Default taken, owner review pending |
+| OQ7-14 (brief) | Does "Choose a file" open inside the sheet? | Yes, inside the sheet, so the warning is read first. | Default taken, owner review pending |
+
+The plan and the copy brief both use the number OQ7-10 for different questions. Both rows stay, marked "(plan)" and "(brief)".
+
+### Copy approvals
+
+| ID | Copy | Status |
+| --- | --- | --- |
+| NC7-142 | `csv_total_too_large`: "The amounts in this file add up to more than the app can hold, so nothing was imported" | **Owner approved, 2026-12-29.** |
+| NC7-143 | `erase_copy_remains`: "Your records were erased, but an older copy is still on this phone. Erase again to remove it." | **Owner approved, 2026-12-29.** |
+| BD-80 | Phase 7 copy and layout batch (gate G7, OQ7-7): `docs/build/design/phase-7-ui-brief.md`, with NC7-141 | **Approved by the main thread only, 2026-12-28; owner approval pending.** NC7-142 and NC7-143 are the exceptions above. Still open for the owner: the drafted recovery lines for `move_target_exists`, `move_partial` and `recovery_restore_unavailable`, and the reused-message wording notes of Tasks 16 and 17. |
+
+### PL7 decisions (the plan's "Decided" table, main thread)
+
+| ID | Question | Decision |
+| --- | --- | --- |
+| PL7-1 | Where doc 25's `portability/` module lives | In the existing layers: `domain/portability/`, `data/portability/`, `data/migrations/`, `application/` and `application/files/`. |
+| PL7-2 | File access | One `FilePort` with Node, device and web adapters. As built, only `expoFilePort.ts` imports `expo-file-system`; the database mover receives `File` from it. The `Hasher` port is in `domain/portability/types.ts`. |
+| PL7-3 | Backup format | Two text lines: a JSON header with a SHA-256 of the payload, then the payload. Tables are `DUMP_TABLES` minus `app_meta`, rows in rowid order. `pf-backup-YYYY-MM-DD-HHmm.json`, `application/octet-stream`. A missing or unknown table or column is refused; a newer `format_version` is `backup_newer`. |
+| PL7-4 | Device values a restore keeps | Live `install_id`, `last_migration_at` and `preferences.last_backup_at`; `schema_version` = current; `canonical_version` = live + 1. Other preferences come from the backup. The four system rows stay; a backup without them, with changed fixed fields, or with an extra row marked system is refused. |
+| PL7-5 | How restore replaces data | Stage, validate, then one transaction on the live database. No file swap. As built, `Writer.replaceAll(staging)` takes no `keep` argument and reads the kept values itself; header counts are compared before the staging migration; staging not at the current schema is refused. Supersedes the "swap" of doc 26 §10. |
+| PL7-6 | Verified write | Write the final name, read back, verify, delete on failure (EX-13). The web adapter is a test tool: it verifies before the download. |
+| PL7-7 | CSV v1 format | Doc 16 §1 plus `time` after `date`; header keys `from=` and `to=` for a period; UTF-8 BOM, RFC 4180, CRLF. A sheet is known by its column row. Reference sheets leave out system rows. |
+| PL7-8 | Formula escaping | One leading `'` on a text field that begins with `=`, `+`, `-`, `@`, tab, CR or `'`; import removes it. |
+| PL7-9 | Import write path | `validate` holds the files (parsed) under a one-use token; `importCsv` plans again from them inside the write and refuses `import_stale` if the plan differs. Rows are inserted, never updated. No Undo. An import that adds nothing does not reach the Writer. |
+| PL7-10 | Row numbers | Spreadsheet record numbers: header 1, column row 2, first data row 3; with no header, the column row is 1. |
+| PL7-11 | Import resolution | (a) a loan account row and its users are invalid; (b) a card row without a due day is invalid; (c) a name clash is invalid, a payee clash is skipped with a warning; (d) an archived account must end at zero; (e) an unknown payee or bill becomes empty with a warning; (f) NUL or bad UTF-8 is invalid; (g) over-cap amounts are invalid; (h) future dates are invalid; (i) bills import as new bills and keep other bills' matches; (j) a back whose parent row is refused is `parent_invalid`; (k) IDs are UUIDs or system IDs. As built also: file totals past the safe integer range refuse the whole file (`csv_total_too_large`). |
+| PL7-12 | File size limit | 32 MiB. The cap changes only with a phone measurement. |
+| PL7-13 | Export scope | Everything, the current filter (what the Transactions list returns; an empty filter is everything) or a period. Header `scope=all`, `filter` or `period`. Five files; the reference sheets are whole. |
+| PL7-14 | Erase scope | Removes transactions, bills, limits, balance checks, bill history and non-system accounts. Keeps system rows, categories, preferences and payees (OQ7-5). As built, it also removes the damaged copy, the staging file and safety copies (D-C4); if that fails it reports `erase_copy_remains`. |
+| PL7-15 | Migration framework | An ordered registry (empty, so the schema stays 1); pre-flight, fingerprint, safety copy `pre-migration-v<n>.db`, one transaction per step, checks and compare. On failure: copy back and write the `migration_failed_v<n>` marker in `diagnostics_log`. As built, each step stores its `schema_version`. The copy is kept 7 days. |
+| PL7-16 | Recovery and newer-version screens | Read-only recovery: save what can be read, restore from a backup, start again. The damaged database is deleted only by "start again". As built: startup refuses `schema_unreadable` and writes no schema unless the database is empty; a session cannot call restore or reset; a restore writes the device values into staging first; a mover that cannot see the live file is refused (`recovery_restore_unavailable`, cause `mover_unseen`). A newer schema refuses restore, reset and salvage. Limitation: EX-14. |
+| PL7-17 | Rowid order | The backup keeps rowid order per table and restore inserts in that order. |
+| PL7-18 | What "identical" means | `portableDump`: the canonical dump without `app_meta`, with `last_backup_at` and the system rows' timestamps blanked, plus the rowid sequence. |
+| PL7-19 | Delete order | Occurrences, amount history, balance checks, limits, backs, other transactions, commitments, payees (replace only), non-system accounts, non-system categories. No cascade or SET NULL fires. See the errata below. |
+| PL7-20 | Restore and entry bounds | Restore applies the schema and invariant checks, not the entry cap or D-21. CSV import applies both. |
+| PL7-21 | App version in files | `APP_VERSION` constant, tested against `app.json`. |
+| PL7-22 | Files and masking | Files are never masked (D-05d). |
+| PL7-23 | Last backup date | `lastBackupAt`, written after a verified write with no `canonical_version` bump, so Undo survives. A failure of this write does not fail the backup. |
+| PL7-24 | Diagnostics | Codes, table names and IDs only. Never file names, paths, amounts, names, notes or cells. |
+| PL7-25 | Cache rebuild steps | Nothing to rebuild until Phase 8; every bulk write bumps `canonical_version`. |
+| PL7-26 | Datasets not built | D-03, D-04, D-11 and D-13 join the round-trip tests when their phase builds them. |
+| PL7-27 | Empty import target for T-73 | System rows only, through `seedDefaults: false` (tests only). |
+| PL7-28 | Staging files | `restore-staging.db`, removed before each restore and at startup. As built, a second scratch name `backup-spec-scratch.db` holds an empty schema and no user data. |
+| PL7-29 | Read-only database check | `checkDatabase(ex, { integrity })` writes nothing; the startup checks use it. |
+| P7-T29 | Portability timings (main thread) | Not gating (engineering doc 30 §17): they run as `npm run perf:portability`, quietly at the phase close, outside `npm run check`. |
+
+PL7-19 amended 2026-12-28: under `defer_foreign_keys = ON`, ON DELETE RESTRICT is deferred to COMMIT (measured on node:sqlite, Task 12); bulk deletes keep the backs-first order as defence; device behaviour checked at the Phase 7 phone check.
+
+The phone check has not run yet.
+
+### Plan amendments from the task reviews
+
+| ID | Finding | Change |
+| --- | --- | --- |
+| D-C1 | An over-cap amount cannot be typed | Browser group 30 checks the silent cap and the CSV import path. |
+| D-C2 | Three copy items had no owner task | Task 20 is split into 20a and 20b; the cap hint belongs to Task 23. |
+| D-C3 | Recovery could not show restore details | `RecoveryService` gains `pickFolder`, `pickBackup` and `inspect`. |
+| D-C4 | Erase left old data on the device | Erase also removes the damaged copy, the staging file and safety copies. |
+| D-C5 | The current-filter export was dropped wrongly | P1-37 keeps it: `ExportScope` gains `filter` (NC7-138, NC7-139). |
+| D-C6 | An unreadable live file cannot be copied aside | Move `-wal`, `-journal`, then the main file aside, check sizes, then open a fresh file. |
+| D-C7 | A CSV carries no group size | A `group_id` held by one row is partial; blank column names are ignored. |
+| D-C8 | A refused move must undo itself | Moved files go back in reverse order; the target is never opened or probed first. |
+| D-C9 | A move killed half way had no owner | `resolveSplitMove` runs at startup before anything opens the live name. |
+| D-C10 | Task 17 text predated Task 8b; RESTRICT measurement | Task 17 uses the built `ImportPlan` result; PL7-19 is corrected. |
+| D-C11 | Startup mapping of migration failures | They go to recovery, never to a fresh install; safety copies are pruned only after the checks pass; a release gate on `contentsOf` before any v2 schema. |
+| D-C12 | The saved-copy slot could trap the user in "start again" | New slot rule; device values staged before the copy; no log write into the damaged file (EX-14, OQ7-10). |
+| D-C13 | Recovery follow-ups | `canRestore` is async; an empty-looking live file without a saved copy is refused; startup logs only into a checked database (EX-15); portability actions run one at a time. |
+
+### Spec conflicts found while planning
+
+| # | Conflict | Resolution |
+| --- | --- | --- |
+| 1 | No `time` column (doc 16 §1 vs §2, D-09) | Column added (OQ7-4, EX-12). |
+| 2 | Default categories vs import into an empty database (doc 16 §1 vs `bootstrap.ts`) | PL7-27, OQ7-3. |
+| 3 | `portability/` module (doc 25 §11) | PL7-1. |
+| 4 | File swap vs one transaction (doc 16 §5, doc 14 §6) | PL7-5: one transaction, same guarantee. |
+| 5 | Safety backup as a full backup file (doc 27 §3) | A SQLite copy beside the database (PL7-15). |
+| 6 | Restore confirm before the file (prototype 2724) | P1-37 wins: file, then date, count and version, then confirm. |
+| 7 | Export of the current filter only (prototype 3903) vs all or a period (doc 11 S-28) | P1-37: keep the filter beside the full CSV (PL7-13, D-C5). |
+| 8 | "Written to Downloads" (prototype 3903) | A picked folder; no copy names a path. |
+| 9 | Fixed import numbers (prototype 2728) | S-29 wins: preview, then real numbers. |
+| 10 | One-tap erase of transactions only (prototype 2523) | BD-05, P1-54, FX-10 win (PL7-14). |
+| 11 | PDF row and sheet (prototype) | BD-06: not built. |
+| 12 | Escape set vs round trip (doc 20 §6 vs T-73) | PL7-8. |
+| 13 | Backup sentence missing from the prototype About and onboarding (doc 16 §8, doc 20 §11) | The G7 copy batch adds it (copy pending, BD-80). |
+| 14 | One-time due-day prompt (doc 03) | Dropped: import refuses a card without a due day (PL7-11b). |
+| 15 | "Rebuild rollups" (doc 16 §2, §5) | PL7-25. |
+| 16 | Recovery screen phase (`startupChecks.ts` vs doc 28) | Phase 7 (PL7-16). |
+| 17 | Storage permission (doc 20 §10) | The system picker is the consent; no runtime permission (checked on the phone later). |
+| 18 | D-21 on restore | PL7-20: not applied. |
+| 19 | Device values in "every canonical table" (doc 16 §4) | PL7-3, PL7-4. |
+| 20 | Erase and payees (doc 11 S-27) | OQ7-5. |
+| 21 | "Missing columns default" (doc 16 §2, §6) | A missing required column refuses the file; an unknown column is ignored with a warning. |
+| 22 | "Or scheduled reminder" (doc 10 F-21) | Not built (D-28). |
+| 23 | "With a link to update" (doc 27 §1) | No link: no network, no store listing. |
+| 24 | Schema v1 allows a `loan` account | Import and restore refuse it (D-03c, EX-07). |
+| 25 | T-121 "no partial file" vs no rename in a picked folder | PL7-6, EX-13. |
+| 26 | Doc 27 §3 "record the failure" vs fixed `app_meta` columns | PL7-15: a `diagnostics_log` row. |
+
+Open for the owner: a bill's usual category that is in no import file and not in the database is dropped with no warning (doc 16 §7 implies one; Task 8a review).
+
 ## Status after the walk-through
 
 - All decisions D-02 to D-31 and questions Q-1 to Q-14 are answered or settled by D-29.

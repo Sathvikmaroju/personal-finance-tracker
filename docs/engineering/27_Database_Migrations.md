@@ -54,7 +54,13 @@ The last check is the strongest: migration correctness is measured by whether th
 
 ## 5. Rollback
 
+> Amended 2026-12-29 per PL7-15, D-C11.
+
 There is no down-migration. Recovery is by restoring the automatic safety backup taken at step 3, which returns the user to the exact pre-migration state. The app then refuses to migrate again on that build and surfaces the failure reason, so a defective release cannot loop a user through repeated failed attempts.
+
+**Failure marker (PL7-15).** When a migration fails, the runner rolls back and copies the safety copy back onto the database. Then it writes one `diagnostics_log` row with `event = 'startup_check_failure'` and `rule = 'migration_failed_v<n>'`. `<n>` is the schema version of the build, not of the failing step. While that row exists, the runner refuses to migrate to version `<n>`. The marker needs no schema change. A log retention rule must keep these rows.
+
+**A fix ships as a higher version.** The marker is keyed by the target version. So a fix for a failed migration ships as a higher schema version. It never ships as a changed step for the same version.
 
 ## 6. Backward compatibility with files
 

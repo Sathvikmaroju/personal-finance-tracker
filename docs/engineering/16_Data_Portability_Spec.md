@@ -16,14 +16,17 @@ Two artefacts with different jobs, and the distinction is deliberate:
 
 ## 1. CSV export
 
-**Scope options.** All transactions, or a chosen period. The chosen scope is written into the header comment.
+> Amended 2026-12-29 per PL7-6, PL7-7, PL7-8, PL7-13, OQ7-4, EX-12.
+
+**Scope options.** All transactions, the current filter of the Transactions screen, or a chosen period. The chosen scope is written into the header comment. With no active filter, the current filter equals all transactions. The reference sheets are always whole (PL7-13).
 
 **Header.** A single comment line precedes the column row:
-`# personal-finance-tracker,schema_version=<n>,app_version=<v>,exported_at=<iso>,scope=<all|period>,rows=<n>`
+`# personal-finance-tracker,schema_version=<n>,app_version=<v>,exported_at=<iso>,scope=<all|filter|period>,rows=<n>`
+A period export also writes `from=<date>` and `to=<date>`.
 
 **Columns (fixed order, always all present):**
 ```
-id, date, kind, amount_paise, from_account_id, from_account_name,
+id, date, time, kind, amount_paise, from_account_id, from_account_name,
 to_account_id, to_account_name, category_id, category_name,
 payee_id, payee_name, note, essential, repeating,
 back_of_id, commitment_id, group_id, outside_label,
@@ -36,6 +39,9 @@ exclude_from_typical, created_at, updated_at
 - Booleans are `true` / `false`; empty cells are genuinely empty, never `null` or `0`.
 - Encoding UTF-8 with BOM (so Indian-language payee names open correctly in Excel); RFC 4180 quoting; `\r\n` line endings.
 - Derived values are **never** exported. There is no balance column, no category share, no typical. Exporting a derived figure would create a second, forkable source of truth.
+- `time` is the optional `HH:MM` time of the entry. The cell is empty when the entry has no time (EX-12).
+- **Formula text is escaped (PL7-8).** On export, a text field that begins with `=`, `+`, `-`, `@`, tab, CR or `'` gets one leading `'`. On import, a text field that begins with `'` and then one of those characters loses that one `'`. So every note, name and label survives a round trip. An unescaped field that begins with a formula character imports as plain text, with a warning on its row. Number, ID, date, time and boolean columns are never escaped.
+- **Files and write.** The five sheets of one export share one prefix: `pf-export-YYYY-MM-DD-HHmm-<sheet>.csv`, MIME `text/csv`. Each file is written to its final name, read back, parsed and compared, and deleted if it differs (PL7-6, PL7-13).
 
 **Reference sheets.** Alongside the transactions file, export writes `accounts.csv`, `categories.csv`, `payees.csv`, and `commitments.csv` with their own IDs and fields, so that an import into an empty database can reconstruct references. All four are optional on import.
 
@@ -46,6 +52,8 @@ exclude_from_typical, created_at, updated_at
 ## 2. CSV import
 
 > Amended 2026-11-15 per D-21, doc 03 §14, D-03c, EX-07.
+
+> Amended 2026-12-29 per PL7-8, PL7-10.
 
 **Mode.** Additive. Import never deletes and never overwrites.
 
@@ -76,6 +84,8 @@ exclude_from_typical, created_at, updated_at
 
 **Error reporting.** A results screen lists every invalid row by number with a plain-language reason, and offers to export the failures as their own CSV for correction. The user may proceed with the valid subset.
 
+**Row numbers (PL7-10).** A row number is the record number that a spreadsheet shows. The comment header is row 1, the column row is row 2, and the first data row is row 3. With no comment header (a warning), the column row is row 1.
+
 ## 3. Round-trip guarantee
 
 **Requirement (T-73).** `export → import into an empty database → export` produces byte-identical transaction files, ignoring the header's `exported_at`.
@@ -88,9 +98,13 @@ Both are mandatory CI tests, run against all datasets in doc 23.
 
 > Amended 2026-11-15 per doc 03 §11.1-§11.2, D-03c, EX-07.
 
-**Format.** One file: metadata header + a complete logical dump of every table.
-**Header fields.** `schema_version`, `app_version`, `created_at`, per-table row counts, and a content checksum.
-**Write.** Serialise to a temporary file → re-read and verify checksum and counts → atomic rename. An interrupted backup leaves the previous good file or nothing, never a truncated file.
+> Amended 2026-12-29 per PL7-3, PL7-4, PL7-6, EX-13.
+
+**Format.** One UTF-8 text file of two lines (PL7-3). Line 1 is a JSON header. Line 2 is the JSON payload: a complete logical dump.
+**Header fields.** `format` (`personal-finance-tracker-backup`), `format_version` (1), `schema_version`, `app_version`, `created_at`, `counts` (rows per table), and `checksum` (SHA-256 hex of the payload line).
+**Payload.** `{ "tables": { "<table>": { "columns": [...], "rows": [[...]] } } }`, rows in rowid order. It holds every canonical table except `app_meta` (PL7-4 says which device values a restore keeps). A file with a missing or unknown table or column is refused.
+**File name.** `pf-backup-YYYY-MM-DD-HHmm.json`, MIME `application/octet-stream`.
+**Write (PL7-6).** The app writes the final name in the picked folder, because a picked folder has no rename. It reads the file back, decodes it in full, compares the checksum, and deletes the file on any failure. A process killed during the write can leave a partial file with the final name. That file fails the checks, so it is never restored (EX-13). Earlier backup files are not touched.
 **Excluded.** Monthly rollups (`monthly_rollups`) and any other cache (doc 15 §5), because a cache in a backup is a stale value waiting to be restored. Also excluded: `diagnostics_log` (doc 03 §11.2), which is device-local (assistant's call).
 > Deferred (D-03c, EX-07): not built in P0; see design doc 34. In P0, restore rejects a backup that holds a loan account.
 **Location.** A user-chosen local directory via the system picker. No cloud integration exists; if the user picks a synced folder, that is an explicit choice of theirs.
@@ -126,10 +140,12 @@ The importer resolves only by ID and never fabricates entities. A transaction re
 
 ## 8. Recovery paths
 
+> Amended 2026-12-29 per PL7-6, EX-13.
+
 | Failure | Recovery |
 |---|---|
 | Corrupt database | Recovery screen: salvage to CSV → restore from backup → reset (doc 14 §9) |
-| Backup write interrupted | Previous file intact; retry |
+| Backup write interrupted | Earlier backups intact; a partial new file is refused at restore; retry |
 | Restore validation fails | Live data untouched; reason named |
 | Import partially valid | Proceed with the valid subset; failures exportable for correction |
 | Device lost | Only the user's own backup file can recover the data — stated plainly at onboarding and in Settings → About, because with no cloud there is no other path |

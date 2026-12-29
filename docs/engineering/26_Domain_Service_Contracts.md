@@ -150,6 +150,8 @@ drillDown(query: DrillQuery): TransactionPage
 
 > Amended 2026-11-15 per D-03c, EX-07, doc 03 §14.
 
+> Amended 2026-12-29 per PL7-5.
+
 ```
 backup(destination): Result<BackupSummary>
 inspectBackup(file): Result<BackupMetadata>
@@ -159,7 +161,7 @@ validateCsv(file): Result<ImportPreview>
 importCsv(file, confirmed: Bool): Result<ImportSummary>
 ```
 **`inspectBackup`** returns date, transaction count and schema version so the UI can show them before any destructive confirmation.
-**`restore`** stages, validates (foreign keys, CHECK constraints, INV-01 for every account, row counts), and swaps only on success. The live database is untouched until the swap. In P0 it rejects a backup that holds a loan account (D-03c, EX-07).
+**`restore`** stages and validates (foreign keys, CHECK constraints, INV-01 for every account, row counts). Then it replaces the live data in one transaction on the live database (PL7-5). There is no file swap. A failure rolls back, so the live data stays as it was. In P0 it rejects a backup that holds a loan account (D-03c, EX-07).
 **`validateCsv`** returns `ImportPreview { newRows, skippedRows, invalidRows: List<(rowNumber, reason)> }` and writes nothing.
 **`importCsv`** applies only the valid subset, in one transaction, resolving references **by ID only** (the four system IDs of doc 03 §14 always resolve), skipping existing IDs (never overwriting), and refusing partial groups. In P0 it rejects a row or reference sheet entry that names a loan account (D-03c, EX-07).
 **Guarantee.** Export → import → export is byte-identical (T-73); re-import into the same database inserts zero rows (T-74).
