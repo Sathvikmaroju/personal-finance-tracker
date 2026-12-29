@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { createDeviceServices } from '../src/application/deviceServices';
 import { storageError } from '../src/domain/errors';
@@ -23,7 +23,7 @@ const preferences = { theme: 'light', palette: 'sage' };
 const readyServices = (close: () => Promise<void>, get: () => Promise<unknown> = async () => preferences) =>
   ({ outcome: { kind: 'ok' }, services: { preferences: { get } }, recovery: {}, close }) as never;
 const notReady = (outcome: object, close: () => Promise<void> = async () => {}) =>
-  ({ outcome, services: null, recovery: {}, close }) as never;
+  ({ outcome, services: null, recovery: { canRestore: async () => false }, close }) as never;
 
 describe('App', () => {
   it('shows the heading and the loading line while the database opens', async () => {
@@ -34,18 +34,35 @@ describe('App', () => {
   });
 
   it.each([
-    ['a database that needs recovery', { kind: 'recovery', checks: ['open_failed'] }, 'startup_check_failed'],
-    ['a database of a newer version', { kind: 'newer' }, 'newer_schema'],
-  ])('shows the startup message for %s, and releases it on unmount', async (_name, outcome, rule) => {
+    ['the recovery screen', { kind: 'recovery', checks: ['open_failed'] }, 'startup_check_failed'],
+    ['the newer-version screen', { kind: 'newer' }, 'newer_schema'],
+  ])('shows %s, and releases the database on unmount', async (_name, outcome, rule) => {
     const close = jest.fn().mockResolvedValue(undefined);
     mockedCreate.mockResolvedValue(notReady(outcome, close));
     const view = await render(<App />);
-    expect(await screen.findByText(storageError(rule).message)).toBeOnTheScreen();
-    expect(screen.getByRole('header', { name: 'Personal Finance Tracker' })).toBeOnTheScreen();
+    expect(await screen.findByRole('header', { name: storageError(rule).message })).toBeOnTheScreen();
     expect(screen.queryByText('Opening the database…')).toBeNull();
     expect(screen.queryByLabelText('Sections')).toBeNull();
     await view.unmount();
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  });
+
+  it('Retry on the recovery screen runs the start again, after the first one is closed', async () => {
+    let released: () => void = () => {};
+    const close = jest.fn(() => new Promise<void>((resolve) => (released = resolve)));
+    mockedCreate.mockReset();
+    mockedCreate
+      .mockResolvedValueOnce(notReady({ kind: 'recovery', checks: ['database_copy_unverified', 'ENOSPC'] }, close))
+      .mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+    await render(<App />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Retry' }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Opening the database…')).toBeOnTheScreen();
+    expect(mockedCreate).toHaveBeenCalledTimes(1);
+
+    await act(async () => released());
+    expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+    expect(mockedCreate).toHaveBeenCalledTimes(2);
   });
 
   it('shows the startup error message when starting throws', async () => {

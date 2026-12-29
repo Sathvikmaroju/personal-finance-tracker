@@ -388,6 +388,11 @@ export function useServices(): AppServices {
   return services;
 }
 
+/** The session's undo slot, or null on a screen that has no services tree (recovery). */
+export function useUndoSlot(): AppServices['undo'] | null {
+  return useContext(ServicesContext)?.undo ?? null;
+}
+
 /**
  * Closes the database, opens it again, rebuilds the services and opens Home. Call it after a restore, an erase or a
  * recovery action: the session's cached reads and revision marks are stale then.

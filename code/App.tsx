@@ -4,7 +4,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SessionServices } from './src/application/createServices';
 import { createDeviceServices } from './src/application/deviceServices';
+import type { RecoveryService } from './src/application/recoveryService';
 import { RootNavigator } from './src/app/navigation/RootNavigator';
+import { NewerVersionScreen } from './src/app/screens/recovery/NewerVersionScreen';
+import { RecoveryScreen } from './src/app/screens/recovery/RecoveryScreen';
 import { ServicesProvider } from './src/app/ServicesContext';
 import { ThemeProvider } from './src/app/theme/ThemeProvider';
 import type { Palette } from './src/app/theme/tokens';
@@ -13,6 +16,8 @@ import { storageError } from './src/domain/errors';
 type Startup =
   | { state: 'opening' }
   | { state: 'failed'; message: string }
+  | { state: 'recovery'; recovery: RecoveryService; checks: readonly string[] }
+  | { state: 'newer' }
   | { state: 'ready'; services: SessionServices; palette: Palette; dark: boolean; onboarding: boolean };
 
 export default function App() {
@@ -39,9 +44,10 @@ export default function App() {
         if (!active || opened === undefined) return; // the cleanup below releases it
         const { services } = opened;
         if (services === null) {
-          // The recovery and newer-version screens are Task 30's.
-          const rule = opened.outcome.kind === 'newer' ? 'newer_schema' : 'startup_check_failed';
-          setStartup({ state: 'failed', message: storageError(rule).message });
+          const { outcome, recovery } = opened;
+          setStartup(
+            outcome.kind === 'recovery' ? { state: 'recovery', recovery, checks: outcome.checks } : { state: 'newer' },
+          );
           return;
         }
         // The theme comes from the stored preferences. "Follow system" has no control yet (G-60), so it shows light.
@@ -74,6 +80,22 @@ export default function App() {
             <RootNavigator startWithOnboarding={startup.onboarding} />
           </ServicesProvider>
           <StatusBar style={startup.dark ? 'light' : 'dark'} />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+  }
+
+  // Neither has a services tree or stored preferences, so both take the default theme.
+  if (startup.state === 'recovery' || startup.state === 'newer') {
+    return (
+      <SafeAreaProvider>
+        <ThemeProvider>
+          {startup.state === 'recovery' ? (
+            <RecoveryScreen recovery={startup.recovery} checks={startup.checks} onReload={reload} />
+          ) : (
+            <NewerVersionScreen />
+          )}
+          <StatusBar style="dark" />
         </ThemeProvider>
       </SafeAreaProvider>
     );

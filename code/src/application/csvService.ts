@@ -106,7 +106,7 @@ export const INVALID_TEXT_MESSAGE = 'The text has characters the app cannot read
 /** One file for each sheet (PL7-13). */
 const MAX_FILES = 5;
 /** Brief NC7-47. */
-const SHEET_NAMES: Readonly<Record<CsvSheet, string>> = {
+export const SHEET_NAMES: Readonly<Record<CsvSheet, string>> = {
   transactions: 'Transactions',
   accounts: 'Accounts',
   categories: 'Categories',

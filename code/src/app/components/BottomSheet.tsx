@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useServices } from '../ServicesContext';
+import { useUndoSlot } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radiusFull } from '../theme/tokens';
 import { Icon } from './Icon';
@@ -67,7 +67,7 @@ export function BottomSheet({ visible, title, onRequestClose, children, footer, 
   const { colors, type, space, radius, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const { undo } = useServices();
+  const undo = useUndoSlot();
   const { registerSheet, hideUndoable } = useOverlay();
 
   const progress = useRef(new Animated.Value(0)).current;
@@ -82,7 +82,7 @@ export function BottomSheet({ visible, title, onRequestClose, children, footer, 
 
   useEffect(() => {
     if (!visible) return;
-    undo.clear();
+    undo?.clear();
     hideUndoable();
     const unregister = registerSheet();
     progress.setValue(0);
