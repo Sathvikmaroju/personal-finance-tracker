@@ -7,5 +7,6 @@ module.exports = {
   testMatch: ['**/*.perf.ts?(x)'],
   passWithNoTests: false,
   // The portability timings are non-gating and have their own config (jest.portability.config.js).
-  testPathIgnorePatterns: ['/node_modules/', 'portability\\.perf\\.ts$'],
+  // The doc 21 benchmark is non-gating and has its own config (jest.bench.config.js).
+  testPathIgnorePatterns: ['/node_modules/', 'portability\\.perf\\.ts$', 'benchmark\\.perf\\.ts$'],
 };

@@ -39,6 +39,7 @@
     "check": "node scripts/check.js",
     "perf": "jest --config jest.perf.config.js",
     "perf:portability": "jest --config jest.portability.config.js",
+    "perf:bench": "jest --config jest.bench.config.js",
     "apk:size": "node scripts/apk-size.js"
   },
   "private": true,

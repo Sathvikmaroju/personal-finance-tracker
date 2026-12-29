@@ -1,6 +1,6 @@
 /** @jest-environment node */
-// The portability timings are non-gating (doc 30 section 17): `npm run check` runs the perf config, which must hold the
-// three gated suites and not the portability one.
+// The portability timings (doc 30 section 17) and the doc 21 benchmark are non-gating: `npm run check` runs the perf
+// config, which must hold the three gated suites and neither of those two.
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -28,4 +28,9 @@ test('the perf step of `npm run check` runs the three gated suites only', () => 
 test('`npm run perf:portability` runs the portability suite only', () => {
   expect(pkg.scripts['perf:portability']).toBe('jest --config jest.portability.config.js');
   expect(suites('jest.portability.config.js')).toEqual(['portability.perf.ts']);
+});
+
+test('`npm run perf:bench` runs the doc 21 benchmark only', () => {
+  expect(pkg.scripts['perf:bench']).toBe('jest --config jest.bench.config.js');
+  expect(suites('jest.bench.config.js')).toEqual(['benchmark.perf.ts']);
 });
