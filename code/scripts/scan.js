@@ -37,7 +37,16 @@ const MONEY_REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"][^'"]*domain\/money['"
 const MONEY_ARITH_NAME_RE = /\b(addMoney|subtractMoney|sumMoney|negateMoney|absMoney)\b/;
 // A namespace import or `export *` reaches every helper, so it counts as importing them.
 const NAMESPACE_RE = /^\s*(?:type\s+)?\*/;
+// SHADOW (PL8-23): no second store beside the database. ROLLUP (PL8-2): the rollup table is named only in its data
+// files. B-LOCK: one adapter file per lock package. Tests (and perf suites) may name or mock any of them.
+const SHADOW_RE = /\b(AsyncStorage|SecureStore|localStorage|sessionStorage|MMKV)\b/;
+const SHADOW_PKGS = ['expo-sqlite/kv-store', '@react-native-async-storage/async-storage', 'expo-secure-store', 'react-native-mmkv'];
+const ROLLUP_FILES = new Set(['src/data/schema/v1.ts', 'src/data/dump.ts', 'src/data/migrations/runner.ts', 'src/data/repositories/rollupRepository.ts']);
+const LOCK_ADAPTERS = { 'expo-local-authentication': 'src/application/lock/expoLockPort.ts', 'expo-screen-capture': 'src/application/lock/expoScreenGuard.ts' };
+const isTestOrPerf = (p) => isTest(p) || p.includes('.perf.');
 const NET_PATTERNS = [
+  // PL8-20: openURL can open a web page, called or passed on; settings screens use sendIntent.
+  /\bopenURL\b/,
   /\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /EventSource/, /sendBeacon/,
   // The file package's transfer calls (doc 20 §3): it is a dependency for local files only.
   /\bdownloadFileAsync\b/, /\bcreateDownloadResumable\b/, /\bcreateDownloadTask\b/, /\bcreateUploadTask\b/,
@@ -110,6 +119,9 @@ function scanSources(files) {
       if (!test && /^expo-file-system(\/|$)/.test(spec) && p !== FILE_ADAPTER) {
         add('B-FILES', index, spec);
       }
+      const lockPkg = spec.split('/')[0];
+      if (!isTestOrPerf(p) && LOCK_ADAPTERS[lockPkg] && p !== LOCK_ADAPTERS[lockPkg]) add('B-LOCK', index, spec);
+      if (!isTestOrPerf(p) && SHADOW_PKGS.some((s) => spec === s || spec.startsWith(s + '/'))) add('SHADOW', index, spec);
       if (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p)) {
         if (NET_MODULES.includes(spec.replace(/^node:/, ''))) add('NET', index, spec);
       }
@@ -146,6 +158,13 @@ function scanSources(files) {
     if (!test && !inDir(p, 'src/data/sqlite')) {
       const m = SQLFILE_RE.exec(source);
       if (m) add('B-SQLFILE', m.index, m[0]);
+    }
+
+    if (!isTestOrPerf(p) && (inDir(p, 'src') || ['App.tsx', 'index.ts'].includes(p))) {
+      const shadow = SHADOW_RE.exec(source);
+      if (shadow) add('SHADOW', shadow.index, shadow[0]);
+      const rollup = /\bmonthly_rollups\b/.exec(source);
+      if (rollup && !ROLLUP_FILES.has(p)) add('ROLLUP', rollup.index, rollup[0]);
     }
 
     if (!test && !inDir(p, 'src/app/format')) {

@@ -191,3 +191,59 @@ test('B-FILES and B-SQLFILE allow their own files and tests', () => {
 test('NET-PKG fails on expo-sharing', () => {
   expect(scanPackageJson({ dependencies: { 'expo-sharing': '~58.0.0' } }).map((v) => v.rule)).toEqual(['NET-PKG']);
 });
+
+// Phase 8 Task 1 (PL8-2, PL8-20, PL8-23): no shadow storage, the rollup table stays in its data files, one file per lock
+// package, and no openURL (it can open a web page).
+test.each([
+  ['SHADOW', 'src/app/x.tsx', "const v = await AsyncStorage.getItem('k');"],
+  ['SHADOW', 'src/application/x.ts', "import * as SecureStore from 'expo-secure-store';"],
+  ['SHADOW', 'App.tsx', "localStorage.setItem('k', v);"],
+  ['SHADOW', 'src/data/x.ts', 'sessionStorage.clear();'],
+  ['SHADOW', 'src/app/y.ts', "import { MMKV } from 'react-native-mmkv';"],
+  ['ROLLUP', 'src/application/x.ts', "const q = 'DELETE FROM monthly_rollups';"],
+  ['ROLLUP', 'src/data/repositories/reportRepository.ts', "const t = 'monthly_rollups';"],
+  ['B-LOCK', 'src/app/x.tsx', "import * as LA from 'expo-local-authentication';"],
+  ['B-LOCK', 'src/application/lock/expoScreenGuard.ts', "import * as LA from 'expo-local-authentication';"],
+  ['B-LOCK', 'App.tsx', "import * as ScreenCapture from 'expo-screen-capture';"],
+  ['B-LOCK', 'src/application/lock/expoLockPort.ts', "const s = require('expo-screen-capture');"],
+  ['NET', 'src/app/x.tsx', "await Linking.openURL('https://example.com');"],
+  ['NET', 'src/app/x.tsx', 'Linking.openURL (url);'],
+])('%s fails on %s: %s', (rule, p, source) => {
+  expect(rules([{ path: p, source }])).toContain(rule);
+});
+
+test('SHADOW, ROLLUP and B-LOCK allow their own files and every test file', () => {
+  expect(scanSources([
+    { path: 'src/data/migrations/runner.ts', source: "const q = 'DELETE FROM monthly_rollups';" },
+    { path: 'src/data/schema/v1.ts', source: "const t = 'CREATE TABLE monthly_rollups (x)';" },
+    { path: 'src/data/dump.ts', source: "const t = 'monthly_rollups';" },
+    { path: 'src/data/repositories/rollupRepository.ts', source: "const t = 'monthly_rollups';" },
+    { path: 'src/application/lock/expoLockPort.ts', source: "import * as LA from 'expo-local-authentication';" },
+    { path: 'src/application/lock/expoScreenGuard.ts', source: "import * as ScreenCapture from 'expo-screen-capture';" },
+    { path: 'src/__tests__/cacheEquivalence.test.ts', source: "db.exec('DELETE FROM monthly_rollups');" },
+    { path: 'src/app/__tests__/lock.test.tsx', source: "jest.mock('expo-local-authentication'); jest.mock('expo-screen-capture');" },
+    { path: 'src/app/__tests__/x.test.tsx', source: "const store = { AsyncStorage: 1, localStorage: 2 };" },
+    { path: 'src/data/rollups.perf.ts', source: "const table = 'monthly_rollups';" },
+    { path: 'src/app/x.tsx', source: "Linking.sendIntent('android.settings.SECURITY_SETTINGS'); const asyncStorageSize = 1;" },
+  ])).toEqual([]);
+});
+
+// Task 1 review: the store packages are refused by specifier, whatever the import is named; a lock subpath counts; an
+// uncalled openURL reference counts.
+test.each([
+  ['SHADOW', 'src/app/x.ts', "import Storage from 'expo-sqlite/kv-store';"],
+  ['SHADOW', 'src/app/x.ts', "import Store from '@react-native-async-storage/async-storage';"],
+  ['SHADOW', 'src/application/x.ts', "import { setItemAsync } from 'expo-secure-store';"],
+  ['SHADOW', 'src/application/x.ts', "const { createMMKV } = require('react-native-mmkv');"],
+  ['B-LOCK', 'src/app/x.tsx', "import { x } from 'expo-local-authentication/build/LocalAuthentication';"],
+  ['NET', 'src/app/x.tsx', 'promise.then(Linking.openURL);'],
+])('%s fails on %s: %s', (rule, p, source) => {
+  expect(rules([{ path: p, source }])).toContain(rule);
+});
+
+test('SHADOW names match whole words only, and expo-sqlite itself is allowed', () => {
+  expect(scanSources([
+    { path: 'src/app/x.tsx', source: 'const myAsyncStorageSize = 1; const secureStoreLike = 2;' },
+    { path: 'src/data/sqlite/expoSqliteDatabase.ts', source: "import * as SQLite from 'expo-sqlite';" },
+  ])).toEqual([]);
+});
