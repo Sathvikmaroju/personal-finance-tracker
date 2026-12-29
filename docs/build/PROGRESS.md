@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Group F: T16 backup/restore and T18b recovery building. Committed T01-T07, T08a, T09, T09b, T10-T13, T15, T26a (latest 6539c8f, check 4417 + perf 41, exit 0). WAITING FOR OWNER: T08b and T18a are reviewed and green, but auto mode blocked the T08b commit (new copy). Both add a message that needs owner wording approval: NC7-142 csv_total_too_large, and the erase_copy_remains draft. T17 waits on T08b. T14 waits for gate P7 (expo-file-system install).
+- **Task:** Group F: T17 CSV service building. Committed 20 of 37: T01-T07, T08a, T08b, T09, T09b, T10-T13, T15, T16, T18a, T18b, T26a (latest 7c7e666, check 4649 + perf 41, exit 0). Next: T19 wiring (after T17), then the UI groups G-I. T14 waits for gate P7 (expo-file-system install, at a quiet moment). Owner approved NC7-142 and NC7-143 on 2026-12-29. Open owner items: three recovery copy drafts (D-C12), two Task 16 copy questions, OQ7-10 (saved-copy slot).
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
@@ -56,7 +56,7 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [x] T06 Backup file format and checksum
 - [x] T07 Phase 7 UI brief addendum, error messages and gate G7
 - [x] T08a Import planning for the reference sheets
-- [ ] T08b Import planning for transactions
+- [x] T08b Import planning for transactions
 - [x] T09 Database file operations on the SQL port
 - [x] T10 Snapshot read, staging load and the portable dump
 - [x] T11 Node file port and its contract tests
@@ -64,10 +64,10 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [x] T13 Migration framework, safety copy and the bootstrap hook
 - [ ] T14 Device file port over expo-file-system
 - [x] T15 Web file port (test tool)
-- [ ] T16 Backup, inspect and restore
+- [x] T16 Backup, inspect and restore
 - [ ] T17 CSV export, validate and import
-- [ ] T18a Erase
-- [ ] T18b Recovery services and the startup outcome
+- [x] T18a Erase
+- [x] T18b Recovery services and the startup outcome
 - [ ] T19 Wiring, write scopes and the reload after restore
 - [ ] T20 Your data screen, Settings and About rows, and the backup flow
 - [ ] T21 Restore flow
