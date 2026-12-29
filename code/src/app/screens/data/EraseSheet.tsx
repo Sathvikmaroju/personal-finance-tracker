@@ -57,6 +57,15 @@ export function EraseSheet({ visible, onClose, BackupSheet, toastAfterReload, re
   const [refusal, setRefusal] = useState<DomainError | null>(null);
   /** A second press must not start a second erase. */
   const pending = useRef(false);
+  /** The backup line to say. It is filled after the confirm step is on screen, so its live region is there first. */
+  const [savedLine, setSavedLine] = useState<string | null>(null);
+  const savedName = step.name === 'confirm' ? step.saved : undefined;
+
+  useEffect(() => {
+    if (savedName === undefined) return setSavedLine(null);
+    const timer = setTimeout(() => setSavedLine(`Backup saved as ${savedName}`), 0);
+    return () => clearTimeout(timer);
+  }, [savedName]);
 
   // Each opening starts at the prompt, with nothing typed.
   useEffect(() => {
@@ -121,34 +130,37 @@ export function EraseSheet({ visible, onClose, BackupSheet, toastAfterReload, re
           </View>
         }
       >
-        {step.name === 'confirm' ? (
-          <>
-            {step.saved !== undefined ? (
-              <Text accessibilityLiveRegion="polite" style={body}>{`Backup saved as ${step.saved}`}</Text>
-            ) : null}
-            <Text style={body}>{BODY}</Text>
-            <View style={{ gap: space[8] }}>
-              {/* The field below carries the same words as its accessible name. */}
-              <Text
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-                style={{ color: colors.n900, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontWeight: '500' }}
-              >
-                {FIELD}
-              </Text>
-              <TextField
-                label={FIELD}
-                value={typed}
-                onChangeText={setTyped}
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!erasing}
-              />
+        <View>
+          {/* Mounted at both steps, so the backup line is announced when it is filled in. */}
+          <View accessibilityLiveRegion="polite">
+            {savedLine !== null ? <Text style={[body, { marginBottom: space[16] }]}>{savedLine}</Text> : null}
+          </View>
+          {step.name === 'confirm' ? (
+            <View style={{ gap: space[16] }}>
+              <Text style={body}>{BODY}</Text>
+              <View style={{ gap: space[8] }}>
+                {/* The field below carries the same words as its accessible name. */}
+                <Text
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  style={{ color: colors.n900, fontSize: type.body.size, lineHeight: type.body.lineHeight, fontWeight: '500' }}
+                >
+                  {FIELD}
+                </Text>
+                <TextField
+                  label={FIELD}
+                  value={typed}
+                  onChangeText={setTyped}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!erasing}
+                />
+              </View>
             </View>
-          </>
-        ) : (
-          <Text style={body}>{PROMPT_BODY}</Text>
-        )}
+          ) : (
+            <Text style={body}>{PROMPT_BODY}</Text>
+          )}
+        </View>
         {/* Always mounted, so a screen reader announces the line when it appears. */}
         <View accessibilityLiveRegion="polite">
           {erasing ? (

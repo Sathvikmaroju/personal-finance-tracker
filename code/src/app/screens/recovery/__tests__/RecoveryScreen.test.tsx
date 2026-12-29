@@ -149,7 +149,11 @@ async function toConfirm() {
   await openRestore();
   await pressInSheet(CHOOSE);
   expect(await screen.findByRole('button', { name: CONFIRM })).toBeOnTheScreen();
+  await armed();
 }
+
+/** The confirm button takes a press only a moment after it appears (ND7-11). */
+const armed = () => waitFor(() => expect(inSheet(CONFIRM)).toBeEnabled(), { timeout: 10000 });
 
 async function openStart() {
   await fireEvent.press(await screen.findByRole('button', { name: START }));
@@ -406,6 +410,30 @@ describe('restore from backup', () => {
     expect(service.restoreFromBackup).not.toHaveBeenCalled();
   });
 
+  it('the confirm appears disabled where "Choose a file" was, and takes no press for 600 ms (ND7-11)', async () => {
+    const gate = held<Awaited<ReturnType<RecoveryService['inspect']>>>();
+    const service = fakeService();
+    service.inspect.mockReturnValueOnce(gate.promise);
+    await show(service);
+    await openRestore();
+    await pressInSheet(CHOOSE);
+    jest.useFakeTimers();
+    try {
+      await act(async () => gate.release(ok(DETAILS)));
+      expect(inSheet(CONFIRM)).toBeDisabled();
+      await pressInSheet(CONFIRM);
+      expect(service.restoreFromBackup).not.toHaveBeenCalled();
+      await act(() => jest.advanceTimersByTime(599));
+      expect(inSheet(CONFIRM)).toBeDisabled();
+      await act(() => jest.advanceTimersByTime(1));
+      expect(inSheet(CONFIRM)).toBeEnabled();
+      await pressInSheet(CONFIRM);
+      expect(service.restoreFromBackup).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('confirm restores the inspected file with its checksum, then starts again', async () => {
     const { service, onReload } = await show();
     await toConfirm();
@@ -590,6 +618,7 @@ describe('restore from backup', () => {
     await pressInSheet(CHOOSE);
     expect(await screen.findByRole('alert')).toHaveTextContent(storageError('file_read_failed').message);
     await pressInSheet(CHOOSE_OTHER);
+    await armed();
     await pressInSheet(CONFIRM);
     expect(await screen.findByText(storageError('recovery_copy_failed').message)).toBeOnTheScreen();
     expect(screen.queryByText('native')).toBeNull();
@@ -906,7 +935,9 @@ describe('the app on a damaged database', () => {
     await openRestore();
     port.queuePick(['backup.json']);
     await pressInSheet(CHOOSE);
-    await fireEvent.press(await screen.findByRole('button', { name: CONFIRM }));
+    expect(await screen.findByRole('button', { name: CONFIRM })).toBeOnTheScreen();
+    await armed();
+    await pressInSheet(CONFIRM);
 
     expect(await screen.findByLabelText(heroLabel(d06))).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Home' })).toBeSelected();

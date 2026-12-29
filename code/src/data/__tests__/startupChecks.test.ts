@@ -15,7 +15,7 @@ import { buildD02 } from '../../testfixtures/d02';
 import { nodeHasher } from '../../testfixtures/hash';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset } from '../../testfixtures/load';
-import { createNodeFilePort, type NodeFilePortOptions } from '../../testfixtures/nodeFilePort';
+import { createNodeFilePort, type NodeFilePortOptions, type NodeFilePort } from '../../testfixtures/nodeFilePort';
 import type { RecoveryService } from '../../application/recoveryService';
 import type { Migration } from '../migrations/registry';
 import { safetyCopyName } from '../migrations/runner';
@@ -468,9 +468,16 @@ describe('startServices: the app startup (Phase 7 Task 19)', () => {
   const freshFiles = () => createNodeDatabaseFiles(dbDir, LIVE);
 
   async function start(
-    over: { files?: DatabaseFiles; registry?: readonly Migration[]; at?: string; port?: Partial<NodeFilePortOptions> } = {},
+    over: {
+      files?: DatabaseFiles;
+      registry?: readonly Migration[];
+      at?: string;
+      port?: Partial<NodeFilePortOptions>;
+      /** A port the test holds, to script its picker. */
+      filePort?: NodeFilePort;
+    } = {},
   ): Promise<AppStartup> {
-    const filePort = createNodeFilePort({ root: userDir, ...over.port });
+    const filePort = over.filePort ?? createNodeFilePort({ root: userDir, ...over.port });
     const startup = await startServices({
       files: over.files ?? freshFiles(),
       liveName: LIVE,
@@ -716,6 +723,33 @@ describe('startServices: the app startup (Phase 7 Task 19)', () => {
     expect(await backup).toMatchObject({ ok: true });
     expect(await erase).toEqual({ ok: true, value: undefined });
     expect(accountCount()).toBe(0);
+  });
+
+  test('the CSV file picker is not queued: it answers while a backup is writing', async () => {
+    await seeded();
+    let release!: () => void;
+    let halfWritten!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (halfWritten = resolve));
+    const filePort = createNodeFilePort({
+      root: userDir,
+      pause: async () => {
+        halfWritten();
+        await held;
+      },
+    });
+    const s = session(await start({ filePort }));
+
+    const backup = s.portability.backup.backup({ uri: userDir });
+    await reached;
+    filePort.queuePick(null);
+    const first = await Promise.race([
+      s.portability.csv.pickFiles().then(() => 'picked'),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 500)),
+    ]);
+    release();
+    expect(await backup).toMatchObject({ ok: true });
+    expect(first).toBe('picked');
   });
 
   const nothing = { uri: 'nothing', name: 'nothing' };

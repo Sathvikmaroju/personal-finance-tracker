@@ -610,7 +610,7 @@ describe.each<[string, [string, () => Promise<void>][]]>([
       ['Complete', async () => {
         await over(restoreSheet, fake(), d02World);
         await press('Choose a file');
-        expect(await screen.findByRole('button', { name: 'Replace and restore' })).toBeEnabled();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Replace and restore' })).toBeEnabled(), { timeout: 10000 });
         expect(screen.getByLabelText('Transactions, 3')).toBeOnTheScreen();
       }],
     ],
@@ -769,7 +769,7 @@ describe.each<[string, [string, () => Promise<void>][]]>([
       ['Complete', async () => {
         await recoveryScreen();
         await recoveryRestore();
-        expect(await screen.findByRole('button', { name: 'Replace and restore' })).toBeEnabled();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Replace and restore' })).toBeEnabled(), { timeout: 10000 });
       }],
     ],
   ],

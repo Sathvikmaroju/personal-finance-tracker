@@ -56,7 +56,8 @@ export function YourDataScreen({ navigation }: Props) {
   }, [load]);
   useReloadOnWrite(navigation, () => void load());
 
-  if (failed) {
+  // A later read that fails keeps the screen, and with it the sheet that is open.
+  if (failed && stored === null) {
     return (
       <ScreenBody>
         <EmptyState variant="plain" message={LOAD_FAILED} actionLabel="Retry" onAction={() => void load()} />

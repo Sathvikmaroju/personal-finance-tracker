@@ -13,6 +13,7 @@ import { startServices, type AppServices, type AppStartup } from '../../../../ap
 import { createDeviceServices } from '../../../../application/deviceServices';
 import { createNodeDatabaseFiles } from '../../../../data/sqlite/nodeSqliteDatabase';
 import type { DatabaseFiles } from '../../../../data/sqlite/sqlDatabase';
+import { ok } from '../../../../domain/result';
 import { ANCHOR_TIMESTAMP, testClock } from '../../../../testfixtures/clock';
 import { nodeHasher } from '../../../../testfixtures/hash';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
@@ -221,7 +222,7 @@ describe('erase from Your data', () => {
     await header('Export a backup file');
     await chooseFolder();
     expect(await header('Erase everything?')).toBeOnTheScreen();
-    expect(within(screen.getByTestId('sheet')).getByText(`Backup saved as ${written()[0]}`)).toBeTruthy();
+    expect(await within(screen.getByTestId('sheet')).findByText(`Backup saved as ${written()[0]}`)).toBeTruthy();
     await fireEvent.press(inSheet('Keep it'));
     expect(await screen.findByText(TODAY, {}, SLOW)).toBeOnTheScreen();
   });
@@ -279,6 +280,43 @@ describe('the loading and error states (T-70)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('a later read that fails keeps the screen and the sheet that is open', async () => {
+    const get = jest
+      .fn<Promise<{ lastBackupAt: string | null }>, []>()
+      .mockResolvedValueOnce({ lastBackupAt: null })
+      .mockRejectedValue(new Error('boom'));
+    await render(
+      <ThemeProvider>
+        <ServicesProvider
+          services={
+            {
+              clock: testClock(ANCHOR_TIMESTAMP),
+              preferences: { get },
+              portability: { backup: { backup: async () => ok({ file: { uri: 'out/b', name: 'backup.json' } }) } },
+              recovery: { pickFolder: async () => ok({ uri: 'out' }) },
+            } as unknown as AppServices
+          }
+          reload={() => {}}
+        >
+          <ToastHost>
+            <YourDataScreen navigation={navigation as never} route={{ key: 'y', name: 'YourData' } as never} />
+          </ToastHost>
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    await found(ERASE_ROW);
+    await press(ERASE_ROW);
+    await press('Back up now');
+    // The backup is a write: the screen reads again behind the sheet, and that read fails.
+    await press('Choose a folder');
+
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await pause(0);
+    expect(screen.getByRole('header', { name: 'Erase everything?' })).toBeOnTheScreen();
+    expect(screen.queryByText(LOAD_FAILED)).toBeNull();
+    expect(screen.getByText(NEVER)).toBeOnTheScreen();
   });
 
   it('a read that fails shows a plain message with Retry, never the cause, and Retry reads again', async () => {

@@ -11,6 +11,7 @@ import { toastAfterReload } from '../../components/ToastHost';
 import { formatDate, formatTime } from '../../format/dates';
 import { useReload, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
+import { useArmed } from '../../useArmed';
 
 /** Prototype 2724. */
 const BODY =
@@ -44,6 +45,7 @@ export function RestoreSheet({ visible, onClose, returnFocusTo }: Props) {
   const opening = useRef(0);
   /** A second press must not open a second picker or start a second restore. */
   const pending = useRef(false);
+  const armed = useArmed(chosen);
 
   useEffect(() => {
     if (visible) return;
@@ -124,7 +126,7 @@ export function RestoreSheet({ visible, onClose, returnFocusTo }: Props) {
           {refusal !== null ? (
             <Button label="Choose a different file" onPress={() => void choose()} />
           ) : chosen !== null ? (
-            <Button label="Replace and restore" variant="destructive" disabled={restoring} onPress={() => void restore(chosen)} />
+            <Button label="Replace and restore" variant="destructive" disabled={!armed || restoring} onPress={() => void restore(chosen)} />
           ) : (
             <Button label="Choose a file" disabled={work === 'checking'} onPress={() => void choose()} />
           )}

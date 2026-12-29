@@ -121,6 +121,14 @@ async function pickDate(field: 'From' | 'To', day: number) {
   await press(`${day} August 2026`);
 }
 
+/** The host nodes that are polite live regions now, and the one that holds a line. TalkBack announces a change only in a region that was there before it. */
+const politeRegions = () => screen.container.queryAll((n) => n.props.accessibilityLiveRegion === 'polite');
+const regionOf = (text: string) => {
+  let node: ReturnType<typeof screen.getByText> | null = screen.getByText(text);
+  while (node !== null && node.props.accessibilityLiveRegion !== 'polite') node = node.parent;
+  return node;
+};
+
 describe('the export sheet', () => {
   it('opens on Everything, with its lines, the folder hint and the Export button', async () => {
     await renderSheet(rig().services);
@@ -241,6 +249,56 @@ describe('the export sheet', () => {
     expect(await result(SAVED(ALL_COUNT))).toBeOnTheScreen();
     expect(screen.queryByText('Exporting…')).toBeNull();
     expect(r.pickFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('says "Exporting…" and the result in one live region that is there before the press, with the spinner hidden', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const r = rig({ pause: () => gate });
+    r.port.queuePick(['out']);
+    await renderSheet(r.services);
+    const before = politeRegions();
+
+    await press('Export');
+    await result('Exporting…');
+    const region = regionOf('Exporting…');
+    expect(before.includes(region!)).toBe(true);
+    const [spinner] = screen.container.queryAll((n) => n.type === 'ActivityIndicator');
+    expect(spinner!.props.accessibilityElementsHidden).toBe(true);
+    expect(spinner!.props.importantForAccessibility).toBe('no-hide-descendants');
+
+    await act(async () => release());
+    await result(SAVED(ALL_COUNT));
+    expect(regionOf(SAVED(ALL_COUNT)) === region).toBe(true);
+  });
+
+  it('stays while the folder picker is open: Close and Back do nothing, and no progress line shows yet', async () => {
+    const r = rig();
+    r.pickFolder.mockImplementation(() => new Promise(() => {}));
+    const { onClose } = await renderSheet(r.services);
+
+    await press('Export');
+    for (const close of screen.getAllByRole('button', { name: 'Close' })) await fireEvent.press(close);
+    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText('Exporting…')).toBeNull();
+  });
+
+  it('does not open again with the result of the last export, however it was hidden', async () => {
+    const r = rig();
+    r.port.queuePick(['out']);
+    const sheet = await renderSheet(r.services);
+    await press('Export');
+    await result(SAVED(ALL_COUNT));
+
+    await sheet.close();
+    await sheet.open();
+
+    expect(screen.queryByText(SAVED(ALL_COUNT))).toBeNull();
+    expect(button('Export')).toBeEnabled();
   });
 
   it('shows a write refusal with the partial-files hint, keeps the sheet open and can be tried again', async () => {

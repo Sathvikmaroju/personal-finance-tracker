@@ -2,16 +2,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import fs from 'node:fs';
 import path from 'node:path';
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, Text, TextInput, View } from 'react-native';
-import type { NativeStackHeaderProps } from '@react-navigation/native-stack';
-import type { AppServices } from '../../application/createServices';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator, type NativeStackHeaderProps } from '@react-navigation/native-stack';
+import type { AppServices, PortabilityServices } from '../../application/createServices';
+import type { RecoveryService } from '../../application/recoveryService';
 import type { CategoryRowView, DayView } from '../../application/reportService';
 import { transactionRepository } from '../../data/repositories/transactionRepository';
 import { SYSTEM_IDS, type Transaction } from '../../domain/entities';
+import { storageError } from '../../domain/errors';
 import { isNegative, paise } from '../../domain/money';
 import type { DrillQuery, MonthKey } from '../../domain/reports';
-import type { Result } from '../../domain/result';
+import { ok, type Result } from '../../domain/result';
 import { buildD02 } from '../../testfixtures/d02';
 import { buildD09 } from '../../testfixtures/d09';
 import { buildD02Bills } from '../../testfixtures/d02bills';
@@ -26,6 +29,14 @@ import { AccountDetailScreen } from '../screens/accounts/AccountDetailScreen';
 import { OutsideScreen } from '../screens/accounts/OutsideScreen';
 import { AccountEditorScreen } from '../screens/accounts/AccountEditorScreen';
 import { AccountsScreen } from '../screens/accounts/AccountsScreen';
+import { BackupSheet } from '../screens/data/BackupSheet';
+import { EraseSheet } from '../screens/data/EraseSheet';
+import { ExportSheet } from '../screens/data/ExportSheet';
+import { ImportScreen } from '../screens/data/ImportScreen';
+import { RestoreSheet } from '../screens/data/RestoreSheet';
+import { YourDataScreen } from '../screens/data/YourDataScreen';
+import { NewerVersionScreen } from '../screens/recovery/NewerVersionScreen';
+import { RecoveryScreen } from '../screens/recovery/RecoveryScreen';
 import { AccountPickerSheet } from '../screens/add/AccountPickerSheet';
 import { AddSheetHost, useAddSheet } from '../screens/add/AddSheetHost';
 import { CategoryPickerSheet } from '../screens/add/CategoryPickerSheet';
@@ -84,6 +95,8 @@ jest.setTimeout(120000);
  * The Phase 5 cases (phase-5 Task 33) run on D-02B plus a private card, a quarterly bill, a date that is due now and a
  * limit that is over. They add: estimates are said as estimates, a limit bar says "X of Y, Z per cent" (doc 12 L99),
  * and a date cell that cannot be chosen says "not available" (brief phase-5 NC5-59).
+ * The Phase 7 cases (phase-7 Task 31) cover Your data, the Import preview with problem rows, the data sheets, Recovery
+ * and Newer version, over a stand-in for the files.
  */
 
 type Tree = string | { type: string; props: Record<string, unknown>; children: Tree[] | null };
@@ -385,7 +398,7 @@ function StackHost({ title, children }: { title: string; children: (nav: MockNav
 function Providers({ children, on = services }: { children: ReactNode; on?: AppServices }) {
   return (
     <ThemeProvider>
-      <ServicesProvider services={on}>
+      <ServicesProvider services={on} reload={() => {}}>
         <ToastHost>
           <AddSheetHost>{children}</AddSheetHost>
         </ToastHost>
@@ -1334,6 +1347,150 @@ const PHASE5_CASES: Case[] = [
   },
 ];
 
+/** The pickers and the file actions answer at once: the sweep reads what is on screen, not what is written. */
+const files = {
+  portability: {
+    backup: { inspect: async () => ok({ createdAt: '2026-08-01T10:00:00+05:30', transactions: 3, schemaVersion: 1, checksum: 'sum' }) },
+    csv: {
+      pickFiles: async () => ok([{ uri: 'picked/file', name: 'file.csv' }]),
+      validate: async () =>
+        ok({
+          token: 't',
+          read: 3,
+          added: 2,
+          skipped: 0,
+          invalid: [{ file: 'transactions', row: 4, id: null, reason: 'invalid_text' }],
+          warnings: [{ file: 'transactions', row: 2, warning: 'no_header' }],
+          digest: 'd',
+        }),
+      discard: () => {},
+    },
+    erase: {},
+  } as unknown as PortabilityServices,
+  recovery: {
+    pickBackup: async () => ok({ uri: 'picked/file', name: 'backup.json' }),
+    inspect: async () => ok({ createdAt: '2026-08-01T10:00:00+05:30', transactions: 3, schemaVersion: 1, checksum: 'sum' }),
+    canRestore: async () => true,
+  } as unknown as RecoveryService,
+};
+const withFiles = (): AppServices => ({ ...services, ...files }) as AppServices;
+
+const sheetOver = (sheet: ReactElement) => () => <Providers on={withFiles()}>{sheet}</Providers>;
+const noop = () => {};
+
+const recoveryScreen = () => (
+  <ThemeProvider>
+    <RecoveryScreen recovery={files.recovery} checks={['integrity_check']} onReload={noop} />
+  </ThemeProvider>
+);
+const recoveryReady = () => screen.findByRole('button', { name: 'Choose a file, restore from backup' });
+
+const ImportStack = createNativeStackNavigator<{ ImportReview: undefined }>();
+
+const PHASE7_CASES: Case[] = [
+  {
+    name: 'Your data',
+    element: () =>
+      stack(
+        'Your data',
+        (nav) => <YourDataScreen navigation={nav as never} route={{ key: 'YourData', name: 'YourData' }} />,
+        withFiles(),
+      ),
+    ready: () => screen.findByText('Export a backup file'),
+    options: { headers: ['Your data', 'Backup', 'Danger'] },
+  },
+  {
+    name: 'Import preview with problem rows',
+    element: () => (
+      <Providers on={withFiles()}>
+        <NavigationContainer>
+          <ImportStack.Navigator screenOptions={{ header: StackHeader }}>
+            <ImportStack.Screen
+              name="ImportReview"
+              component={ImportScreen as unknown as ComponentType}
+              options={{ title: 'Import a spreadsheet' }}
+            />
+          </ImportStack.Navigator>
+        </NavigationContainer>
+      </Providers>
+    ),
+    ready: () => screen.findByRole('button', { name: 'Choose files' }),
+    then: async () => {
+      await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
+      await screen.findByText('Transactions, row 4');
+    },
+    options: {
+      headers: ['Import a spreadsheet', 'Rows with problems', 'Notes'],
+      spoken: [/^Transactions, row 4\. /, /^Rows read, 3$/],
+    },
+  },
+  {
+    name: 'Backup sheet',
+    element: sheetOver(<BackupSheet visible onClose={noop} />),
+    ready: () => screen.findByRole('header', { name: 'Export a backup file' }),
+  },
+  {
+    name: 'Export sheet with a period',
+    element: sheetOver(<ExportSheet visible onClose={noop} />),
+    ready: () => screen.findByRole('header', { name: 'Export a spreadsheet' }),
+    then: async () => {
+      await fireEvent.press(screen.getByRole('radio', { name: 'A period' }));
+      await screen.findByRole('button', { name: 'From, not chosen' });
+    },
+  },
+  {
+    name: 'Restore sheet with the file details',
+    element: sheetOver(<RestoreSheet visible onClose={noop} />),
+    ready: () => screen.findByRole('header', { name: 'Restore from a backup?' }),
+    then: pressAndWait('Choose a file', 'Restore from a backup?'),
+  },
+  {
+    name: 'Erase sheet: the backup prompt',
+    element: sheetOver(<EraseSheet visible onClose={noop} BackupSheet={() => null} toastAfterReload={noop} />),
+    ready: () => screen.findByRole('header', { name: 'Back up first' }),
+  },
+  {
+    name: 'Erase sheet: the typed words',
+    element: sheetOver(<EraseSheet visible onClose={noop} BackupSheet={() => null} toastAfterReload={noop} />),
+    ready: () => screen.findByRole('header', { name: 'Back up first' }),
+    then: pressAndWait('Continue without a backup', 'Erase everything?'),
+  },
+  {
+    name: 'Recovery screen',
+    element: recoveryScreen,
+    ready: recoveryReady,
+    options: {
+      headers: ['Your data needs a check before the app can open', 'Save what can be read', 'Restore from backup', 'Erase and start again'],
+    },
+  },
+  {
+    name: 'Recovery restore sheet with the file details',
+    element: recoveryScreen,
+    ready: recoveryReady,
+    then: async () => {
+      await pressAndWait('Choose a file, restore from backup', 'Restore from a backup?')();
+      await fireEvent.press(screen.getByRole('button', { name: 'Choose a file' }));
+      await screen.findByRole('button', { name: 'Replace and restore' });
+    },
+    options: { spoken: [/^Transactions, 3$/] },
+  },
+  {
+    name: 'Start again sheet',
+    element: recoveryScreen,
+    ready: recoveryReady,
+    then: pressAndWait('Erase and start again', 'Start again?'),
+  },
+  {
+    name: 'Newer version screen',
+    element: () => (
+      <ThemeProvider>
+        <NewerVersionScreen />
+      </ThemeProvider>
+    ),
+    ready: () => screen.findByRole('header', { name: storageError('newer_schema').message }),
+  },
+];
+
 function resolveOptions(c: Case): Options {
   return typeof c.options === 'function' ? c.options() : (c.options ?? {});
 }
@@ -1375,6 +1532,14 @@ describe.each([false, true])('Phase 5 accessibility sweep, Hide all %s', (hideAl
   });
 
   it.each(PHASE5_CASES.map((c) => [c.name, c] as const))('%s', async (_name, c) => audit(c));
+});
+
+describe.each([false, true])('Phase 7 accessibility sweep, Hide all %s', (hideAll) => {
+  beforeAll(async () => {
+    unwrap(await services.preferences.setHideAll(hideAll));
+  });
+
+  it.each(PHASE7_CASES.map((c) => [c.name, c] as const))('%s', async (_name, c) => audit(c));
 });
 
 describe('the audit itself', () => {

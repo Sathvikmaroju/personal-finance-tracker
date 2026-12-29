@@ -270,6 +270,7 @@ describe('the preview', () => {
     await labelled(`Rows read, ${CLEAN_ROWS}`);
 
     counts(CLEAN_ROWS, 0, CLEAN_ROWS, 0);
+    expect(screen.getByText('Already here — skipped')).toBeOnTheScreen();
     expect(screen.getByText(NOTE)).toBeOnTheScreen();
     expect(screen.queryByText(LEFT_OUT)).toBeNull();
     expect(screen.queryByRole('header', { name: 'Rows with problems' })).toBeNull();
@@ -547,6 +548,7 @@ describe('adding the rows', () => {
     expect(screen.getByRole('header', { name: 'Import finished' })).toBeOnTheScreen();
     box('Rows read', CLEAN_ROWS);
     box('Already here, skipped', 0);
+    expect(screen.getByText('Already here — skipped')).toBeOnTheScreen();
     box('Added', CLEAN_ROWS);
     expect(screen.queryByLabelText(/^With problems|^New, /)).toBeNull();
     expect(screen.getByText(NOTE)).toBeOnTheScreen();
@@ -819,6 +821,42 @@ describe('leaving the screen (T-72)', () => {
     await back();
 
     expect(discard).not.toHaveBeenCalled();
+  });
+});
+
+/** The host nodes that are polite live regions now, and the one that holds a line. TalkBack announces a change only in a region that was there before it. */
+const politeRegions = () => screen.container.queryAll((n) => n.props.accessibilityLiveRegion === 'polite');
+const regionOf = (text: string) => {
+  let node: ReturnType<typeof screen.getByText> | null = screen.getByText(text);
+  while (node !== null && node.props.accessibilityLiveRegion !== 'polite') node = node.parent;
+  return node;
+};
+
+describe('what a screen reader is told', () => {
+  it('holds the reading line, the preview and the result in one live region that is there before the pick', async () => {
+    const { services, port, validate, realValidate } = await rig();
+    let release = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    validate.mockImplementation(async (files) => {
+      await gate;
+      return realValidate(files);
+    });
+    await open(services);
+    const before = politeRegions();
+
+    port.queuePick(CLEAN);
+    await press('Choose files');
+    await shown('Reading the files…');
+    const region = regionOf('Reading the files…');
+    expect(before.includes(region!)).toBe(true);
+
+    await act(async () => release());
+    await labelled(`Rows read, ${CLEAN_ROWS}`);
+    expect(regionOf(NOTE) === region).toBe(true);
+
+    await press(`Add ${CLEAN_ROWS} rows`);
+    await shown('Import finished');
+    expect(regionOf('Import finished') === region).toBe(true);
   });
 });
 

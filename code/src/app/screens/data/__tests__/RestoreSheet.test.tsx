@@ -183,7 +183,11 @@ async function choose(name: string, via = CHOOSE) {
   port.queuePick([name]);
   await press(via);
   expect(await screen.findByRole('button', { name: CONFIRM })).toBeOnTheScreen();
+  await armed();
 }
+
+/** The confirm button takes a press only a moment after it appears (ND7-11). */
+const armed = () => waitFor(() => expect(button(CONFIRM)).toBeEnabled(), { timeout: 10000 });
 
 /** A promise the test resolves. */
 function held<T>() {
@@ -268,7 +272,7 @@ describe('step 1: the warning and the file, before anything destructive', () => 
     expect(queryButton(CONFIRM)).toBeNull();
     await act(async () => gate.release(ok({ createdAt: CREATED_AT, transactions: 7, schemaVersion: 1, checksum: 'x' })));
     expect(screen.queryByText(CHECKING)).toBeNull();
-    expect(button(CONFIRM)).toBeEnabled();
+    await armed();
   });
 
   it('closed while checking: the late answer does not show on the next opening', async () => {
@@ -299,6 +303,30 @@ describe('step 2: the file details, then the confirm', () => {
     expect(button(CONFIRM)).toBeEnabled();
     expect(button(KEEP)).toBeEnabled();
     expect(queryButton(CHOOSE)).toBeNull();
+  });
+
+  it('the confirm appears disabled where "Choose a file" was, and takes no press for 600 ms (ND7-11)', async () => {
+    await openSheet();
+    const gate = held<Awaited<ReturnType<ReturnType<typeof backupServiceOf>['inspect']>>>();
+    jest.spyOn(backupServiceOf(), 'inspect').mockReturnValue(gate.promise);
+    const restore = jest.spyOn(backupServiceOf(), 'restore').mockReturnValue(new Promise(() => {}));
+    port.queuePick([file('backup.json', backupText)]);
+    await press(CHOOSE);
+    jest.useFakeTimers();
+    try {
+      await act(async () => gate.release(ok({ createdAt: CREATED_AT, transactions: 7, schemaVersion: 1, checksum: 'x' })));
+      expect(button(CONFIRM)).toBeDisabled();
+      await press(CONFIRM);
+      expect(restore).not.toHaveBeenCalled();
+      await act(() => jest.advanceTimersByTime(599));
+      expect(button(CONFIRM)).toBeDisabled();
+      await act(() => jest.advanceTimersByTime(1));
+      expect(button(CONFIRM)).toBeEnabled();
+      await press(CONFIRM);
+      expect(restore).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('"Keep it" writes nothing, and the next opening starts again at step 1', async () => {

@@ -9,9 +9,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Pressable } from 'react-native';
 import App from '../../../../../App';
-import { startServices, type AppStartup } from '../../../../application/createServices';
+import { startServices, type AppServices, type AppStartup } from '../../../../application/createServices';
 import { createDeviceServices } from '../../../../application/deviceServices';
 import { canonicalDump } from '../../../../data/dump';
 import { createNodeDatabaseFiles } from '../../../../data/sqlite/nodeSqliteDatabase';
@@ -24,6 +24,9 @@ import { nodeHasher } from '../../../../testfixtures/hash';
 import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset } from '../../../../testfixtures/load';
 import { createNodeFilePort } from '../../../../testfixtures/nodeFilePort';
+import { ServicesProvider } from '../../../ServicesContext';
+import { ThemeProvider } from '../../../theme/ThemeProvider';
+import type { EraseBackupProps } from '../EraseSheet';
 
 jest.setTimeout(180000);
 
@@ -280,11 +283,44 @@ describe('sheet 1: the backup prompt (BD-05, P1-54)', () => {
     await press(BACK_UP);
     await press('finish backup');
     expect(title(TITLE)).toBeOnTheScreen();
-    expect(screen.getByText(SAVED)).toBeOnTheScreen();
+    expect(await screen.findByText(SAVED)).toBeOnTheScreen();
     expect(screen.queryByText('stand-in backup sheet')).toBeNull();
     expect(button(ERASE)).toBeDisabled();
     expect(erase).not.toHaveBeenCalled();
     expect(await liveDump()).toBe(before);
+  });
+});
+
+describe('what a screen reader is told of the backup', () => {
+  const politeRegions = () => screen.container.queryAll((n) => n.props.accessibilityLiveRegion === 'polite');
+
+  it('fills a live region that is already there with the name of the backup', async () => {
+    // Required here, not imported: the Settings stand-in above requires the same module inside the app.
+    const { EraseSheet } = require('../EraseSheet') as typeof import('../EraseSheet');
+    const Backup = ({ visible, onSaved }: EraseBackupProps) =>
+      visible ? <Pressable accessibilityRole="button" accessibilityLabel="saved" onPress={() => onSaved('b.json')} /> : null;
+    await render(
+      <ThemeProvider>
+        <ServicesProvider services={{} as AppServices} reload={() => {}}>
+          <EraseSheet visible onClose={() => {}} BackupSheet={Backup} toastAfterReload={() => {}} />
+        </ServicesProvider>
+      </ThemeProvider>,
+    );
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByRole('button', { name: BACK_UP }));
+      await fireEvent.press(screen.getByRole('button', { name: 'saved' }));
+      const before = politeRegions();
+      expect(screen.queryByText('Backup saved as b.json')).toBeNull();
+
+      await act(() => jest.runOnlyPendingTimers());
+
+      let region: ReturnType<typeof screen.getByText> | null = screen.getByText('Backup saved as b.json');
+      while (region !== null && region.props.accessibilityLiveRegion !== 'polite') region = region.parent;
+      expect(before.includes(region!)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

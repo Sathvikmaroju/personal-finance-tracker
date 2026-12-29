@@ -1,5 +1,5 @@
-import { useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, Text, View, type HostInstance } from 'react-native';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Text, View, type HostInstance } from 'react-native';
 import type { ExportScope } from '../../../application/csvService';
 import { storageError, type DomainError } from '../../../domain/errors';
 import type { IsoDate } from '../../../domain/time';
@@ -8,6 +8,7 @@ import { Button } from '../../components/Button';
 import { DueDateSheet } from '../../components/DueDateSheet';
 import { InlineAlert } from '../../components/InlineAlert';
 import { OptionList } from '../../components/OptionList';
+import { Progress } from '../../components/Progress';
 import { Row, RowGroup } from '../../components/RowGroup';
 import { formatDate } from '../../format/dates';
 import { useServices } from '../../ServicesContext';
@@ -69,6 +70,8 @@ export function ExportSheet({ visible, onClose, returnFocusTo }: Props) {
   /** The field picked last. It outlives `picking`, so focus can go back to it as the date sheet closes (doc 25 §8). */
   const [lastPicked, setLastPicked] = useState<Field>('from');
   const [busy, setBusy] = useState(false);
+  /** True while the folder picker is open: the sheet must not close before the picker covers it (ND7-1). */
+  const [choosing, setChoosing] = useState(false);
   const [rows, setRows] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   /** True from the press to the end of the export, the picker included: a second press does nothing. */
@@ -77,14 +80,15 @@ export function ExportSheet({ visible, onClose, returnFocusTo }: Props) {
   const today = clock.today();
   const { from, to } = dates;
 
-  const close = () => {
+  // However the sheet was hidden, the next opening starts afresh.
+  useEffect(() => {
+    if (visible) return;
     setKind('all');
     setDates({ from: null, to: null });
     setPicking(null);
     setRows(null);
     setFailure(null);
-    onClose();
-  };
+  }, [visible]);
 
   const blocked =
     kind !== 'period'
@@ -109,6 +113,7 @@ export function ExportSheet({ visible, onClose, returnFocusTo }: Props) {
     if (running.current) return;
     running.current = true;
     setFailure(null);
+    setChoosing(true);
     try {
       const folder = await recovery!.pickFolder();
       if (!folder.ok) return refuse(folder.error, false);
@@ -123,6 +128,7 @@ export function ExportSheet({ visible, onClose, returnFocusTo }: Props) {
       refuse(storageError('write_failed'), false);
     } finally {
       running.current = false;
+      setChoosing(false);
       setBusy(false);
     }
   }
@@ -156,55 +162,53 @@ export function ExportSheet({ visible, onClose, returnFocusTo }: Props) {
       <BottomSheet
         visible={visible && picking === null}
         title={TITLE}
-        onRequestClose={busy ? noop : close}
+        onRequestClose={choosing || busy ? noop : onClose}
         returnFocusTo={returnFocusTo}
         footer={
           rows === null ? (
             <Button label={blocked ?? 'Export'} disabled={busy || blocked !== null} onPress={() => void run()} />
           ) : (
-            <Button label="Done" onPress={close} />
+            <Button label="Done" onPress={onClose} />
           )
         }
       >
-        {rows !== null ? (
-          <View accessibilityLiveRegion="polite">
-            <Text style={{ color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{saved(rows)}</Text>
-          </View>
-        ) : (
-          <View style={{ gap: space[12] }}>
-            <OptionList
-              label={TITLE}
-              options={OPTIONS}
-              selectedKey={kind}
-              onSelect={(key) => {
-                if (busy) return;
-                setKind(key as Kind);
-                setFailure(null);
-              }}
-            />
-            {kind === 'period' ? (
-              <RowGroup>
-                {dateRow('from')}
-                {dateRow('to')}
-              </RowGroup>
+        <View style={{ gap: space[12] }}>
+          {rows === null ? (
+            <>
+              <OptionList
+                label={TITLE}
+                options={OPTIONS}
+                selectedKey={kind}
+                onSelect={(key) => {
+                  if (busy) return;
+                  setKind(key as Kind);
+                  setFailure(null);
+                }}
+              />
+              {kind === 'period' ? (
+                <RowGroup>
+                  {dateRow('from')}
+                  {dateRow('to')}
+                </RowGroup>
+              ) : null}
+              <Text style={{ color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{WHAT[kind]}</Text>
+              {note(NOT_HERE)}
+              {note(FOLDER_HINT)}
+            </>
+          ) : null}
+          {/* Outside the branches, so one live region holds the running line and then the result. */}
+          <Progress line={busy ? 'Exporting…' : null}>
+            {rows !== null ? (
+              <Text style={{ color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{saved(rows)}</Text>
             ) : null}
-            <Text style={{ color: colors.n800, fontSize: type.body.size, lineHeight: type.body.lineHeight }}>{WHAT[kind]}</Text>
-            {note(NOT_HERE)}
-            {note(FOLDER_HINT)}
-            {busy ? (
-              <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space[8] }}>
-                <ActivityIndicator color={colors.acc600} />
-                {note('Exporting…')}
-              </View>
-            ) : null}
-            {failure !== null ? (
-              <View style={{ gap: space[8] }}>
-                <InlineAlert>{failure.message}</InlineAlert>
-                {failure.partial ? note(PARTIAL_HINT) : null}
-              </View>
-            ) : null}
-          </View>
-        )}
+          </Progress>
+          {rows === null && failure !== null ? (
+            <View style={{ gap: space[8] }}>
+              <InlineAlert>{failure.message}</InlineAlert>
+              {failure.partial ? note(PARTIAL_HINT) : null}
+            </View>
+          ) : null}
+        </View>
       </BottomSheet>
       <DueDateSheet
         visible={visible && picking !== null}

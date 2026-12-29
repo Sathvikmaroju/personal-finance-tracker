@@ -137,22 +137,16 @@ export function ImportScreen({ navigation }: Props) {
   const body = { color: colors.n600, fontSize: type.body.size, lineHeight: type.body.lineHeight } as const;
   const caption = { color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight } as const;
 
-  /** Always mounted, so a screen reader announces the line when it appears. */
-  const progress = (text: string | null) => (
-    <View accessibilityLiveRegion="polite">
-      {text !== null ? (
-        <View style={[styles.progress, { gap: space[12] }]}>
-          <ActivityIndicator color={colors.acc600} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-          <Text style={body}>{text}</Text>
-        </View>
-      ) : null}
+  const progress = (text: string) => (
+    <View style={[styles.progress, { gap: space[12] }]}>
+      <ActivityIndicator color={colors.acc600} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+      <Text style={body}>{text}</Text>
     </View>
   );
 
-  const header = () => {
+  /** What the files are doing and what came of them: the content of the header's one live region. */
+  const status = () => {
     switch (stage.kind) {
-      case 'first':
-        return <Text style={body}>{IMPORT_COPY.firstUse}</Text>;
       case 'reading':
         return progress(IMPORT_COPY.reading);
       case 'preview':
@@ -167,7 +161,7 @@ export function ImportScreen({ navigation }: Props) {
         );
       case 'result':
         return (
-          <View accessibilityLiveRegion="polite" style={{ gap: space[12] }}>
+          <View style={{ gap: space[12] }}>
             <Text
               accessibilityRole="header"
               style={{ color: colors.n900, fontSize: type.title.size, lineHeight: type.title.lineHeight, fontWeight: '600' }}
@@ -178,16 +172,26 @@ export function ImportScreen({ navigation }: Props) {
             <Text style={caption}>{IMPORT_COPY.matched}</Text>
           </View>
         );
-      case 'refused': {
-        const hint = refusalHint(stage.error);
-        return (
+      default:
+        return null;
+    }
+  };
+
+  const header = () => {
+    const hint = stage.kind === 'refused' ? refusalHint(stage.error) : null;
+    return (
+      <View>
+        {stage.kind === 'first' ? <Text style={body}>{IMPORT_COPY.firstUse}</Text> : null}
+        {/* Always mounted: a screen reader announces only what changes in a region that was already there. */}
+        <View accessibilityLiveRegion="polite">{status()}</View>
+        {stage.kind === 'refused' ? (
           <View style={{ gap: space[8] }}>
             <InlineAlert>{stage.error.message}</InlineAlert>
             {hint !== null ? <Text style={caption}>{hint}</Text> : null}
           </View>
-        );
-      }
-    }
+        ) : null}
+      </View>
+    );
   };
 
   const footer = () => {
@@ -210,7 +214,10 @@ export function ImportScreen({ navigation }: Props) {
             {saveRefusal !== null ? <InlineAlert>{saveRefusal}</InlineAlert> : null}
           </View>
         ) : null}
-        {progress(writing === 'adding' ? IMPORT_COPY.adding : writing === 'saving' ? IMPORT_COPY.saving : null)}
+        {/* Mounted with the preview, so the line of a write is announced when it appears. */}
+        <View accessibilityLiveRegion="polite">
+          {writing !== null ? progress(writing === 'adding' ? IMPORT_COPY.adding : IMPORT_COPY.saving) : null}
+        </View>
         <Button label={addLabel(preview.added)} disabled={busy || preview.added === 0} onPress={() => void add(preview)} />
         {chooseButton(true)}
       </View>

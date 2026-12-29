@@ -182,6 +182,33 @@ describe('BackupSheet backup', () => {
     await waitFor(() => expect(written()).toHaveLength(2), { timeout: 30000 });
   });
 
+  it('stays while the folder picker is open: Close and Back do nothing, and no progress line shows yet', async () => {
+    const view = await renderSheet();
+    jest.spyOn(port, 'pickFolder').mockReturnValue(new Promise(() => {}));
+    await press();
+    for (const button of screen.getAllByRole('button', { name: 'Close' })) await fireEvent.press(button);
+    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    expect(view.onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText(PROGRESS)).toBeNull();
+  });
+
+  it('does not report a written backup as failed when the listener throws', async () => {
+    const view = await renderSheet({
+      onSaved: () => {
+        throw new Error('listener fault');
+      },
+    });
+    port.queuePick(['out']);
+    await press();
+    await found(/^Backup saved as /);
+    expect(view.onSaved).toHaveBeenCalledTimes(1);
+    // The toast is the only alert: no refusal is on the sheet.
+    expect(screen.queryByText(storageError('write_failed').message)).toBeNull();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(view.onClose).toHaveBeenCalledTimes(1);
+    expect(written()).toHaveLength(1);
+  });
+
   it('writes nothing and says nothing when the picker is cancelled', async () => {
     const view = await renderSheet();
     const write = jest.spyOn(port, 'writeTextVerified');

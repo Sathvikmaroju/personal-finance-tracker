@@ -12,6 +12,7 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { Progress } from '../../components/Progress';
 import { toastAfterReload } from '../../components/ToastHost';
 import { useTheme } from '../../theme/ThemeProvider';
+import { useArmed } from '../../useArmed';
 
 /** Brief NC7-81: prototype 2724 without its advice to export first, which recovery cannot do. */
 const BODY =
@@ -61,6 +62,7 @@ export function RecoveryRestoreSheet({ visible, onClose, recovery, onReload, ret
   const opening = useRef(0);
   /** A second press must not open a second picker or start a second restore. */
   const pending = useRef(false);
+  const armed = useArmed(chosen);
 
   useEffect(() => {
     if (visible) return;
@@ -131,7 +133,7 @@ export function RecoveryRestoreSheet({ visible, onClose, recovery, onReload, ret
 
   let primary = null;
   if (refusal === null && chosen !== null) {
-    primary = <Button label="Replace and restore" variant="destructive" disabled={restoring} onPress={() => void restore(chosen)} />;
+    primary = <Button label="Replace and restore" variant="destructive" disabled={!armed || restoring} onPress={() => void restore(chosen)} />;
   } else if (refusal === null) {
     primary = <Button label="Choose a file" disabled={work === 'checking'} onPress={() => void choose()} />;
   } else if (cannot === undefined && !MOVE_FAULTS.has(refusal.rule)) {

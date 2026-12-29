@@ -33,6 +33,8 @@ export function BackupSheet({ visible, onClose, onSaved, returnFocusTo }: Props)
   const toast = useToast();
   const { colors, type, space } = useTheme();
   const [busy, setBusy] = useState(false);
+  /** True while the folder picker is open: the sheet must not close before the picker covers it (ND7-1). */
+  const [choosing, setChoosing] = useState(false);
   const [refusal, setRefusal] = useState<DomainError | null>(null);
   /** True from the press to the end of the backup, the picker included: a second press does nothing. */
   const running = useRef(false);
@@ -44,6 +46,7 @@ export function BackupSheet({ visible, onClose, onSaved, returnFocusTo }: Props)
   async function run() {
     if (running.current) return;
     running.current = true;
+    setChoosing(true);
     try {
       const folder = await recovery!.pickFolder();
       if (!folder.ok) return setRefusal(folder.error);
@@ -54,7 +57,12 @@ export function BackupSheet({ visible, onClose, onSaved, returnFocusTo }: Props)
       const saved = await portability!.backup.backup(folder.value);
       if (!saved.ok) return setRefusal(saved.error);
       const { name } = saved.value.file;
-      onSaved?.(name);
+      // The file is written and verified. A fault in the listener must not report it as a failed write.
+      try {
+        onSaved?.(name);
+      } catch {
+        // Nothing to say: the backup the person asked for is saved.
+      }
       toast.show(`Backup saved as ${name}`);
       onClose();
     } catch {
@@ -62,6 +70,7 @@ export function BackupSheet({ visible, onClose, onSaved, returnFocusTo }: Props)
       setRefusal(storageError('write_failed'));
     } finally {
       running.current = false;
+      setChoosing(false);
       setBusy(false);
     }
   }
@@ -73,7 +82,7 @@ export function BackupSheet({ visible, onClose, onSaved, returnFocusTo }: Props)
     <BottomSheet
       visible={visible}
       title="Export a backup file"
-      onRequestClose={busy ? noop : onClose}
+      onRequestClose={choosing || busy ? noop : onClose}
       returnFocusTo={returnFocusTo}
       footer={<Button label="Choose a folder" disabled={busy} onPress={() => void run()} />}
     >
