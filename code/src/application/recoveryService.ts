@@ -28,7 +28,7 @@ import { DAMAGED_NAME, STAGING_NAME } from '../data/portability/snapshot';
 import { storedSchemaVersion } from '../data/repositories/metaRepository';
 import { createSerialisedLock } from '../data/sqlite/serialisedLock';
 import type { DatabaseFiles, SqlDatabase } from '../data/sqlite/sqlDatabase';
-import { checkDatabase, isBlocking, runStartupChecks } from '../data/startupChecks';
+import { checkAtStartup, runStartupChecks } from '../data/startupChecks';
 import { constraintViolation, storageError, type DomainError } from '../domain/errors';
 import { decodeHeader } from '../domain/portability/backupFormat';
 import { parseCsv, writeCsv } from '../domain/portability/csv';
@@ -108,17 +108,22 @@ async function hasDatabase(files: DatabaseFiles, name: string): Promise<boolean>
   return files.asideState ? (await files.asideState(name, DAMAGED_NAME)).name.includes('main') : files.exists(name);
 }
 
-/** Runs `use` on the live database and closes it. Null when there is none, or it cannot be opened or used. */
+/**
+ * Runs `use` on the live database. A handle that this call opened is closed again; one that a running session holds
+ * stays open. Null when there is no database, or it cannot be opened or used.
+ */
 async function withLive<T>(files: DatabaseFiles, name: string, use: (db: SqlDatabase) => Promise<T>): Promise<T | null> {
-  let db: SqlDatabase | undefined;
+  let opened: SqlDatabase | undefined;
   try {
     if (!(await hasDatabase(files, name))) return null; // opening would create it
-    db = await files.open(name);
+    const held = files.isOpen(name);
+    const db = await files.open(name);
+    if (!held) opened = db;
     return await use(db);
   } catch {
     return null;
   } finally {
-    if (db !== undefined) await closeQuietly(db);
+    if (opened !== undefined) await closeQuietly(opened);
   }
 }
 
@@ -177,20 +182,13 @@ export async function openForStartup(deps: {
     const booted = await initializeDatabase(db, { clock, newId, files, registry });
     if (!booted.ok) {
       const { error } = booted;
-      result =
-        error.rule === 'newer_schema'
-          ? { outcome: { kind: 'newer' }, db: null }
-          : recovery(error.type === 'StorageError' ? error.cause : error.rule);
+      const cause = error.type === 'StorageError' ? error.cause : error.rule;
+      // An unverified safety copy is named by its rule first (recovery offers Retry for it), then by the fault code.
+      const checks = error.rule === 'database_copy_unverified' ? [...new Set([error.rule, cause])] : [cause];
+      result = error.rule === 'newer_schema' ? { outcome: { kind: 'newer' }, db: null } : recovery(...checks);
     } else {
-      // Read-only first: the startup checks log what they find, and a damaged database is not written to.
-      const findings = await checkDatabase(db, { integrity: true });
-      const blocking = findings.map((f) => f.check).filter(isBlocking);
-      if (blocking.length > 0) {
-        result = recovery(...blocking);
-      } else {
-        if (findings.length > 0) await runStartupChecks(db, { clock }); // logs the flag-only findings
-        result = { outcome: { kind: 'ok' }, db };
-      }
+      const blocking = await checkAtStartup(db, { clock });
+      result = blocking.length > 0 ? recovery(...blocking) : { outcome: { kind: 'ok' }, db };
     }
   } catch (e) {
     result = recovery(errorCode(e));

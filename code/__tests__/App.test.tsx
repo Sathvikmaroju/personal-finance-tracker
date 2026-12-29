@@ -1,8 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { createDeviceServices } from '../src/application/deviceServices';
 import { storageError } from '../src/domain/errors';
-import { err, ok } from '../src/domain/result';
 
 // A factory, so Jest does not load the real module (it imports the native expo-sqlite).
 jest.mock('../src/application/deviceServices', () => ({ createDeviceServices: jest.fn() }));
@@ -10,13 +9,21 @@ jest.mock('../src/application/deviceServices', () => ({ createDeviceServices: je
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-// The Home screen is not under test here; it would need real services.
-jest.mock('../src/app/screens/home/HomeScreen', () => ({ HomeScreen: () => null }));
+// The Home screen is not under test here; it would need real services. It hands the test the reload of its tree.
+const mockTree: { reload: (() => void) | null } = { reload: null };
+jest.mock('../src/app/screens/home/HomeScreen', () => ({
+  HomeScreen: () => {
+    mockTree.reload = require('../src/app/ServicesContext').useReload();
+    return null;
+  },
+}));
 
 const mockedCreate = jest.mocked(createDeviceServices);
 const preferences = { theme: 'light', palette: 'sage' };
 const readyServices = (close: () => Promise<void>, get: () => Promise<unknown> = async () => preferences) =>
-  ok({ close, preferences: { get } } as never);
+  ({ outcome: { kind: 'ok' }, services: { preferences: { get } }, recovery: {}, close }) as never;
+const notReady = (outcome: object, close: () => Promise<void> = async () => {}) =>
+  ({ outcome, services: null, recovery: {}, close }) as never;
 
 describe('App', () => {
   it('shows the heading and the loading line while the database opens', async () => {
@@ -26,13 +33,25 @@ describe('App', () => {
     expect(screen.getByText('Opening the database…')).toBeOnTheScreen();
   });
 
-  it('shows the startup error message when the services cannot be built', async () => {
-    const error = storageError('startup_check_failed');
-    mockedCreate.mockResolvedValue(err(error));
-    await render(<App />);
-    expect(await screen.findByText(error.message)).toBeOnTheScreen();
+  it.each([
+    ['a database that needs recovery', { kind: 'recovery', checks: ['open_failed'] }, 'startup_check_failed'],
+    ['a database of a newer version', { kind: 'newer' }, 'newer_schema'],
+  ])('shows the startup message for %s, and releases it on unmount', async (_name, outcome, rule) => {
+    const close = jest.fn().mockResolvedValue(undefined);
+    mockedCreate.mockResolvedValue(notReady(outcome, close));
+    const view = await render(<App />);
+    expect(await screen.findByText(storageError(rule).message)).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Personal Finance Tracker' })).toBeOnTheScreen();
     expect(screen.queryByText('Opening the database…')).toBeNull();
+    expect(screen.queryByLabelText('Sections')).toBeNull();
+    await view.unmount();
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows the startup error message when starting throws', async () => {
+    mockedCreate.mockRejectedValue(new Error('boom'));
+    await render(<App />);
+    expect(await screen.findByText(storageError('startup_check_failed').message)).toBeOnTheScreen();
   });
 
   it('shows the five tabs once the services are ready, without the startup line', async () => {
@@ -60,6 +79,47 @@ describe('App', () => {
     expect(close).not.toHaveBeenCalled();
     await view.unmount();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the database again on a reload only after the old handle is closed', async () => {
+    let released: () => void = () => {};
+    const close = jest.fn(() => new Promise<void>((resolve) => (released = resolve)));
+    mockedCreate.mockReset();
+    mockedCreate.mockResolvedValue(readyServices(close));
+    await render(<App />);
+    await screen.findByLabelText('Sections');
+
+    await act(async () => mockTree.reload!());
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Opening the database…')).toBeOnTheScreen();
+    expect(mockedCreate).toHaveBeenCalledTimes(1);
+
+    await act(async () => released());
+    expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+    expect(mockedCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start again while a start is still opening: it waits for that start and closes it first', async () => {
+    const closeSecond = jest.fn().mockResolvedValue(undefined);
+    let finishSecond: (s: Awaited<ReturnType<typeof createDeviceServices>>) => void = () => {};
+    mockedCreate.mockReset();
+    mockedCreate
+      .mockResolvedValueOnce(readyServices(jest.fn().mockResolvedValue(undefined)))
+      .mockReturnValueOnce(new Promise((resolve) => (finishSecond = resolve)))
+      .mockResolvedValue(readyServices(jest.fn().mockResolvedValue(undefined)));
+    await render(<App />);
+    await screen.findByLabelText('Sections');
+    const reload = mockTree.reload!;
+
+    await act(async () => reload());
+    expect(mockedCreate).toHaveBeenCalledTimes(2);
+    await act(async () => reload()); // the second start has not finished
+    expect(mockedCreate).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishSecond(readyServices(closeSecond)));
+    expect(await screen.findByLabelText('Sections')).toBeOnTheScreen();
+    expect(closeSecond).toHaveBeenCalledTimes(1);
+    expect(mockedCreate).toHaveBeenCalledTimes(3);
   });
 
   it('closes a database that finishes opening after the app has unmounted', async () => {

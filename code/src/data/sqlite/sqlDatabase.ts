@@ -38,6 +38,8 @@ export interface DatabaseFiles {
   remove(name: string): Promise<void>;
   /** By name only: `expo-sqlite` 58 cannot list files. A zero-byte file counts as missing and is removed. */
   exists(name: string): Promise<boolean>;
+  /** Whether a handle from `open` is held for `name`, so that a caller closes only what it opened. */
+  isOpen(name: string): boolean;
   /** Closes the live handle, if open, and opens a new one (PL7-16). */
   reopenLive(): Promise<SqlDatabase>;
   /**
@@ -267,6 +269,7 @@ export function createDatabaseFiles(backend: DatabaseFileBackend, liveName: stri
     },
     remove,
     exists: async (name) => handles.has(name) || backend.exists(name),
+    isOpen: (name) => handles.has(name),
     async reopenLive() {
       await closeIfOpen(liveName);
       return open(liveName);

@@ -5,7 +5,7 @@ import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { errorCode } from './errorCode';
 import { ddlFor, latestVersion, MIGRATIONS, type Migration } from './migrations/registry';
 import { migrate } from './migrations/runner';
-import { holdsAppTables } from './portability/recovery';
+import { holdsAppTables, isEmptyDatabase } from './portability/recovery';
 import { storedSchemaVersion } from './repositories/metaRepository';
 import { systemSeedStatements } from './schema/v1';
 import type { DatabaseFiles, SqlDatabase, SqlExecutor } from './sqlite/sqlDatabase';
@@ -59,6 +59,8 @@ export async function initializeDatabase(
       }
       return ok({ created: false });
     }
+    // A damaged first page reads as no schema over pages that still hold data: a new schema would be written over them.
+    if (!(await isEmptyDatabase(db))) return err(storageError('startup_check_failed', 'schema_unreadable'));
 
     await db.transaction(async (tx) => {
       const at = deps.clock.nowTimestamp();

@@ -189,11 +189,26 @@ export async function checkDatabase(ex: SqlExecutor, opts: { integrity: boolean 
   return findings;
 }
 
-/** `checkDatabase` with the integrity check, then one log row per failed record (doc 14 §8). */
-export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }): Promise<StartupReport> {
-  const findings = await checkDatabase(db, { integrity: true });
+/** One log row per failed record (doc 14 §8), for findings already read. */
+async function report(db: SqlDatabase, clock: Clock, findings: readonly StartupFinding[]): Promise<StartupReport> {
   const failures: StartupFailure[] = findings.map(({ check, recordIds }) => ({ check, recordIds }));
   const tableById = findings.find((f) => f.tableById !== undefined)?.tableById ?? new Map<string, string>();
-  if (failures.length > 0) await logFailures(db, deps.clock, failures, tableById);
+  if (failures.length > 0) await logFailures(db, clock, failures, tableById);
   return { ok: failures.every((f) => !isBlocking(f.check)), failures };
+}
+
+/** `checkDatabase` with the integrity check, then the log rows. */
+export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }): Promise<StartupReport> {
+  return report(db, deps.clock, await checkDatabase(db, { integrity: true }));
+}
+
+/**
+ * The checks as the app starts (D-C13): read-only, and the findings are logged only when none blocks, so nothing is
+ * written into a damaged database. Returns the blocking checks.
+ */
+export async function checkAtStartup(db: SqlDatabase, deps: { clock: Clock }): Promise<StartupCheckId[]> {
+  const findings = await checkDatabase(db, { integrity: true });
+  const blocking = findings.map((f) => f.check).filter(isBlocking);
+  if (blocking.length === 0) await report(db, deps.clock, findings); // logs the flag-only findings
+  return blocking;
 }

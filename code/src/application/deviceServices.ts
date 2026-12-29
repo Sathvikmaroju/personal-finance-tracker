@@ -1,46 +1,35 @@
-/** Device composition root: the `expo-sqlite` adapter, the real clock and a UUIDv4 id generator. */
-import { randomUUID } from 'expo-crypto';
-import { openExpoSqliteDatabase } from '../data/sqlite/expoSqliteDatabase';
-import type { SqlDatabase } from '../data/sqlite/sqlDatabase';
+/** Device composition root: the `expo-sqlite` files, the platform's file port, the real clock and UUIDv4 ids. */
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
+import { Platform } from 'react-native';
+import { createExpoDatabaseFiles } from '../data/sqlite/expoSqliteDatabase';
 import { storageError } from '../domain/errors';
-import { err, ok, type Result } from '../domain/result';
-import { createServices, type AppServices } from './createServices';
+import { err } from '../domain/result';
+import { startServices, type AppStartup } from './createServices';
+import type { FilePort } from './files/filePort';
+import { createWebFilePort } from './files/webFilePort';
 import { createSystemClock } from './systemClock';
 
 const DATABASE_NAME = 'personal-finance.db';
 
-/** The services plus the way to release the database handle behind them (the app calls it on unmount). */
-export interface DeviceServices extends AppServices {
-  close(): Promise<void>;
-}
+const unavailable = (rule: string) => async () => err(storageError(rule, 'file_port_unavailable'));
 
-/**
- * Opens the device database and builds the services. Hermes has no `crypto.randomUUID`, so ids
- * come from `expo-crypto`. An open failure is returned, not thrown. Its cause is a code only,
- * never a message (a message could echo user data, doc 20 §3).
- */
-export async function createDeviceServices(): Promise<Result<DeviceServices>> {
-  let db: SqlDatabase | undefined;
-  try {
-    db = await openExpoSqliteDatabase(DATABASE_NAME);
-    const services = await createServices({ db, clock: createSystemClock(), newId: randomUUID });
-    if (!services.ok) {
-      await closeQuietly(db);
-      return services;
-    }
-    const handle = db;
-    return ok({ ...services.value, close: () => closeQuietly(handle) });
-  } catch (e) {
-    if (db !== undefined) await closeQuietly(db);
-    return err(storageError('startup_check_failed', e instanceof Error ? e.name : 'unknown'));
-  }
-}
+/** Gate P7: the phone's file port (Task 14) is not built, so every file action refuses and touches no file. */
+const PHONE_FILE_PORT: FilePort = {
+  pickFolder: unavailable('file_write_failed'),
+  pickFiles: unavailable('file_read_failed'),
+  writeTextVerified: unavailable('file_write_failed'),
+  readText: unavailable('file_read_failed'),
+  remove: unavailable('file_write_failed'),
+};
 
-/** The app cannot use this handle, so release it. A failed close must not replace the real error. */
-async function closeQuietly(db: SqlDatabase): Promise<void> {
-  try {
-    await db.close();
-  } catch {
-    // nothing more to do
-  }
+/** Opens the device database and builds the services. Hermes has no `crypto`, so ids and hashes come from `expo-crypto`. */
+export function createDeviceServices(): Promise<AppStartup> {
+  return startServices({
+    files: createExpoDatabaseFiles(DATABASE_NAME),
+    liveName: DATABASE_NAME,
+    filePort: Platform.OS === 'web' ? createWebFilePort() : PHONE_FILE_PORT,
+    hasher: { sha256Hex: (text) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text) },
+    clock: createSystemClock(),
+    newId: randomUUID,
+  });
 }

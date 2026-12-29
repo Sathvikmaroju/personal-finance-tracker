@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { createDeviceServices, type DeviceServices } from './src/application/deviceServices';
+import type { SessionServices } from './src/application/createServices';
+import { createDeviceServices } from './src/application/deviceServices';
 import { RootNavigator } from './src/app/navigation/RootNavigator';
 import { ServicesProvider } from './src/app/ServicesContext';
 import { ThemeProvider } from './src/app/theme/ThemeProvider';
@@ -12,50 +13,64 @@ import { storageError } from './src/domain/errors';
 type Startup =
   | { state: 'opening' }
   | { state: 'failed'; message: string }
-  | { state: 'ready'; services: DeviceServices; palette: Palette; dark: boolean; onboarding: boolean };
+  | { state: 'ready'; services: SessionServices; palette: Palette; dark: boolean; onboarding: boolean };
 
 export default function App() {
   const [startup, setStartup] = useState<Startup>({ state: 'opening' });
+  /** Goes up on each reload: the app starts again on the same database. */
+  const [launch, setLaunch] = useState(0);
+  /** Settles when the launch before this one has finished opening and has closed. */
+  const closing = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let active = true;
-    let opened: DeviceServices | undefined;
+    // One start at a time on the database: this one waits for the one before it.
+    const started = closing.current.then(() => (active ? createDeviceServices() : undefined));
+    let released: Promise<void> | undefined;
+    /** Closes what this launch opens, once, also while it is still opening. */
+    const release = () =>
+      (released ??= started.then(
+        (opened) => opened?.close(),
+        () => undefined,
+      ));
     void (async () => {
-      const result = await createDeviceServices();
-      if (result.ok) opened = result.value;
-      if (!active) {
-        // Unmounted while opening: nothing will use this handle, so release it now.
-        void opened?.close();
-        return;
-      }
-      if (!result.ok) {
-        setStartup({ state: 'failed', message: result.error.message });
-        return;
-      }
       try {
+        const opened = await started;
+        if (!active || opened === undefined) return; // the cleanup below releases it
+        const { services } = opened;
+        if (services === null) {
+          // The recovery and newer-version screens are Task 30's.
+          const rule = opened.outcome.kind === 'newer' ? 'newer_schema' : 'startup_check_failed';
+          setStartup({ state: 'failed', message: storageError(rule).message });
+          return;
+        }
         // The theme comes from the stored preferences. "Follow system" has no control yet (G-60), so it shows light.
-        const prefs = await result.value.preferences.get();
+        const prefs = await services.preferences.get();
         if (!active) return; // the cleanup below releases the handle
-        setStartup({ state: 'ready', services: result.value, palette: prefs.palette, dark: prefs.theme === 'dark', onboarding: !prefs.onboardingDone });
+        setStartup({ state: 'ready', services, palette: prefs.palette, dark: prefs.theme === 'dark', onboarding: !prefs.onboardingDone });
       } catch {
         // The cause is not shown: an error message could echo user data (doc 20 §3).
-        void opened?.close();
-        opened = undefined;
+        void release();
         if (active) setStartup({ state: 'failed', message: storageError('startup_check_failed').message });
       }
     })();
     return () => {
       active = false;
-      // Fast Refresh remounts App; release the connection so each remount does not leak one.
-      void opened?.close();
+      // A reload or a Fast Refresh remount: release the connection so that none leaks.
+      closing.current = release();
     };
+  }, [launch]);
+
+  const reload = useCallback(() => {
+    setStartup({ state: 'opening' });
+    setLaunch((n) => n + 1);
   }, []);
 
   if (startup.state === 'ready') {
     return (
       <SafeAreaProvider>
         <ThemeProvider palette={startup.palette} theme={startup.dark ? 'dark' : 'light'}>
-          <ServicesProvider services={startup.services}>
+          <ServicesProvider services={startup.services} reload={reload}>
             <RootNavigator startWithOnboarding={startup.onboarding} />
           </ServicesProvider>
           <StatusBar style={startup.dark ? 'light' : 'dark'} />

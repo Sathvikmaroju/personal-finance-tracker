@@ -127,36 +127,65 @@ const WRITE_SCOPES: Record<string, Record<string, (args: unknown[]) => Scope>> =
 };
 
 type AnyFn = (...args: unknown[]) => unknown;
+type Writes = Record<string, (args: unknown[]) => Scope>;
 
-/** A result that says it failed changed nothing (the services write in one transaction). */
-const failed = (result: unknown): boolean =>
-  typeof result === 'object' && result !== null && (result as { ok?: unknown }).ok === false;
+/** The portability actions sit one level down (`services.portability.csv.importCsv`). */
+const PORTABILITY_SCOPES: Record<string, Writes> = {
+  // A backup changes only the time of the last one; the tick makes a screen read it.
+  backup: { backup: () => ({}), restore: () => ALL },
+  csv: { importCsv: () => ALL },
+  erase: { erase: () => ALL },
+};
+
+/**
+ * A result that says it failed changed nothing (the services write in one transaction). `erase_copy_remains` is the
+ * exception: the records are erased, and only an older copy is left.
+ */
+function failed(result: unknown): boolean {
+  if (typeof result !== 'object' || result === null) return false;
+  const { ok, error } = result as { ok?: unknown; error?: { rule?: unknown } };
+  return ok === false && error?.rule !== 'erase_copy_remains';
+}
+
+/** A copy of one service whose write methods tell `onWrite` which part of the cache they changed. */
+function noticing(target: object, writes: Writes, onWrite: (scope: Scope) => void): object {
+  const service = target as Record<string, unknown>;
+  const copy: Record<string, unknown> = { ...service };
+  for (const method of Object.keys(service)) {
+    if (typeof service[method] !== 'function') continue;
+    const scopeOf = writes[method];
+    if (scopeOf !== undefined) {
+      copy[method] = async (...args: unknown[]) => {
+        const result = await (service[method] as AnyFn)(...args);
+        if (!failed(result)) onWrite(scopeOf(args));
+        return result;
+      };
+    } else {
+      // Reads and the sync methods pass straight through, with their own return type.
+      copy[method] = (...args: unknown[]) => (service[method] as AnyFn)(...args);
+    }
+  }
+  return copy;
+}
+
+/** A copy of `group` with every service named in `scopes` noticing its writes. */
+function noticingAll(group: object, scopes: Record<string, Writes>, onWrite: (scope: Scope) => void): Record<string, unknown> {
+  const wrapped: Record<string, unknown> = { ...(group as Record<string, unknown>) };
+  for (const [name, writes] of Object.entries(scopes)) {
+    const target = wrapped[name];
+    if (typeof target === 'object' && target !== null) wrapped[name] = noticing(target, writes, onWrite);
+  }
+  return wrapped;
+}
 
 /**
  * A copy of `services` whose write methods tell `onWrite` which part of the cache they changed. Every method looks
  * its target up when it is called, so a test spy on the original service still sees the call.
  */
 function withWriteNotice(services: AppServices, onWrite: (scope: Scope) => void): AppServices {
-  const wrapped: Record<string, unknown> = { ...services };
-  for (const [name, writes] of Object.entries(WRITE_SCOPES)) {
-    const target = (services as unknown as Record<string, Record<string, unknown> | undefined>)[name];
-    if (target === undefined || target === null) continue;
-    const copy: Record<string, unknown> = { ...target };
-    for (const method of Object.keys(target)) {
-      if (typeof target[method] !== 'function') continue;
-      const scopeOf = writes[method];
-      if (scopeOf !== undefined) {
-        copy[method] = async (...args: unknown[]) => {
-          const result = await (target[method] as AnyFn)(...args);
-          if (!failed(result)) onWrite(scopeOf(args));
-          return result;
-        };
-      } else {
-        // Reads and the undo slot's sync methods pass straight through, with their own return type.
-        copy[method] = (...args: unknown[]) => (target[method] as AnyFn)(...args);
-      }
-    }
-    wrapped[name] = copy;
+  const wrapped = noticingAll(services, WRITE_SCOPES, onWrite);
+  if (services.portability !== undefined) {
+    wrapped.portability = noticingAll(services.portability, PORTABILITY_SCOPES, onWrite);
   }
   return wrapped as unknown as AppServices;
 }
@@ -290,6 +319,7 @@ const NO_PREWARM: Prewarm = { ...EMPTY, loaded: false, error: false, retry: () =
 const PrewarmContext = createContext<Prewarm>(NO_PREWARM);
 /** Counts the successful writes and Undos. Its own context, so only a reader of the tick re-renders on a write. */
 const WriteTickContext = createContext(0);
+const ReloadContext = createContext<(() => void) | null>(null);
 
 /**
  * Gives every screen the services built at startup (phase-2 Task 22). `app/` reaches data only through these.
@@ -297,7 +327,16 @@ const WriteTickContext = createContext(0);
  * It also pre-warms the add sheet (doc 21 §3, Task 26): the first read runs at mount, and each write through
  * `useServices()` triggers a read of just the parts it changed, so `usePrewarm()` is at most one write behind.
  */
-export function ServicesProvider({ services, children }: { services: AppServices; children: ReactNode }) {
+export function ServicesProvider({
+  services,
+  reload,
+  children,
+}: {
+  services: AppServices;
+  /** Starts the app again on the database (`useReload`). */
+  reload?: () => void;
+  children: ReactNode;
+}) {
   const [data, setData] = useState<PrewarmData>(EMPTY);
   const [status, setStatus] = useState({ loaded: false, error: false });
 
@@ -335,7 +374,9 @@ export function ServicesProvider({ services, children }: { services: AppServices
   return (
     <ServicesContext.Provider value={observed}>
       <PrewarmContext.Provider value={prewarm}>
-        <WriteTickContext.Provider value={writeTick}>{children}</WriteTickContext.Provider>
+        <WriteTickContext.Provider value={writeTick}>
+          <ReloadContext.Provider value={reload ?? null}>{children}</ReloadContext.Provider>
+        </WriteTickContext.Provider>
       </PrewarmContext.Provider>
     </ServicesContext.Provider>
   );
@@ -345,6 +386,16 @@ export function useServices(): AppServices {
   const services = useContext(ServicesContext);
   if (services === null) throw new Error('useServices must be used inside a ServicesProvider');
   return services;
+}
+
+/**
+ * Closes the database, opens it again, rebuilds the services and opens Home. Call it after a restore, an erase or a
+ * recovery action: the session's cached reads and revision marks are stale then.
+ */
+export function useReload(): () => void {
+  const reload = useContext(ReloadContext);
+  if (reload === null) throw new Error('useReload must be used inside a ServicesProvider with a reload');
+  return reload;
 }
 
 /** The add sheet's pre-warmed data (doc 21 §3). Reading it makes no service call. */

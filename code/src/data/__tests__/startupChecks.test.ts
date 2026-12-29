@@ -1,17 +1,29 @@
 /** @jest-environment node */
 /// <reference types="node" />
-import { createServices } from '../../application/createServices';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createServices, startServices, type AppStartup, type SessionServices } from '../../application/createServices';
 import { buildCorrection } from '../../domain/balanceCheck';
 import type { Transaction } from '../../domain/entities';
 import { ERROR_MESSAGES } from '../../domain/errors';
 import { paise } from '../../domain/money';
 import type { Clock, IdGenerator } from '../../domain/time';
+import { ANCHOR_TIMESTAMP, testClock } from '../../testfixtures/clock';
 import { buildD02 } from '../../testfixtures/d02';
+import { nodeHasher } from '../../testfixtures/hash';
+import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset } from '../../testfixtures/load';
+import { createNodeFilePort, type NodeFilePortOptions } from '../../testfixtures/nodeFilePort';
+import type { RecoveryService } from '../../application/recoveryService';
+import type { Migration } from '../migrations/registry';
+import { safetyCopyName } from '../migrations/runner';
+import { DAMAGED_NAME, STAGING_NAME } from '../portability/snapshot';
 import { transactionRepository } from '../repositories/transactionRepository';
-import { openNodeSqliteDatabase } from '../sqlite/nodeSqliteDatabase';
-import type { SqlDatabase } from '../sqlite/sqlDatabase';
-import { checkDatabase, runStartupChecks } from '../startupChecks';
+import { createNodeDatabaseFiles, openNodeSqliteDatabase } from '../sqlite/nodeSqliteDatabase';
+import type { DatabaseFiles, SqlDatabase } from '../sqlite/sqlDatabase';
+import { checkAtStartup, checkDatabase, runStartupChecks } from '../startupChecks';
 
 jest.setTimeout(120000);
 
@@ -195,6 +207,23 @@ describe('startup checks detect corruption', () => {
     expect(report.failures).toContainEqual({ check: 'INV-12', recordIds: [s.spentId] });
   });
 
+  test('one integrity check per start, also with a flag-only finding, which is still logged', async () => {
+    const c = await correctedCheck();
+    await s.db.run('DELETE FROM transactions WHERE id = ?', [c.correctionId]);
+    let integrityChecks = 0;
+    const counting = wrapped(s.db, (sql) => {
+      if (sql === 'PRAGMA integrity_check') integrityChecks += 1;
+      return undefined;
+    });
+
+    expect(await checkAtStartup(counting, { clock })).toEqual([]);
+
+    expect(integrityChecks).toBe(1);
+    expect(await diagnostics()).toEqual([
+      { event: 'startup_check_failure', rule: 'balance_check_link', table_name: 'balance_checks', record_id: c.checkId },
+    ]);
+  });
+
   /** A spend-side correction of 5.00 on Cash and the check that names it, stored directly (the service is Task 7). */
   async function correctedCheck(): Promise<{ checkId: string; correctionId: string }> {
     const correctionId = idFor(9201);
@@ -276,7 +305,7 @@ describe('startup checks detect corruption', () => {
       expect(result.error.message).toBe(ERROR_MESSAGES.startup_check_failed);
       expect(result.error.message).not.toMatch(/\d/); // no amount, ID or code
     }
-    expect((await diagnostics()).map((r) => r.event)).toContain('startup_check_failure');
+    expect(await diagnostics()).toEqual([]); // D-C13: nothing is written into a damaged database
   });
   test('two MAX_SAFE_INTEGER inflows overflow the balance and are reported as INV-01', async () => {
     await s.db.exec('PRAGMA ignore_check_constraints = ON');
@@ -412,5 +441,447 @@ describe('checkDatabase: the read-only check (PL7-29)', () => {
     expect(fk.recordIds).toEqual([s.receivedId]);
     expect(fk.tableById?.get(s.receivedId)).toBe('transactions');
     expect(await logged()).toBe(0);
+  });
+});
+
+describe('startServices: the app startup (Phase 7 Task 19)', () => {
+  const LIVE = 'live.db';
+  let root = '';
+  let dbDir = '';
+  let userDir = '';
+  const started: AppStartup[] = [];
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'pf-startup-'));
+    dbDir = join(root, 'db');
+    userDir = join(root, 'user');
+    mkdirSync(dbDir);
+    mkdirSync(userDir);
+  });
+  afterEach(async () => {
+    for (const s of started.splice(0)) await s.close().catch(() => undefined);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const path = (name: string) => join(dbDir, name);
+  /** A new `DatabaseFiles` each time, as after an app restart. */
+  const freshFiles = () => createNodeDatabaseFiles(dbDir, LIVE);
+
+  async function start(
+    over: { files?: DatabaseFiles; registry?: readonly Migration[]; at?: string; port?: Partial<NodeFilePortOptions> } = {},
+  ): Promise<AppStartup> {
+    const filePort = createNodeFilePort({ root: userDir, ...over.port });
+    const startup = await startServices({
+      files: over.files ?? freshFiles(),
+      liveName: LIVE,
+      filePort,
+      hasher: nodeHasher,
+      clock: testClock(over.at ?? ANCHOR_TIMESTAMP),
+      newId: seededIdGenerator(`startup-${started.length}`),
+      registry: over.registry,
+    });
+    started.push(startup);
+    return startup;
+  }
+
+  function session(startup: AppStartup): SessionServices {
+    if (startup.services === null) throw new Error(`no services: ${JSON.stringify(startup.outcome)}`);
+    return startup.services;
+  }
+
+  /** The full recovery actions of a start that gave no services. */
+  function recoveryOf(startup: AppStartup): RecoveryService {
+    if (startup.recovery === null) throw new Error(`a session: ${JSON.stringify(startup.outcome)}`);
+    return startup.recovery;
+  }
+
+  /** Plain SQL on the file, outside the app. */
+  function sql<R>(name: string, query: string): R[] {
+    const db = new DatabaseSync(path(name));
+    try {
+      return db.prepare(query).all().map((row) => ({ ...(row as object) }) as R);
+    } finally {
+      db.close();
+    }
+  }
+  function change(name: string, statement: string): void {
+    const db = new DatabaseSync(path(name));
+    try {
+      db.exec('PRAGMA foreign_keys = OFF');
+      db.exec(statement);
+    } finally {
+      db.close();
+    }
+  }
+  const accountCount = () => sql<{ n: number }>(LIVE, 'SELECT COUNT(*) AS n FROM accounts WHERE is_system = 0')[0]!.n;
+  const storedVersion = () => sql<{ v: number }>(LIVE, 'SELECT schema_version AS v FROM app_meta')[0]!.v;
+  const logRules = () => sql<{ rule: string }>(LIVE, 'SELECT rule FROM diagnostics_log ORDER BY id').map((r) => r.rule);
+
+  /** One launch, one account with one spending dated last month, then the app is closed. */
+  async function seeded(): Promise<void> {
+    const startup = await start();
+    const s = session(startup);
+    const bank = await s.accounts.create({ name: 'Bank', subtype: 'bank', openingBalance: paise(500000) });
+    if (!bank.ok) throw new Error(bank.error.rule);
+    const category = (await s.categories.list()).find((c) => c.kind === 'out')!;
+    const spent = await s.transactions.record({
+      chip: 'Spent',
+      amount: paise(100000),
+      date: '2026-07-10',
+      accountId: bank.value,
+      categoryId: category.id,
+    });
+    if (!spent.ok) throw new Error(spent.error.rule);
+    await startup.close();
+  }
+  const damageForeignKey = () => change(LIVE, "UPDATE transactions SET from_account_id = 'ghost' WHERE kind = 'out'");
+
+  test('a clean database gives ok, with the portability and recovery services wired to it', async () => {
+    const startup = await start();
+    expect(startup.outcome).toEqual({ kind: 'ok' });
+    const s = session(startup);
+    expect((await s.accounts.create({ name: 'Bank', subtype: 'bank', openingBalance: paise(500000) })).ok).toBe(true);
+
+    const made = await s.portability.backup.backup({ uri: userDir });
+
+    expect(made).toMatchObject({ ok: true });
+    expect(readdirSync(userDir)).toEqual([expect.stringMatching(/^pf-backup-2026-08-16-\d{4}\.json$/)]);
+    expect((await s.preferences.get()).lastBackupAt).toBe(ANCHOR_TIMESTAMP);
+    expect(await s.portability.erase.erase('erase everything')).toEqual({ ok: true, value: undefined });
+    expect(accountCount()).toBe(0);
+    expect(typeof s.portability.csv.importCsv).toBe('function');
+    expect(typeof s.recovery.canRestore).toBe('function');
+  });
+
+  test('a corrupted database gives recovery with the check codes, and nothing is written into it', async () => {
+    await seeded();
+    damageForeignKey();
+
+    const startup = await start();
+
+    expect(startup.outcome).toEqual({ kind: 'recovery', checks: expect.arrayContaining(['foreign_key_check']) });
+    expect(startup.services).toBeNull();
+    expect(logRules()).toEqual([]);
+    expect(await recoveryOf(startup).canRestore()).toBe(true);
+  });
+
+  test('a damaged schema page over data pages gives recovery, and nothing is created in the file', async () => {
+    await seeded();
+    const damaged = readFileSync(path(LIVE));
+    damaged[100] = 0x0d; // the schema page as a leaf ...
+    damaged.writeUInt16BE(0, 103); // ... with no cells
+    writeFileSync(path(LIVE), damaged);
+    expect(sql(LIVE, 'SELECT COUNT(*) AS n FROM sqlite_master')).toEqual([{ n: 0 }]);
+    expect(sql<{ page_count: number }>(LIVE, 'PRAGMA page_count')[0]!.page_count).toBeGreaterThan(1);
+    const before = readFileSync(path(LIVE));
+
+    const startup = await start();
+
+    expect(startup.outcome).toEqual({ kind: 'recovery', checks: ['schema_unreadable'] });
+    expect(startup.services).toBeNull();
+    expect(readFileSync(path(LIVE)).equals(before)).toBe(true);
+  });
+
+  test('a file of random bytes gives recovery', async () => {
+    writeFileSync(path(LIVE), Buffer.alloc(8192, 7));
+    const startup = await start();
+    expect(startup.outcome).toEqual({ kind: 'recovery', checks: ['open_failed'] });
+    expect(startup.services).toBeNull();
+    expect(readFileSync(path(LIVE)).equals(Buffer.alloc(8192, 7))).toBe(true);
+  });
+
+  test('a database of a newer build gives newer', async () => {
+    await seeded();
+    change(LIVE, 'UPDATE app_meta SET schema_version = 2');
+    const startup = await start();
+    expect(startup.outcome).toEqual({ kind: 'newer' });
+    expect(startup.services).toBeNull();
+    expect(storedVersion()).toBe(2);
+  });
+
+  test('a leftover restore staging file is removed, whatever the outcome', async () => {
+    writeFileSync(path(STAGING_NAME), 'left by a killed restore');
+    expect((await start()).outcome).toEqual({ kind: 'ok' });
+    expect(existsSync(path(STAGING_NAME))).toBe(false);
+    await started[0]!.close();
+
+    writeFileSync(path(LIVE), Buffer.alloc(8192, 7));
+    writeFileSync(path(STAGING_NAME), 'left by a killed restore');
+    expect((await start()).outcome.kind).toBe('recovery');
+    expect(existsSync(path(STAGING_NAME))).toBe(false);
+  });
+
+  test('a split move is finished before the live name is opened: an aside database with no live one is recovery', async () => {
+    writeFileSync(path(DAMAGED_NAME), Buffer.alloc(8192, 7));
+    const startup = await start();
+    expect(startup.outcome).toEqual({ kind: 'recovery', checks: ['aside_complete'] });
+    expect(existsSync(path(LIVE))).toBe(false); // never a fresh install
+  });
+
+  test('a staging file that cannot be removed does not stop startup, and a code is logged', async () => {
+    const real = freshFiles();
+    const files: DatabaseFiles = {
+      ...real,
+      remove: (name) =>
+        name === STAGING_NAME ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' })) : real.remove(name),
+    };
+    expect((await start({ files })).outcome).toEqual({ kind: 'ok' });
+    expect(logRules()).toEqual(['staging_remove_failed:EBUSY']);
+  });
+
+  test('without the move primitives (the device before gate P7) a restore is refused and canRestore is false', async () => {
+    writeFileSync(path(LIVE), Buffer.alloc(8192, 7));
+    const files: DatabaseFiles = {
+      ...freshFiles(),
+      moveAside: undefined,
+      asideState: undefined,
+      undoMoveAside: undefined,
+      removeSidecars: undefined,
+    };
+    const recovery = recoveryOf(await start({ files }));
+    expect(await recovery.canRestore()).toBe(false);
+    expect(await recovery.restoreFromBackup({ uri: 'x', name: 'x' }, { checksum: 'x' })).toMatchObject({
+      ok: false,
+      error: { rule: 'recovery_restore_unavailable' },
+    });
+    expect(readdirSync(dbDir)).toEqual([LIVE]);
+  });
+
+  test('a running session offers only the recovery actions that leave its database in place', async () => {
+    const startup = await start();
+    expect(Object.keys(session(startup).recovery).sort()).toEqual([
+      'canRestore',
+      'inspect',
+      'pickBackup',
+      'pickFolder',
+      'salvageCsv',
+    ]);
+    expect(startup.recovery).toBeNull();
+  });
+
+  test('the recovery reads of a running session leave its database open', async () => {
+    await seeded();
+    const s = session(await start());
+    expect(await s.recovery.canRestore()).toBe(true);
+    expect(await s.recovery.salvageCsv({ uri: userDir })).toMatchObject({ ok: true, value: { unreadTables: [] } });
+    expect((await s.accounts.listActive()).length).toBeGreaterThan(0);
+  });
+
+  test('close releases the live handle, also one that recovery left open', async () => {
+    const files = freshFiles();
+    const ok = await start({ files });
+    expect(files.isOpen(LIVE)).toBe(true);
+    await ok.close();
+    expect(files.isOpen(LIVE)).toBe(false);
+
+    writeFileSync(path(LIVE), Buffer.alloc(8192, 7));
+    const after = freshFiles();
+    const broken = await start({ files: after });
+    expect(after.isOpen(LIVE)).toBe(false);
+    expect(await recoveryOf(broken).reset('start again')).toEqual({ ok: true, value: undefined });
+    expect(after.isOpen(LIVE)).toBe(true);
+    await broken.close();
+    expect(after.isOpen(LIVE)).toBe(false);
+  });
+
+  test('portability actions run one at a time: an erase waits for the backup that is writing', async () => {
+    await seeded();
+    let release!: () => void;
+    let halfWritten!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (halfWritten = resolve));
+    const s = session(
+      await start({
+        port: {
+          pause: async () => {
+            halfWritten();
+            await held;
+          },
+        },
+      }),
+    );
+
+    const backup = s.portability.backup.backup({ uri: userDir });
+    await reached;
+    let erased = false;
+    const erase = s.portability.erase.erase('erase everything').then((r) => {
+      erased = true;
+      return r;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(erased).toBe(false);
+    expect(accountCount()).toBe(1);
+
+    release();
+    expect(await backup).toMatchObject({ ok: true });
+    expect(await erase).toEqual({ ok: true, value: undefined });
+    expect(accountCount()).toBe(0);
+  });
+
+  const nothing = { uri: 'nothing', name: 'nothing' };
+  // Each call ends at once when it does not wait. Erase has the wrong word, so it would change nothing.
+  const queuedActions: [string, (s: SessionServices) => Promise<unknown>][] = [
+    ['backup', (s) => s.portability.backup.backup({ uri: userDir })],
+    ['inspect', (s) => s.portability.backup.inspect(nothing)],
+    ['restore', (s) => s.portability.backup.restore(nothing, { checksum: 'x' })],
+    ['stage', (s) => s.portability.backup.stage('not a backup')],
+    ['exportCsv', (s) => s.portability.csv.exportCsv({ kind: 'all' }, { uri: userDir })],
+    ['validate', (s) => s.portability.csv.validate([nothing])],
+    ['importCsv', (s) => s.portability.csv.importCsv('no-token')],
+    ['failuresCsv', (s) => s.portability.csv.failuresCsv('no-token', { uri: userDir })],
+    ['erase', (s) => s.portability.erase.erase('not the word')],
+    ['recovery.inspect', (s) => s.recovery.inspect(nothing)],
+    ['recovery.salvageCsv', (s) => s.recovery.salvageCsv({ uri: userDir })],
+    ['recovery.canRestore', (s) => s.recovery.canRestore()],
+  ];
+
+  test.each(queuedActions)('%s waits for the action that runs', async (name, action) => {
+    await seeded();
+    let release!: () => void;
+    let halfWritten!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (halfWritten = resolve));
+    let holds = true;
+    const s = session(
+      await start({
+        port: {
+          pause: async () => {
+            if (!holds) return; // only the first write is held
+            holds = false;
+            halfWritten();
+            await held;
+          },
+        },
+      }),
+    );
+    // The action that holds the queue: an export for the backup row, a backup for the others.
+    const running =
+      name === 'backup'
+        ? s.portability.csv.exportCsv({ kind: 'all' }, { uri: userDir })
+        : s.portability.backup.backup({ uri: userDir });
+    await reached;
+
+    let settled = false;
+    const waiting = action(s).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(settled).toBe(false);
+
+    release();
+    await running;
+    await waiting;
+    expect(settled).toBe(true);
+  });
+
+  test('the import writes through the session Writer, so a closed period is marked revised', async () => {
+    await seeded();
+    const s = session(await start());
+    const exported = await s.portability.csv.exportCsv({ kind: 'all' }, { uri: userDir });
+    if (!exported.ok) throw new Error(exported.error.rule);
+    const file = exported.value.files.find((f) => f.name.endsWith('-transactions.csv'))!;
+    const id = sql<{ id: string }>(LIVE, "SELECT id FROM transactions WHERE kind = 'out'")[0]!.id;
+    // The same row under a new ID is a new transaction.
+    writeFileSync(file.uri, readFileSync(file.uri, 'utf8').replaceAll(id, '11111111-1111-4111-8111-111111111111'));
+    expect((await s.reports.overview({ month: '2026-07' })).revised).toBe(false);
+
+    const preview = await s.portability.csv.validate([file]);
+    if (!preview.ok) throw new Error(preview.error.rule);
+    expect(await s.portability.csv.importCsv(preview.value.token)).toMatchObject({ ok: true, value: { added: 1 } });
+
+    expect((await s.reports.overview({ month: '2026-07' })).revised).toBe(true);
+  });
+
+  describe('a migrating build (D-C11)', () => {
+    const step = (sqlText: string): Migration => ({ from: 1, to: 2, up: (ex) => ex.exec(sqlText) });
+    const CHAIN = [step('ALTER TABLE transactions ADD COLUMN test_tag TEXT')];
+    const WEEK_LATER = '2026-08-24T12:00:00+05:30';
+
+    test('an older database migrates and gives ok; the safety copy goes after seven days', async () => {
+      await seeded();
+      const first = await start({ registry: CHAIN });
+      expect(first.outcome).toEqual({ kind: 'ok' });
+      expect(storedVersion()).toBe(2);
+      expect(existsSync(path(safetyCopyName(2)))).toBe(true);
+      await first.close();
+
+      expect((await start({ registry: CHAIN, at: WEEK_LATER })).outcome).toEqual({ kind: 'ok' });
+      expect(existsSync(path(safetyCopyName(2)))).toBe(false);
+    });
+
+    test('the safety copy stays while the startup checks fail', async () => {
+      await seeded();
+      await (await start({ registry: CHAIN })).close();
+      damageForeignKey();
+
+      expect((await start({ registry: CHAIN, at: WEEK_LATER })).outcome.kind).toBe('recovery');
+      expect(existsSync(path(safetyCopyName(2)))).toBe(true);
+    });
+
+    test('a prune that throws leaves the outcome ok and logs a code', async () => {
+      await seeded();
+      await (await start({ registry: CHAIN })).close();
+      const real = freshFiles();
+      const files: DatabaseFiles = {
+        ...real,
+        remove: (name) =>
+          name === safetyCopyName(2)
+            ? Promise.reject(Object.assign(new Error('no'), { code: 'EACCES' }))
+            : real.remove(name),
+      };
+
+      const startup = await start({ files, registry: CHAIN, at: WEEK_LATER });
+
+      expect(startup.outcome).toEqual({ kind: 'ok' });
+      expect((await session(startup).accounts.listActive()).length).toBeGreaterThan(0);
+      expect(logRules()).toEqual(['safety_prune_failed:EACCES']);
+    });
+
+    test('a failing step gives recovery, and a second start still gives recovery', async () => {
+      await seeded();
+      const failing = [step('SELECT no_such_column')];
+      for (let launch = 0; launch < 2; launch += 1) {
+        const startup = await start({ registry: failing });
+        expect(startup.outcome).toEqual({
+          kind: 'recovery',
+          checks: [expect.stringMatching(/^migration_failed_v2/)],
+        });
+        expect(startup.services).toBeNull();
+      }
+      expect(storedVersion()).toBe(1);
+      expect(accountCount()).toBe(1);
+    });
+
+    test('a database that fails its checks before a migration gives recovery with the preflight cause', async () => {
+      await seeded();
+      damageForeignKey();
+
+      const startup = await start({ registry: CHAIN });
+
+      expect(startup.outcome).toEqual({
+        kind: 'recovery',
+        checks: [expect.stringMatching(/^preflight:.*foreign_key_check/)],
+      });
+      expect(startup.services).toBeNull();
+      expect(storedVersion()).toBe(1);
+      expect(existsSync(path(safetyCopyName(2)))).toBe(false);
+      expect(logRules()).toEqual([]);
+    });
+
+    test.each([
+      // A full device keeps its code as a second entry: the first says what refused.
+      ['a full device', Object.assign(new Error('disk full'), { code: 'ENOSPC' }), ['database_copy_unverified', 'ENOSPC']],
+      ['a copy that reads differently', new Error('database_copy_unverified'), ['database_copy_unverified']],
+    ])('no verified safety copy (%s) gives recovery, never ok and never a fresh install', async (_name, fault, checks) => {
+      await seeded();
+      const files: DatabaseFiles = { ...freshFiles(), copyToName: () => Promise.reject(fault) };
+
+      const startup = await start({ files, registry: CHAIN });
+
+      expect(startup.outcome).toEqual({ kind: 'recovery', checks });
+      expect(startup.services).toBeNull();
+      expect(storedVersion()).toBe(1);
+      expect(accountCount()).toBe(1);
+    });
   });
 });
