@@ -17,7 +17,7 @@ import { SwitchRow } from '../../components/SwitchRow';
 import { useToast } from '../../components/ToastHost';
 import { formatBalance, formatMoneyRow, MASKED, MASKED_LABEL } from '../../format/money';
 import type { SharedRoutes } from '../../navigation/routes';
-import { useServices } from '../../ServicesContext';
+import { useReloadOnWrite, useServices } from '../../ServicesContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { typedFromMoney } from '../../viewmodels/addSheetModel';
@@ -40,7 +40,7 @@ import { BalanceCheckSheet } from './BalanceCheckSheet';
 
 /** `AccountEditor` is on several stacks (OQ-8), so it navigates only to what all of them have. */
 type Props = NativeStackScreenProps<SharedRoutes<'AccountEditor'>, 'AccountEditor'>;
-type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions' | 'addListener' | 'navigate'>;
+type Nav = Pick<Props['navigation'], 'goBack' | 'setOptions' | 'addListener' | 'navigate' | 'isFocused'>;
 
 const KIND_OPTIONS = [
   { key: 'asset', label: 'Money you have', sub: 'Bank, cash, wallet, savings' },
@@ -288,6 +288,8 @@ function EditAccount({ accountId, navigation }: { accountId: string; navigation:
     void load();
     return navigation.addListener('focus', () => void load());
   }, [load, navigation]);
+  // A write or an Undo while the screen stays open (the add sheet is a Modal) sends no focus.
+  useReloadOnWrite(navigation, () => void load());
 
   if (failed) {
     return (
@@ -342,7 +344,9 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
   const openingText = (isNegative(opening) ? '-' : '') + typedFromMoney(absMoney(opening));
 
   const [name, setName] = useState(account.name);
-  const [balanceText, setBalanceText] = useState(openingText);
+  // Null until the user types, so that the field follows a new read.
+  const [typed, setTyped] = useState<string | null>(null);
+  const balanceText = typed ?? openingText;
   const [dueDay, setDueDay] = useState<number | null>(account.dueDay);
   const [counts, setCounts] = useState(account.countsAsAvailable);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -487,7 +491,7 @@ function EditForm({ loaded, navigation, reload }: { loaded: Loaded; navigation: 
                 cls={cls}
                 value={balanceText}
                 onChange={(text) => {
-                  setBalanceText(text);
+                  setTyped(text);
                   setErrors((e) => ({ ...e, balance: undefined, general: undefined }));
                 }}
                 error={parsed.kind === 'bad' ? validationError('openingBalance', 'amount_positive').message : errors.balance}

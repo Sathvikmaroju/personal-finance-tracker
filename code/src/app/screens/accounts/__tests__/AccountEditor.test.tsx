@@ -30,7 +30,7 @@ function unwrap<T>(r: Result<T>): T {
 
 let services: AppServices;
 let clock: ReturnType<typeof testClock>;
-const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn() };
+const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}), setOptions: jest.fn(), isFocused: jest.fn(() => true) };
 const nav = navigation as never;
 
 beforeEach(async () => {
@@ -647,6 +647,68 @@ describe('AccountEditor, archive guided move (S-13, EX-01, P1-32, T-81)', () => 
     await renderEditor(id);
     await screen.findByText('Move the remaining ₹500 first');
     await moveSheet(null, 'Bank', '₹500');
+  });
+
+  // Undo is pressed on the toast, so the write comes from outside the screen (P7 close browser check, F1).
+  it('reads the account again after Undo of the move: balance, archive and the next preset', async () => {
+    await bank('Bank', 50000);
+    const id = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(10000) }));
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹100 first');
+    await moveSheet('Cash', 'Bank', '₹100');
+    await press('Save');
+    expect(await screen.findByRole('button', { name: 'Archive this account' })).toBeEnabled();
+
+    await press('Undo');
+
+    expect(await screen.findByText('Move the remaining ₹100 first')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Balance right now').props.value).toBe('100');
+    expect(screen.getByRole('button', { name: 'Archiving needs a zero balance' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Archive this account' })).toBeNull();
+    await moveSheet('Cash', 'Bank', '₹100');
+  });
+
+  it('fills the starting balance from the fresh read when Undo unlocks it', async () => {
+    await bank('Bank', 50000);
+    const id = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(10000) }));
+    const view = await renderEditor(id);
+    await screen.findByText('Move the remaining ₹100 first');
+    await moveSheet('Cash', 'Bank', '₹100');
+    await press('Save');
+    await screen.findByRole('button', { name: 'Archive this account' });
+
+    // The screen opens again with the move in place (start locked, balance zero). The Undo toast is still up.
+    await view.rerender(
+      <Frame>
+        <AccountEditorScreen
+          key="again"
+          navigation={nav}
+          route={{ key: 'e', name: 'AccountEditor', params: { accountId: id } } as never}
+        />
+      </Frame>,
+    );
+    await screen.findByRole('button', { name: 'Check this balance' });
+
+    await press('Undo');
+
+    expect((await screen.findByLabelText('Balance right now')).props.value).toBe('100');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
+
+  it('keeps a typed starting balance when the screen reads the account again', async () => {
+    await bank('Bank', 50000);
+    const id = unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(10000) }));
+    await renderEditor(id);
+    await screen.findByText('Move the remaining ₹100 first');
+    await type('Balance right now', '150');
+    // The move takes the starting balance read from ₹100 to ₹0, and Undo brings it back: two new reads under the typed value.
+    await moveSheet('Cash', 'Bank', '₹100');
+    await press('Save');
+    await screen.findByRole('button', { name: 'Archive this account' });
+
+    await press('Undo');
+
+    expect((await screen.findByLabelText('Balance right now')).props.value).toBe('150');
   });
 });
 

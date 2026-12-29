@@ -1175,6 +1175,18 @@ Every loan and lending behaviour, word and row (D-03c, EX-07) · PDF export (BD-
 
 - (Task 8a review) A bill's usual category that is in no import file and not in the database is dropped without a warning. Doc 16 §7 implies a warning; that needs a new ImportWarning and owner copy. Owner question; fix in Task 23 or Phase 9.
 
+- (Senior review, 2026-12-29; to Phase 8) **M1** backupService.ts:298-315 and the CSV export: refuse before the write when the UTF-8 length is over MAX_BACKUP_BYTES. Otherwise a backup is recorded as "Last one" but can never be restored. Needs owner copy for the new refusal.
+
+- (Senior review; Phase 8) **M2** Memory near 32 MiB: drop references before verify and replace, compare per-table hashes instead of whole `portableDump` strings, and cap the total CSV bytes in `validate`.
+
+- (Senior review; Phase 8) **M3** snapshot.ts:153-157: batch the inserts into multi-row INSERTs, staying under 32766 parameters. Measure a 10k restore on the phone.
+
+- (Senior review; Phase 8) **L4** recoveryService.ts:326-332: write the device facts before `setAside`, or remove the just-made saved copy and refuse. Otherwise a fault there uses up the saved-copy slot.
+
+- (Senior review; Phase 8) **L5** Run `wal_checkpoint(TRUNCATE)` after `replaceAll` commits, or set `journal_size_limit`.
+
+- (Senior review; Phase 8) **L6** expoFilePort.ts:122-126: read in chunks up to maxBytes+1 when the provider reports size 0.
+
 ## Planner's adversarial pass
 
 One deliberate attempt to break this plan. Each finding names what fails and what changed.
