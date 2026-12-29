@@ -4,12 +4,14 @@
 
 ## Current position
 
-- **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Phase 7: ALL 37 tasks built and reviewed. 27 committed (latest 6a84dfa). Held for the owner copy decision (BD-80, phase-7-ui-brief.md + three recovery drafts): T20a, T20b, T21-T25, T28, T30, T31 + the whole-phase close fixes (Opus whole-phase review CHANGES, then fixes, then APPROVE). All staged uncommitted in local worktree .claude/worktrees/p7-held-ui (branch p7-held-ui, never pushed); combined check exit 0 (5330 tests + perf 41). Logs: docs/build/tasks/P7-close-fixes.md, P7-close.md (phone checks) in that worktree. On approval: commit the stack (per task where practical), then browser check, Opus senior review, quiet perf (incl. npm run perf:portability), expo-doctor, sign-off. Owner items: copy batch BD-80; OQ7-5 (erase payees; default keep, counters reset ND7-13); OQ7-10; move_target_exists phone/device; six reused-message fixes; main-thread decisions ND7-11 (600 ms restore arm), ND7-12 (VACUUM after erase), ND7-13; delete F:/Applications/Git/green.log and %TEMP%/types.py.
-- **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
-- **Updated:** 2026-12-28
+- **Phase:** 8 (Accessibility, security, performance), next. Phase 6 waits for owner answers (G-30, G-38, G-40).
+- **Task:** Phase 8 planning (docs/build/plans/phase-8.md, to write). Carry in the Phase 7 senior-review Deferred items M1-M3, L4-L6 (plan phase-7.md "## Deferred").
+- **Status:** [x] Phase 7 signed off 2026-12-30 at ce80aa4 (check exit 0: 5333 tests + perf 41; expo-doctor 20/20; browser 29/30 with F1 fixed). Close log: docs/build/tasks/P7-close.md
+- **Updated:** 2026-12-30
 
 ## Next action
+
+- **Phase 7 close (REVIEW WHEN AWAKE, 2026-12-30):** (a) OQ7-5 erase payees: default keep, counters reset (ND7-13). (b) Main-thread decisions ND7-11 (restore button arms after 600 ms), ND7-12 (VACUUM after erase), ND7-13. (c) Erase keeps the buffer, so Left to spend can be negative right after an erase: keep or reset? (d) Senior-review M1 needs owner wording for a "backup too large" refusal (Phase 8). (e) OQ7-10 saved-copy slot. (f) Six reused-message wording fixes (T16 x2, T17 x4). (g) Phone checks: docs/build/tasks/P7-close.md. (h) Delete F:/Applications/Git/green.log and %TEMP%/types.py.
 
 - **Phase order (main thread, 2026-12-28):** Phase 6 (advanced analytics) rests on three undecided gaps: G-38 (unusual spending), G-30 (Over time vs the Overview trend) and G-40 (reliability triggers). The project rules say to stop and ask for these. Phase 7 depends only on Phase 3 (doc 28 graph) and is part of the P0 release, so it is built first. Phase 6 starts when the owner answers.
 - **Phase 7 owner defaults taken (REVIEW WHEN AWAKE, plan "Owner questions"):** OQ7-1 add expo-file-system (no sharing, no document picker); OQ7-2 amount cap = keypad caps (₹99,99,99,999.99; ₹9,99,99,99,99,999.99 for moves and balances), copy "That amount is too large."; OQ7-3 fixed UUIDs for the 14 default categories in new installs; OQ7-4 CSV time column (EX-12); OQ7-5 erase keeps payees (spec) behind ERASE_REMOVES_PAYEES, planner recommends erasing them: your call; OQ7-6 (G-41) restore copies the month start day with no warning; OQ7-7 main thread approves the Phase 7 copy batch (G7); OQ7-8 EX-13 (no native module: an interrupted backup can leave a named partial that inspect refuses); OQ7-9 one EAS build at the close only if you ask.
@@ -41,7 +43,7 @@ Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/
 | 4 | Reporting foundation | signed off 2026-12-27 |
 | 5 | Planning | signed off 2026-12-28 (docs/build/tasks/P5-close.md; phone checks pending) |
 | 6 | Advanced analytics | waiting for owner answers (G-30, G-38, G-40) |
-| 7 | Data portability | not started |
+| 7 | Data portability | signed off 2026-12-30 (docs/build/tasks/P7-close.md; phone checks pending) |
 | 8 | Accessibility, security, performance | not started |
 
 Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phase 10; no merge to `main`). Plan: `docs/build/plans/phase-0.md`.
@@ -69,19 +71,19 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [x] T18a Erase
 - [x] T18b Recovery services and the startup outcome
 - [x] T19 Wiring, write scopes and the reload after restore
-- [ ] T20 Your data screen, Settings and About rows, and the backup flow
-- [ ] T21 Restore flow
-- [ ] T22 Export sheet
-- [ ] T23 Import preview, result and the failures file
-- [ ] T24 Erase flow
-- [ ] T25 Recovery and newer-version screens
+- [x] T20 Your data screen, Settings and About rows, and the backup flow
+- [x] T21 Restore flow
+- [x] T22 Export sheet
+- [x] T23 Import preview, result and the failures file
+- [x] T24 Erase flow
+- [x] T25 Recovery and newer-version screens
 - [x] T26a D-16 defect files
 - [x] T26b D-15 backup corpus and the dataset registry
 - [x] T27 Portability acceptance
-- [ ] T28 Recovery acceptance
+- [x] T28 Recovery acceptance
 - [x] T29 Portability timings
-- [ ] T30 App startup states, navigation and the screen-state sweep
-- [ ] T31 Polish and accessibility review
+- [x] T30 App startup states, navigation and the screen-state sweep
+- [x] T31 Polish and accessibility review
 - [x] T32 Spec amendments and logs
 
 Phase 5 tasks T01-T33, T14b and T28b: all committed; close log docs/build/tasks/P5-close.md.

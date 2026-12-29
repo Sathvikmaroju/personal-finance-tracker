@@ -40,6 +40,16 @@ Run at every phase close, after the reviews and green checks and before sign-off
 24. Transaction detail "Bill" row on every tab; edit an automatically matched payment's amount by more than 20 % and its date by more than 7 days: the bill stays paid (BD-79); change its category: the bill is owed again.
 25. Figures by hand: Promised, Left to spend and each limit's spent equal hand sums of the entered rows.
 
+## Phase 7 groups
+
+26. Your data: Settings row and sub-line; the screen's rows; "Last one: never"; About sentence.
+27. Backup and restore: back up (download), "Last one: {date}"; add a transaction; restore the file (upload): metadata sheet, confirm (arms after 600 ms, ND7-11); Home shows the earlier figure (hand sum); Undo is gone.
+28. CSV: export everything, the current filter (file count equals the list's count) and a period; import the export (all skipped, "Added 0"); a hand-edited file with an unknown account ID (row and reason, nothing written); export the failures.
+29. Erase: backup prompt; disabled until "erase everything"; Home empty with no negative figure; custom categories remain; no recent-payee chips in the add sheet (ND7-13).
+30. Amount bound: the keypad and limit sheet stop at the cap (no message); a CSV row above the cap shows `amount_too_large` with "The most is {max}.", and nothing is written until confirm.
+
+Recovery and newer-version screens: Jest only (a damaged database cannot be made from the web UI).
+
 ## Scope
 
 - Each phase close runs ALL groups built so far, on the final tree.

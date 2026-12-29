@@ -44,3 +44,26 @@ Added by the whole-phase review. None of these is verified on a device. The othe
   - L5: no WAL truncate after `replaceAll`.
   - L6: a size-0 provider means the whole file is read before the cap applies.
 - Reasoned only, not verified on a device: the memory peaks, the cost per row, `backupDatabaseAsync` onto an open WAL destination, and SAF read-back on cloud providers. The reviewer thinks the toast folder-name item is probably fine (`Paths.basename` decodes first). The phone check stays.
+
+## Close summary (2026-12-30)
+
+- **Whole-phase review (opus):** CHANGES, then close fixes, then APPROVE (log P7-close-fixes.md). Committed in 101c386.
+- **Checks at 101c386:** `npm run check` exit 0, 5330 tests, perf 41. `npx expo-doctor`: 20/20 checks passed.
+- **Quiet portability timings** (`npm run perf:portability`, desktop proxy; not gating, doc 30 §17):
+
+| rows | measure | median ms | target ms | |
+|---|---|---|---|---|
+| 1000 | backup | 35 | 300 | within |
+| 1000 | restore | 421 | 500 | within |
+| 1000 | export | 56 | 200 | within |
+| 1000 | import | 320 | 400 | within |
+| 10000 | backup | 232 | 1000 | within |
+| 10000 | restore | 4977 | 2000 | OVER |
+| 10000 | export | 282 | 800 | within |
+| 10000 | import | 3726 | 1500 | OVER |
+
+  The 10k restore and import overruns are known (P7-T29). Senior review M3 (row-by-row inserts) is the likely cause; it goes to Phase 8 with the phone measure.
+- **Senior review (opus):** no HIGH finding (section above).
+- **Browser check:** 29 of 30 groups pass at 101c386; groups 26-30 all pass (log P7-close-browser.md). REAL F1, the edit-account screen stayed stale after Undo, is fixed test-first in ce80aa4 (combined review APPROVE). The fix was not re-run in the browser.
+- **Owner notes:** erase keeps the buffer setting (PL7-14), so a new ₹100 account after an erase shows Left to spend −₹4,900. OQ7-5 (erase payees) is still open, at the default keep with counters reset (ND7-13).
+- **Signed off** 2026-12-30 under the owner's authorisation of 2026-12-28. No merge to `main`.
