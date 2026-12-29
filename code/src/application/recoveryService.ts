@@ -292,8 +292,20 @@ export function createRecoveryService(deps: {
     return empty ? 'recovery_copy_failed' : 'save';
   }
 
+  /**
+   * Whether the move primitives may be blind to the live database. Native `exists` of `expo-file-system` answers false
+   * when its permission check fails, not only for a missing file, so the database layer is asked too. A lone sidecar is
+   * not probed: opening a missing database beside it deletes it.
+   */
+  async function liveUnseen(): Promise<boolean> {
+    const { name } = await files.asideState!(liveName, DAMAGED_NAME);
+    return !name.includes('main') && (name.length > 0 || (await files.exists(liveName)));
+  }
+
   /** PL7-16 (2) (c) to (e), with `staging` already checked. */
   async function putInPlace(staging: SqlDatabase): Promise<Result<void>> {
+    // Before the slot rule: both its answers that go on would write over a live database that only looks absent.
+    if (await liveUnseen()) return refusal('recovery_restore_unavailable', 'mover_unseen');
     const rule = await slotRule();
     if (rule !== 'skip' && rule !== 'save') return refusal(rule);
     // With nothing to save, the live file holds only what this attempt puts there, as after a move.

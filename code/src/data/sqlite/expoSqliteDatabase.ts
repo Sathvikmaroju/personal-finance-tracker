@@ -1,4 +1,10 @@
-import { backupDatabaseAsync, deleteDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import {
+  backupDatabaseAsync,
+  defaultDatabaseDirectory as sqliteDirectory,
+  deleteDatabaseAsync,
+  openDatabaseAsync,
+  type SQLiteDatabase,
+} from 'expo-sqlite';
 import { CONNECTION_PRAGMAS } from './pragmas';
 import { createSerialisedLock } from './serialisedLock';
 import {
@@ -20,6 +26,9 @@ import {
  */
 
 const natives = new WeakMap<SqlDatabase, NativeHandle<SQLiteDatabase>>();
+
+/** The folder of every database file, as a plain path: the device file mover needs it. Unused on web. */
+export const defaultDatabaseDirectory: string = sqliteDirectory;
 
 /** The native module's error for a delete of a file that is not there (Android, iOS; web does not throw). */
 const MISSING_DATABASE = /Database .+ not found/;

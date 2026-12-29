@@ -23,7 +23,7 @@ export interface EraseService {
   erase(typed: string): Promise<Result<void>>;
 }
 
-/** `removeSidecars` is absent without gate P7 on the device. */
+/** `removeSidecars` is absent on web, which has no file mover. */
 export type EraseFiles = Pick<DatabaseFiles, 'remove' | 'removeSidecars'>;
 
 export function createEraseService(deps: {

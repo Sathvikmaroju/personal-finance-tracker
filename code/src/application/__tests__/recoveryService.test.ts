@@ -39,6 +39,26 @@ import {
 
 jest.setTimeout(180000);
 
+/**
+ * Names the mover reports as absent although they are there. Native `exists` of `expo-file-system` answers false
+ * when its permission check fails, not only for a missing file (`FileSystemFile.kt`).
+ */
+const mockUnseen = new Set<string>();
+
+jest.mock('../../data/sqlite/sqlDatabase', () => {
+  const actual = jest.requireActual('../../data/sqlite/sqlDatabase');
+  return {
+    ...actual,
+    createDatabaseFiles: (backend: import('../../data/sqlite/sqlDatabase').DatabaseFileBackend, liveName: string) => {
+      const mover = backend.mover!;
+      return actual.createDatabaseFiles(
+        { ...backend, mover: { ...mover, size: async (n: string) => (mockUnseen.has(n) ? null : mover.size(n)) } },
+        liveName,
+      );
+    },
+  };
+});
+
 const LIVE = 'live.db';
 /** This install's first launch: not the backup source's. */
 const LATER = '2026-12-28T09:30:00+05:30';
@@ -93,6 +113,7 @@ let port: NodeFilePort;
 const opened: SqlDatabase[] = [];
 
 beforeEach(() => {
+  mockUnseen.clear();
   dir = mkdtempSync(join(tmpdir(), 'pf-recovery-'));
   picked = join(dir, 'picked');
   mkdirSync(picked);
@@ -666,6 +687,63 @@ describe('restoreFromBackup', () => {
     expect(calls).toContain('moveAside');
     expect(calls.slice(0, calls.indexOf('moveAside')).filter((c) => c.includes(DAMAGED_NAME))).toEqual([]);
     expect(copyToName).not.toHaveBeenCalled();
+  });
+
+  describe('a mover that cannot see a file that is there', () => {
+    const FOLDER = [LIVE, `${LIVE}-wal`, `${LIVE}-journal`, DAMAGED_NAME];
+    const unseen = {
+      ok: false,
+      error: expect.objectContaining({ rule: 'recovery_restore_unavailable', cause: 'mover_unseen' }),
+    };
+
+    /** Every file of the database folder with its bytes. */
+    const snapshot = () => listing().map((name) => [name, bytes(name).toString('base64')]);
+
+    async function refusesAndTouchesNothing(): Promise<void> {
+      const file = writeBackup();
+      const before = snapshot();
+      const writes = (['copy', 'copyToName', 'moveAside'] as const).map((method) => jest.spyOn(files, method));
+      const remove = jest.spyOn(files, 'remove');
+
+      expect(await restore(file)).toEqual(unseen);
+
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+      expect(remove.mock.calls.map(([name]) => name).filter((name) => name !== STAGING_NAME)).toEqual([]);
+      expect(snapshot()).toEqual(before);
+    }
+
+    it('refuses over a damaged live database, the person’s only copy', async () => {
+      put(LIVE);
+      mockUnseen.add(LIVE);
+      await refusesAndTouchesNothing();
+      expect(bytes(LIVE).equals(garbage(LIVE))).toBe(true);
+    });
+
+    it('does not copy over a live database that looks absent beside a saved copy', async () => {
+      seededLive();
+      put(DAMAGED_NAME, garbage('earlier'));
+      mockUnseen.add(LIVE);
+      await refusesAndTouchesNothing();
+    });
+
+    it('refuses when the whole folder looks empty', async () => {
+      seededLive();
+      put(DAMAGED_NAME, garbage('earlier'));
+      FOLDER.forEach((name) => mockUnseen.add(name));
+      await refusesAndTouchesNothing();
+    });
+
+    // Opening a missing database beside a lone sidecar deletes the sidecar, so this one is not probed.
+    it.each(['-wal', '-journal'])('refuses a lone live %s without probing the database', async (suffix) => {
+      put(LIVE + suffix);
+      const exists = jest.spyOn(files, 'exists');
+      const open = jest.spyOn(files, 'open');
+
+      await refusesAndTouchesNothing();
+
+      expect(exists.mock.calls.map(([name]) => name)).not.toContain(LIVE);
+      expect(open.mock.calls.map(([name]) => name)).not.toContain(LIVE);
+    });
   });
 
   it('refuses without moveAside, and changes nothing', async () => {
