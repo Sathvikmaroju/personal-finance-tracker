@@ -260,7 +260,7 @@ Sources: `docs/build/plans/phase-7.md` and the task logs `docs/build/tasks/P7-T*
 | OQ7-4 | A `time` column in the CSV? | Yes, after `date` (EX-12). | Default taken, owner review pending |
 | OQ7-5 | Does "Erase everything" remove payees? | No: payees stay (doc 11 reading), behind `ERASE_REMOVES_PAYEES = false`. The planner recommends erasing them. | Default taken, owner review pending |
 | OQ7-6 | A restore copies `month_start_day` with no warning (touches G-41) | No extra line in Phase 7. G-41 stays undecided. | Default taken, owner review pending |
-| OQ7-7 (gate G7) | May the main thread approve the Phase 7 copy batch? | Yes (see BD-80). | Default taken, owner review pending. The copy batch is approved by the main thread only; owner approval is pending |
+| OQ7-7 (gate G7) | May the main thread approve the Phase 7 copy batch? | Yes (see BD-80). | **Owner approved, 2026-12-29** (the copy batch, BD-80) |
 | OQ7-8 | Accept EX-13 (T-121 amended, no native module)? | Yes. | Default taken, owner review pending |
 | OQ7-9 | Getting Phase 7 onto the phone | One EAS build at the Phase 7 close, only when the owner asks. | Default taken, owner review pending |
 | OQ7-10 (plan) | Should a successful recovery restore free the saved-copy slot? | Not yet: one saved copy `recovery-damaged.db` stays, replaced only through "start again". The Task 18b reviewer recommends one slot per incident. | Default taken, owner review pending |
@@ -278,7 +278,7 @@ The plan and the copy brief both use the number OQ7-10 for different questions. 
 | --- | --- | --- |
 | NC7-142 | `csv_total_too_large`: "The amounts in this file add up to more than the app can hold, so nothing was imported" | **Owner approved, 2026-12-29.** |
 | NC7-143 | `erase_copy_remains`: "Your records were erased, but an older copy is still on this phone. Erase again to remove it." | **Owner approved, 2026-12-29.** |
-| BD-80 | Phase 7 copy and layout batch (gate G7, OQ7-7): `docs/build/design/phase-7-ui-brief.md`, with NC7-141 | **Approved by the main thread only, 2026-12-28; owner approval pending.** NC7-142 and NC7-143 are the exceptions above. Still open for the owner: the drafted recovery lines for `move_target_exists`, `move_partial` and `recovery_restore_unavailable`, and the reused-message wording notes of Tasks 16 and 17. |
+| BD-80 | Phase 7 copy and layout batch (gate G7, OQ7-7): `docs/build/design/phase-7-ui-brief.md`, with NC7-141 | **Owner approved, 2026-12-29** ("yes"), including the three drafted recovery lines for `move_target_exists`, `move_partial` and `recovery_restore_unavailable`. Approved first by the main thread on 2026-12-28. NC7-142 and NC7-143 were approved separately (above). Still open for the owner: the reused-message wording notes of Tasks 16 and 17. |
 
 ### PL7 decisions (the plan's "Decided" table, main thread)
 
@@ -353,7 +353,7 @@ The phone check has not run yet.
 | 10 | One-tap erase of transactions only (prototype 2523) | BD-05, P1-54, FX-10 win (PL7-14). |
 | 11 | PDF row and sheet (prototype) | BD-06: not built. |
 | 12 | Escape set vs round trip (doc 20 §6 vs T-73) | PL7-8. |
-| 13 | Backup sentence missing from the prototype About and onboarding (doc 16 §8, doc 20 §11) | The G7 copy batch adds it (copy pending, BD-80). |
+| 13 | Backup sentence missing from the prototype About and onboarding (doc 16 §8, doc 20 §11) | The G7 copy batch adds it (BD-80, owner approved 2026-12-29). |
 | 14 | One-time due-day prompt (doc 03) | Dropped: import refuses a card without a due day (PL7-11b). |
 | 15 | "Rebuild rollups" (doc 16 §2, §5) | PL7-25. |
 | 16 | Recovery screen phase (`startupChecks.ts` vs doc 28) | Phase 7 (PL7-16). |

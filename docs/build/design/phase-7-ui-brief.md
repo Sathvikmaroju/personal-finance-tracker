@@ -465,4 +465,4 @@ G7 copy review (CHANGES NEEDED), all applied 2026-12-28.
 
 ## 11. Gate G7 decision
 
-Open. The main thread approves or changes this draft (OQ7-7) and logs "BD-xx Phase 7 copy batch" in design doc 32. The owner reviews later.
+Approved. The main thread approved this draft on 2026-12-28 (OQ7-7). The owner approved it on 2026-12-29 ("yes"), including the three recovery lines drafted in the Phase 7 plan. Logged as BD-80 in design doc 32.
