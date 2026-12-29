@@ -105,6 +105,15 @@ jest.mock('../../screens/settings/LimitationsScreen', () => {
   return { LimitationsScreen: () => <MockText>Limitations screen</MockText> };
 });
 
+jest.mock('../../screens/data/YourDataScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { YourDataScreen: () => <MockText>Your data screen</MockText> };
+});
+jest.mock('../../screens/data/ImportScreen', () => {
+  const { Text: MockText } = jest.requireActual('react-native');
+  return { ImportScreen: () => <MockText>Import screen</MockText> };
+});
+
 jest.mock('../../screens/plan/PlanScreen', () => {
   const { Text: MockText } = jest.requireActual('react-native');
   return { PlanScreen: () => <MockText>Plan screen</MockText> };
@@ -452,7 +461,9 @@ const TARGETS: Record<string, readonly string[]> = {
   CommitmentEditor: [],
   Bill: ['CommitmentEditor', 'TransactionDetail'],
   Limits: ['Commitments'],
-  Settings: ['About', 'AccountEditor', 'AccountSetup', 'Categories', 'Commitments', 'Limits', 'Onboarding'],
+  Settings: ['About', 'AccountEditor', 'AccountSetup', 'Categories', 'Commitments', 'Limits', 'Onboarding', 'YourData'],
+  YourData: ['ImportReview'],
+  ImportReview: [],
   AccountSetup: ['AccountEditor'],
   Categories: ['CategoryEditor'],
   CategoryEditor: ['CategoryReport'],
@@ -472,7 +483,7 @@ const STACKS = [
   ['PlanTab', ['Plan', ...PLANS, ...ACCOUNTS, 'CategoryReport', 'TransactionDetail', 'DrillList']],
   [
     'SettingsTab',
-    ['Settings', 'AccountSetup', 'AccountEditor', 'Categories', 'CategoryEditor', 'Onboarding', 'About', 'Limitations', 'CategoryReport', 'TransactionDetail', ...PLANS],
+    ['Settings', 'AccountSetup', 'AccountEditor', 'Categories', 'CategoryEditor', 'Onboarding', 'About', 'Limitations', 'YourData', 'ImportReview', 'CategoryReport', 'TransactionDetail', ...PLANS],
   ],
 ] as const;
 const WALKS = STACKS.flatMap(([stack, routes]) =>

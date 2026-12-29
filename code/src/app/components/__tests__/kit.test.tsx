@@ -10,7 +10,7 @@ import { ServicesProvider } from '../../ServicesContext';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { BottomSheet } from '../BottomSheet';
 import { Fab } from '../Fab';
-import { ToastHost, useToast } from '../ToastHost';
+import { ToastHost, toastAfterReload, useToast } from '../ToastHost';
 
 // The documented Jest mock for safe-area-context (it has no native module under Jest).
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
@@ -178,6 +178,57 @@ describe('ToastHost and useToast (C-21)', () => {
       return null;
     }
     await expect(render(<Orphan />)).rejects.toThrow('useToast must be used inside a ToastHost');
+  });
+});
+
+describe('the notice after a reload (D-C14)', () => {
+  const NOTICE = 'An older copy is still here';
+  const close = () => screen.queryByRole('button', { name: 'Close' });
+
+  it('a plain reload toast still hides after 5 seconds, and has no Close button', async () => {
+    toastAfterReload('Backup restored');
+    await render(<Kit />);
+    expect(screen.getByText('Backup restored')).toBeOnTheScreen();
+    expect(close()).toBeNull();
+    await advance(5_000);
+    expect(screen.queryByText('Backup restored')).toBeNull();
+  });
+
+  it('an untimed one stays, through a tap outside it, until its Close button is pressed', async () => {
+    toastAfterReload(NOTICE, { untimed: true });
+    await render(<Kit />);
+    expect(screen.getByRole('alert')).toHaveTextContent(NOTICE);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await advance(60_000);
+    await fireEvent(screen.getByTestId('toast-host-content'), 'startShouldSetResponderCapture', {});
+    expect(screen.getByText(NOTICE)).toBeOnTheScreen();
+    expect(undo.clear).not.toHaveBeenCalled();
+    await fireEvent.press(close()!);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByTestId('toast')).toBeNull();
+  });
+
+  it('a later toast is shown in its place and does not drop it', async () => {
+    toastAfterReload(NOTICE, { untimed: true });
+    await render(<Kit />);
+    await show('Spent ₹340 on Food & Groceries', true);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    expect(close()).toBeNull();
+    await fireEvent(screen.getByTestId('toast-host-content'), 'startShouldSetResponderCapture', {});
+    expect(screen.getByText(NOTICE)).toBeOnTheScreen();
+    await show('Renamed to Groceries');
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    await advance(5_000);
+    expect(screen.getByText(NOTICE)).toBeOnTheScreen();
+  });
+
+  it('is shown by the first host to mount only', async () => {
+    toastAfterReload(NOTICE, { untimed: true });
+    const first = await render(<Kit />);
+    await first.unmount();
+    await render(<Kit />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });
 

@@ -14,6 +14,7 @@ import { storageError } from '../../domain/errors';
 import { FAB_SIZE, fabBottomOffset, useTabBarHeight } from '../navigation/TabBarHeight';
 import { useServices } from '../ServicesContext';
 import { useTheme } from '../theme/ThemeProvider';
+import { Icon } from './Icon';
 import { PressOverlay } from './PressOverlay';
 
 /** A plain notice hides after this long (prototype 1989). An Undo toast has no timer (D-02, C-21). */
@@ -28,11 +29,14 @@ export type ToastOptions = {
 type Toast = { id: number; message: string; undoable: boolean; onUndone?: () => void };
 
 /** The plain toast that the next host to mount shows. */
-let afterReload: string | null = null;
+let afterReload: { message: string; untimed: boolean } | null = null;
 
-/** For an action that starts the app again (a restore, an erase): the reload unmounts the host on screen. */
-export function toastAfterReload(message: string): void {
-  afterReload = message;
+/**
+ * For an action that starts the app again (a restore, an erase): the reload unmounts the host on screen. `untimed` is
+ * for a notice that asks the person to act: it stays until its Close button is pressed (D-C14, doc 19 §1).
+ */
+export function toastAfterReload(message: string, options?: { untimed?: boolean }): void {
+  afterReload = { message, untimed: options?.untimed === true };
 }
 
 type ToastApi = {
@@ -85,6 +89,8 @@ type Props = {
  * Undo toast: no timer; it stays until the next tap outside it, a replacement, or a sheet opening (D-02, FX-03).
  * Pressing Undo calls `undo.apply()` once; a refused undo (`stale_write`) or a rejected write shows its message as a plain toast.
  * Plain toast: hides after 5 s.
+ * Untimed notice (after a reload only): no timer; it has a Close button, and it is drawn whenever no other toast is, so
+ * a later toast cannot drop it.
  */
 export function ToastHost({ children, bottomOffset }: Props) {
   const { undo } = useServices();
@@ -92,6 +98,7 @@ export function ToastHost({ children, bottomOffset }: Props) {
   const { colors, type, space, radius } = useTheme();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Toast | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [sheets, setSheets] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextId = useRef(0);
@@ -134,7 +141,8 @@ export function ToastHost({ children, bottomOffset }: Props) {
 
   useEffect(() => {
     if (afterReload === null) return;
-    show(afterReload);
+    if (afterReload.untimed) setNotice(afterReload.message);
+    else show(afterReload.message);
     afterReload = null;
   }, [show]);
 
@@ -166,6 +174,8 @@ export function ToastHost({ children, bottomOffset }: Props) {
     }
   };
 
+  const drawn = toast ?? (notice === null ? null : { message: notice, undoable: false });
+
   return (
     <ToastContext.Provider value={api}>
       <OverlayContext.Provider value={overlay}>
@@ -186,7 +196,7 @@ export function ToastHost({ children, bottomOffset }: Props) {
           >
             {children}
           </View>
-          {toast !== null ? (
+          {drawn !== null ? (
             <View
               testID="toast"
               style={[
@@ -207,7 +217,7 @@ export function ToastHost({ children, bottomOffset }: Props) {
               <Text
                 accessibilityRole="alert"
                 accessibilityLiveRegion="assertive"
-                accessibilityLabel={toast.undoable ? `${toast.message}. Undo available` : toast.message}
+                accessibilityLabel={drawn.undoable ? `${drawn.message}. Undo available` : drawn.message}
                 style={{
                   flex: 1,
                   paddingVertical: space[8],
@@ -216,9 +226,24 @@ export function ToastHost({ children, bottomOffset }: Props) {
                   lineHeight: type.caption.lineHeight,
                 }}
               >
-                {toast.message}
+                {drawn.message}
               </Text>
-              {toast.undoable ? (
+              {toast === null ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  onPress={() => setNotice(null)}
+                  style={[styles.close, { borderRadius: radius.sm }]}
+                >
+                  {({ pressed }) => (
+                    <>
+                      <PressOverlay pressed={pressed} radius={radius.sm} />
+                      <Icon name="close" size={20} color={colors.n0} strokeWidth={1.8} />
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
+              {drawn.undoable ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Undo"
@@ -260,4 +285,5 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   undo: { minHeight: 48, minWidth: 64, alignItems: 'center', justifyContent: 'center' },
+  close: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
 });

@@ -22,6 +22,8 @@ import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { BillScreen } from '../screens/plan/BillScreen';
 import { CommitmentEditorScreen } from '../screens/plan/CommitmentEditorScreen';
 import { CommitmentsScreen } from '../screens/plan/CommitmentsScreen';
+import { ImportScreen } from '../screens/data/ImportScreen';
+import { YourDataScreen } from '../screens/data/YourDataScreen';
 import { LimitsScreen } from '../screens/plan/LimitsScreen';
 import { PlanScreen } from '../screens/plan/PlanScreen';
 import { CategoryReportScreen } from '../screens/reports/CategoryReportScreen';
@@ -195,6 +197,8 @@ function SettingsStackScreens() {
         options={({ route }) => ({ title: route.params?.categoryId ? 'Category' : 'New category' })}
       />
       <SettingsStack.Screen name="Onboarding" component={OnboardingScreen} options={{ title: 'Getting started' }} />
+      <SettingsStack.Screen name="YourData" component={YourDataScreen} options={{ title: 'Your data' }} />
+      <SettingsStack.Screen name="ImportReview" component={ImportScreen} options={{ title: 'Import a spreadsheet' }} />
       <SettingsStack.Screen name="CategoryReport" component={CategoryReportScreen} options={categoryReportOptions} />
       <SettingsStack.Screen name="TransactionDetail" component={TransactionDetailScreen} options={{ title: 'Transaction' }} />
       <SettingsStack.Screen name="About" component={AboutScreen} options={{ title: 'About' }} />

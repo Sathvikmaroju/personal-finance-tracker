@@ -31,7 +31,7 @@ type Props = {
   onClose: () => void;
   BackupSheet: ComponentType<EraseBackupProps>;
   /** `toastAfterReload` of `ToastHost` (Task 21): the toast the started-again app shows. */
-  toastAfterReload: (message: string) => void;
+  toastAfterReload: (message: string, options?: { untimed?: boolean }) => void;
   /** The row that opened the sheet: focus goes back to it. */
   returnFocusTo?: RefObject<HostInstance | null>;
 };
@@ -84,7 +84,9 @@ export function EraseSheet({ visible, onClose, BackupSheet, toastAfterReload, re
     // `erase_copy_remains`: the records are erased and only an older copy is left. Start again and say that.
     if (result.ok || result.error.rule === 'erase_copy_remains') {
       // `pending` stays set: the app starts again on the erased data.
-      toastAfterReload(result.ok ? 'Everything erased' : result.error.message);
+      // The notice asks the person to act, so it is not timed (D-C14).
+      if (result.ok) toastAfterReload('Everything erased');
+      else toastAfterReload(result.error.message, { untimed: true });
       reload();
       return;
     }

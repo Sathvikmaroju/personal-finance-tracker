@@ -31,8 +31,12 @@ jest.mock('../../../../application/deviceServices', () => ({ createDeviceService
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
 /** What the sheet gets from outside: Task 21's toast, and a note of each close. */
-const mockOuter: { toast: jest.Mock<void, [string]>; closed: jest.Mock; opener: { current: unknown } | null } = {
-  toast: jest.fn<void, [string]>(),
+const mockOuter: {
+  toast: jest.Mock<void, [string, { untimed?: boolean }?]>;
+  closed: jest.Mock;
+  opener: { current: unknown } | null;
+} = {
+  toast: jest.fn<void, [string, { untimed?: boolean }?]>(),
   closed: jest.fn(),
   opener: null,
 };
@@ -497,8 +501,9 @@ describe('a refused erase', () => {
 
     expect(await screen.findByText('Add an account to see your money.')).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Home' })).toBeSelected();
+    // It asks the person to act, so it is not timed (D-C14). The success toast above stays a timed one.
     expect(mockOuter.toast.mock.calls).toEqual([
-      ['Your records were erased, but an older copy is still on this phone. Erase again to remove it.'],
+      ['Your records were erased, but an older copy is still on this phone. Erase again to remove it.', { untimed: true }],
     ]);
     expect(launches).toHaveLength(2);
     expect(await count('transactions', 1)).toBe(0);

@@ -22,7 +22,7 @@ const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 /**
  * S-19 Settings (BD-36): only the rows that work in this phase. "Your money" holds Account set-up and Categories, each
  * with a count and no balance (D-14), Regular
- * bills and Spending limits with their counts (BD-07), then Balance check, which asks for the account first (P2-02). "App" holds Getting started, which replays onboarding (S-31, Task 42), and About.
+ * bills and Spending limits with their counts (BD-07), then Balance check, which asks for the account first (P2-02). "App" holds Your data (Phase 7), Getting started, which replays onboarding (S-31, Task 42), and About.
  */
 export function SettingsScreen({ navigation }: Props) {
   const { accounts, categories, commitments, limits } = useServices();
@@ -102,6 +102,13 @@ export function SettingsScreen({ navigation }: Props) {
       </Section>
       <Section title="App">
         <RowGroup>
+          <Row
+            title="Your data"
+            sub="Backup, export, erase"
+            iconName="move"
+            chevron
+            onPress={() => navigation.navigate('YourData')}
+          />
           <Row
             title="Getting started"
             sub="Replay the first-run setup"
