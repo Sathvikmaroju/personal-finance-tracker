@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Groups G-I. Committed 25 of 37: T01-T07, T08a, T08b, T09, T09b, T10-T19, T26a, T26b, T29 (latest 617cb91, check 4850 + perf 41, exit 0; portability timings are now npm run perf:portability, run quietly at the close). expo-file-system installed (owner approved, b90b385). Building: T27. Built, reviewed and HELD for owner copy approval: T21 (restore), T22 (export). Waiting on the owner copy decision: T20a, T20b, T23, T24, T25, then T28 and T30-T31. Open owner items: the Phase 7 copy batch (phase-7-ui-brief.md, self-approved at G7 under OQ7-7; needs explicit owner approval per the copy rule), three recovery drafts, six reused-message wording fixes (T16 x2, T17 x4), OQ7-10, deleting F:/Applications/Git/green.log and %TEMP%/types.py.
+- **Task:** Phase 7, 27 of 37 committed (latest 6a529b1+; check 4940 + perf 41, exit 0). All seven screen tasks (20a, 20b, 21, 22, 23, 24, 25) are built, reviewed and APPROVED, and HELD for the owner decision on the Phase 7 copy batch (BD-80, phase-7-ui-brief.md, with the three recovery drafts). They are stacked uncommitted in the local worktree .claude/worktrees/p7-held-ui (branch p7-held-ui, never pushed; the six held tasks are staged, 20a is unstaged); the combined check exits 0 (5210 tests + perf 41). Per-task diffs: scratchpad held-t*.diff and p7t20a.diff. On approval: commit each task in order 20b, 21, 22, 23, 24, 25, 20a. Then T28, T30, T31 and the phase close. Open owner items: the copy batch, the move_target_exists phone/device wording, six reused-message fixes, OQ7-10, deleting F:/Applications/Git/green.log and %TEMP%/types.py.
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
@@ -77,12 +77,12 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [ ] T25 Recovery and newer-version screens
 - [x] T26a D-16 defect files
 - [x] T26b D-15 backup corpus and the dataset registry
-- [ ] T27 Portability acceptance
+- [x] T27 Portability acceptance
 - [ ] T28 Recovery acceptance
 - [x] T29 Portability timings
 - [ ] T30 App startup states, navigation and the screen-state sweep
 - [ ] T31 Polish and accessibility review
-- [ ] T32 Spec amendments and logs
+- [x] T32 Spec amendments and logs
 
 Phase 5 tasks T01-T33, T14b and T28b: all committed; close log docs/build/tasks/P5-close.md.
 
