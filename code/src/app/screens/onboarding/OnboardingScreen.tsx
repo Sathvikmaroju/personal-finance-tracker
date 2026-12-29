@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { Account } from '../../../domain/entities';
 import type { Commitment } from '../../../domain/planning';
 import { storageError } from '../../../domain/errors';
@@ -16,6 +16,7 @@ import { balanceText, SUBTYPE_LABEL } from '../../viewmodels/accountsModel';
 import { CADENCE } from '../../viewmodels/commitmentsModel';
 import { useAddSheet } from '../add/AddSheetHost';
 import { Intro, ScreenBody, Section } from '../../components/ScreenParts';
+import { BACKUP_ONLY_RECOVERY } from '../settings/AboutScreen';
 
 type Step = 1 | 2 | 3;
 
@@ -43,6 +44,7 @@ interface Listed {
  */
 export function OnboardingScreen({ navigation, onFinish }: Props) {
   const { accounts, preferences, commitments } = useServices();
+  const { colors, type } = useTheme();
   const addSheet = useAddSheet();
   const [step, setStep] = useState<Step>(1);
   const [listed, setListed] = useState<Listed[]>([]);
@@ -120,6 +122,9 @@ export function OnboardingScreen({ navigation, onFinish }: Props) {
       {step === 1 ? (
         <>
           <Intro>What do you have right now? Nothing here is guessed for you, and you can skip any of it.</Intro>
+          <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+            {BACKUP_ONLY_RECOVERY}
+          </Text>
           {listed.length > 0 ? (
             <Section title="Your accounts">
               <RowGroup>

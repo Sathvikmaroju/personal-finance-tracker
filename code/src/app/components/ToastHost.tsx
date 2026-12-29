@@ -27,6 +27,14 @@ export type ToastOptions = {
 
 type Toast = { id: number; message: string; undoable: boolean; onUndone?: () => void };
 
+/** The plain toast that the next host to mount shows. */
+let afterReload: string | null = null;
+
+/** For an action that starts the app again (a restore, an erase): the reload unmounts the host on screen. */
+export function toastAfterReload(message: string): void {
+  afterReload = message;
+}
+
 type ToastApi = {
   /** Shows a toast and replaces any toast on screen. An undoable toast stays until the next action. */
   show: (message: string, options?: ToastOptions) => void;
@@ -123,6 +131,12 @@ export function ToastHost({ children, bottomOffset }: Props) {
   const hideUndoable = useCallback(() => setToast((current) => (current?.undoable ? null : current)), []);
 
   useEffect(() => clearTimer, [clearTimer]);
+
+  useEffect(() => {
+    if (afterReload === null) return;
+    show(afterReload);
+    afterReload = null;
+  }, [show]);
 
   const registerSheet = useCallback(() => {
     setSheets((n) => n + 1);

@@ -16,6 +16,12 @@ const PRINCIPLES = [
   { title: 'Honest about gaps', sub: 'If the record is thin, comparisons stay hidden' },
 ];
 
+/** NC7-9 (doc 16 §8, doc 20 §11). Onboarding step 1 shows the same sentence. */
+export const BACKUP_ONLY_RECOVERY = 'If you lose this device, only a backup file kept somewhere else can recover your data.';
+/** NC7-10 and NC7-11 (doc 20 §11). */
+const FILES_ARE_READABLE = 'Backup files and CSV files are readable, so keep them somewhere private.';
+const NO_SYNC = 'There is no sign-up and no sync.';
+
 /** About (prototype 3909-3918, brief 5.9). Static: it reads nothing. */
 export function AboutScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
@@ -30,6 +36,9 @@ export function AboutScreen({ navigation }: Props) {
         </RowGroup>
       </Section>
       <Button label="What this cannot do" variant="secondary" onPress={() => navigation.navigate('Limitations')} />
+      <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
+        {`${BACKUP_ONLY_RECOVERY} ${FILES_ARE_READABLE} ${NO_SYNC}`}
+      </Text>
       <Text style={{ color: colors.n600, fontSize: type.caption.size, lineHeight: type.caption.lineHeight }}>
         Version 1.0 · Built for Android
       </Text>

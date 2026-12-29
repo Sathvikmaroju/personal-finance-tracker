@@ -12,6 +12,7 @@ import { TransactionRow } from '../../components/TransactionRow';
 import type { SharedRoutes, TransactionListFilter } from '../../navigation/routes';
 import { useBottomClearance } from '../../navigation/TabBarHeight';
 import { useReloadOnWrite, useServices } from '../../ServicesContext';
+import { clearTransactionFilter, publishTransactionFilter } from '../../state/currentTransactionFilter';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useReloadOnFocus } from '../../useReloadOnFocus';
 import { useFilterState, type FilterState } from '../../viewmodels/filterModel';
@@ -104,6 +105,14 @@ export function TransactionsScreen({ navigation, route }: Props) {
   dataRef.current = data;
 
   const query = useMemo(() => toQueryFilter(filter), [filter]);
+
+  // The export sheet's "Current filter" is the tab's filter. A drill-down holds its own (FX-01) and is not published.
+  const isTabRoot = route?.params?.filter === undefined;
+  useEffect(() => {
+    if (isTabRoot) publishTransactionFilter(filter);
+  }, [isTabRoot, filter]);
+  // Cleared with the screen, so a restart of the services (after a restore or an erase) leaves no old filter.
+  useEffect(() => (isTabRoot ? clearTransactionFilter : undefined), [isTabRoot]);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;

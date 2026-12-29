@@ -85,6 +85,19 @@ describe('AboutScreen', () => {
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
+  it('says that only a backup file can recover the data, that files are readable, and that there is no sync', async () => {
+    const view = await renderIn(<AboutScreen {...props('About')} />);
+    const note =
+      'If you lose this device, only a backup file kept somewhere else can recover your data. ' +
+      'Backup files and CSV files are readable, so keep them somewhere private. ' +
+      'There is no sign-up and no sync.';
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    // The note block sits above the version line.
+    const tree = JSON.stringify(view.toJSON());
+    expect(tree.indexOf(note)).toBeGreaterThan(tree.indexOf('What this cannot do'));
+    expect(tree.indexOf(note)).toBeLessThan(tree.indexOf('Built for Android'));
+  });
+
   it('opens the known limits from its button', async () => {
     await renderIn(<AboutScreen {...props('About')} />);
     await fireEvent.press(screen.getByRole('button', { name: 'What this cannot do' }));

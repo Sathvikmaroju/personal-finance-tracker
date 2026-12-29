@@ -10,6 +10,7 @@ import { seededIdGenerator } from '../../../../testfixtures/ids';
 import { loadDataset, type LoadedDataset } from '../../../../testfixtures/load';
 import { formatMoneyRow, MASKED } from '../../../format/money';
 import { ServicesProvider } from '../../../ServicesContext';
+import { clearTransactionFilter, currentTransactionFilter, publishTransactionFilter } from '../../../state/currentTransactionFilter';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { TransactionsScreen } from '../TransactionsScreen';
 
@@ -459,5 +460,61 @@ describe('Search debounce (doc 21, C-26)', () => {
     expect(list.mock.calls[0][0]).toMatchObject({ query: 'fresh' });
     expect(summary).toHaveBeenCalledTimes(1);
     expect(summary.mock.calls[0][0]).toMatchObject({ query: 'fresh' });
+  });
+});
+
+/** MT7-12: what the export sheet's "Current filter" reads. */
+describe('the published filter (Phase 7 Task 22)', () => {
+  const spec = buildD02();
+  let loaded: LoadedDataset;
+  beforeAll(async () => {
+    loaded = await loadDataset(spec);
+  });
+  afterAll(async () => {
+    await loaded.db.close();
+  });
+  beforeEach(() => clearTransactionFilter());
+
+  const published = () => currentTransactionFilter();
+
+  it('is This month by default, empty only for All time alone, and This month again when the screen goes', async () => {
+    const view = await renderScreen(loaded.services);
+    await screen.findByText(/transactions · /);
+    expect(published()).toEqual({ period: 'this' });
+
+    await press('Last month');
+    expect(published()).toEqual({ period: 'last' });
+    await press('All time');
+    expect(published()).toEqual({});
+    await press('Spent');
+    expect(published()).toEqual({ period: 'all', kind: 'out' });
+    await press('Spent');
+    expect(published()).toEqual({});
+    await press('This month');
+    expect(published()).toEqual({ period: 'this' });
+
+    await press('All time');
+    await view.unmount();
+    expect(published()).toEqual({ period: 'this' });
+  });
+
+  it('holds a search once it has 2 characters', async () => {
+    await renderScreen(loaded.services);
+    await screen.findByText(/transactions · /);
+    await fireEvent.changeText(screen.getByLabelText('Search transactions'), 'a');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(published()).toMatchObject({ period: 'this' });
+    await fireEvent.changeText(screen.getByLabelText('Search transactions'), 'ab');
+    await waitFor(() => expect(published()).toEqual({ period: 'this', query: 'ab' }));
+  });
+
+  it('is not changed by a drill-down list, which holds its own filter (FX-01)', async () => {
+    publishTransactionFilter({ period: 'all', kind: 'out' });
+    const view = await renderScreen(loaded.services, { params: { filter: { period: 'this', kind: 'out' } } });
+    await screen.findByText(/transactions · /);
+    await press('Last month');
+    expect(published()).toEqual({ period: 'all', kind: 'out' });
+    await view.unmount();
+    expect(published()).toEqual({ period: 'all', kind: 'out' });
   });
 });

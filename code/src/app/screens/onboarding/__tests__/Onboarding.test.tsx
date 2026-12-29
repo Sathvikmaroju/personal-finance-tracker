@@ -76,6 +76,22 @@ describe('OnboardingScreen steps', () => {
     expect(screen.getByRole('button', { name: 'Skip this' })).toBeTruthy();
   });
 
+  it('shows the backup sentence once, on step 1 only, under the intro', async () => {
+    const sentence = 'If you lose this device, only a backup file kept somewhere else can recover your data.';
+    const view = await renderScreen();
+    await screen.findByLabelText('Step 1 of 3');
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+    const tree = JSON.stringify(view.toJSON());
+    expect(tree.indexOf(sentence)).toBeGreaterThan(tree.indexOf('What do you have right now?'));
+    expect(tree.indexOf(sentence)).toBeLessThan(tree.indexOf('Add another account'));
+    await press('Next — what repeats');
+    await screen.findByLabelText('Step 2 of 3');
+    expect(screen.queryByText(sentence)).toBeNull();
+    await press('Next — record one thing');
+    await screen.findByLabelText('Step 3 of 3');
+    expect(screen.queryByText(sentence)).toBeNull();
+  });
+
   it('step 1 shows the intro, the accounts with a subtype and balance, and opens the account editor', async () => {
     unwrap(await services.accounts.create({ name: 'Cash', subtype: 'cash', openingBalance: paise(125000) }));
     unwrap(await services.accounts.create({ name: 'Axis card', subtype: 'card', openingBalance: paise(500000), dueDay: 5 }));
