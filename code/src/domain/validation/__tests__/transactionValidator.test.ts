@@ -448,3 +448,17 @@ describe('amount_too_large (Phase 7 T02, OQ7-2)', () => {
     expect(ruleOf(out({ amount: paise(ENTRY + 1) }), { original })).toBe('amount_too_large');
   });
 });
+
+describe('import context (Phase 7 T08b, PL7-11d, OQ7-2)', () => {
+  const imported = { importing: true } as const;
+
+  test('a new row may use an archived account: the import checks that the account ends at zero', () => {
+    expect(ruleOf(out({ fromAccountId: ARCHIVED }), imported)).toBeNull();
+    expect(ruleOf(move({ toAccountId: ARCHIVED }), imported)).toBeNull();
+  });
+
+  test('a correction from a file takes the balance cap', () => {
+    expect(ruleOf(correction({ amount: paise(99_999_999_999_999) }), imported)).toBeNull();
+    expect(ruleOf(correction({ amount: paise(100_000_000_000_000) }), imported)).toBe('amount_too_large');
+  });
+});

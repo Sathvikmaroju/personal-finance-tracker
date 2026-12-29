@@ -17,14 +17,19 @@ export interface TransactionValidationContext {
   nowTime: HhMm;
   accounts: ReadonlyMap<AccountId, Account>;
   categories: ReadonlyMap<CategoryId, Category>;
-  /** The transaction `tx.backOfId` points to, or null when it does not exist. */
-  backParent: Transaction | null;
+  /** The transaction `tx.backOfId` points to, or null when it does not exist. Only these columns are read. */
+  backParent: Pick<Transaction, 'id' | 'kind' | 'date' | 'amount'> | null;
   /** Sum of the other `back` rows against that parent, excluding `tx` itself (so an edit does not count twice). */
   refundedSoFar: Money;
   /** Accounts that already have a `start` row, excluding `tx` itself. */
   accountsWithStart: ReadonlySet<AccountId>;
   /** The stored row when `tx` is an edit; null or absent for a new transaction (FX-50). */
   original?: Transaction | null;
+  /**
+   * A row from a CSV file (PL7-11d, OQ7-2). It may use an archived account, because the import then checks that the
+   * account ends at zero (EX-01), and a correction takes the balance cap, because no one typed a balance for it.
+   */
+  importing?: boolean;
 }
 
 type Check = (tx: Transaction, ctx: TransactionValidationContext) => DomainError | null;
@@ -52,10 +57,11 @@ const amountPositive: Check = (tx) =>
   Number.isSafeInteger(tx.amount) && tx.amount > 0 ? null : validationError('amount', 'amount_positive');
 
 // Rule 1b: amount_too_large (OQ7-2). An edit may keep the stored figure, which a restore does not cap (PL7-20). A new
-// correction is the difference of two balances; BalanceCheckService caps the figure the user typed.
+// correction is the difference of two balances; BalanceCheckService caps the figure the user typed. A correction from
+// a file is capped here.
 const amountWithinBound: Check = (tx, ctx) => {
   const orig = ctx.original ?? null;
-  if (orig === null ? tx.kind === 'correction' : orig.amount === tx.amount && orig.kind === tx.kind) return null;
+  if (orig === null ? tx.kind === 'correction' && !ctx.importing : orig.amount === tx.amount && orig.kind === tx.kind) return null;
   const bound = tx.kind === 'move' || tx.kind === 'start' || tx.kind === 'correction' ? 'balance' : 'entry';
   return withinEntryBound(tx.amount, bound) ? null : validationError('amount', 'amount_too_large');
 };
@@ -118,6 +124,7 @@ const noLoanAccount: Check = (tx, ctx) =>
 // Rule 7: archive_account_selected. An edit may keep an archived account on a side it already
 // had on that side in the stored row (FX-50); choosing an archived account is still rejected (T-79).
 const noArchivedAccount: Check = (tx, ctx) => {
+  if (ctx.importing) return null;
   const orig = ctx.original ?? null;
   const archived = (id: AccountId | null, was: AccountId | null | undefined): boolean => {
     if (id === null || (orig !== null && id === was)) return false;

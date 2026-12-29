@@ -231,9 +231,12 @@ function integer(text: string, reason: ImportReason): number {
   return Number.isSafeInteger(n) ? n : refuse(reason);
 }
 
-/** The ID a refused row is reported with (PL7-10): a UUID or a system ID, else null. No other file text. */
-export function readableId(rec: CsvRecord, columns: readonly string[]): string | null {
-  const raw = rec[columns.indexOf('id')] ?? '';
+/**
+ * The ID a refused row is reported with (PL7-10): a UUID or a system ID, else null. No other file text. Also reads the
+ * `group_id` of a row that does not parse, so that its group is known to be short.
+ */
+export function readableId(rec: CsvRecord, columns: readonly string[], column: 'id' | 'group_id' = 'id'): string | null {
+  const raw = rec[columns.indexOf(column)] ?? '';
   if (SYSTEM_ID_SET.has(raw)) return raw;
   return UUID_RE.test(raw) ? raw.toLowerCase() : null;
 }

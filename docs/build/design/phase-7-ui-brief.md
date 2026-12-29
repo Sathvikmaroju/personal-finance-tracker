@@ -360,6 +360,8 @@ One more string, for MT7-4:
 ### 8.1 Go into `errors.ts`
 
 - NC7-141 (NEW, main thread at G7, 2026-12-28): `database_copy_unverified` → "A copy of your data could not be checked, so nothing was changed. Try again". Reason: Task 9 verifies every database copy; a failed check stops the migration or recovery step. `snapshot_invalid` reuses the `invariant_failure` line "Something did not add up, so nothing was saved" (no write happens before it).
+- NC7-142 (NEW, main thread at G7, 2026-12-28): `csv_total_too_large` → "The amounts in this file add up to more than the app can hold, so nothing was imported". Reason: the Task 8b data review found that reusing amount_too_large misled. Every row is within its cap, but the file's sums overflow a balance. Owner APPROVED 2026-12-29.
+- NC7-143 (NEW, owner APPROVED 2026-12-29): `erase_copy_remains` → "Your records were erased, but an older copy is still on this phone. Erase again to remove it." Reason: the Task 18a data review found that reusing reset_failed ("Starting again did not finish...") was wrong for erase.
 
 `amount_too_large` replaces the Task 2 placeholder "Enter an amount". `newer_schema`, `startup_check_failed`, `write_failed` and `invariant_failure` are built and unchanged. None of these is a prototype line.
 

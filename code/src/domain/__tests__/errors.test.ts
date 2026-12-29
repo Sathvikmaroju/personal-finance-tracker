@@ -99,6 +99,7 @@ test('every Phase 7 rule has the message of the Phase 7 brief §8 (gate G7)', ()
     csv_unknown_sheet: 'This is not a CSV file exported by this app',
     csv_missing_column: 'A column the app needs is missing from this file',
     csv_newer: 'This file was created by a newer version of the app. Update the app to import it',
+    csv_total_too_large: 'The amounts in this file add up to more than the app can hold, so nothing was imported',
     csv_too_many_files: 'Choose five files or fewer',
     csv_duplicate_sheet: 'Two of these files hold the same kind of records. Choose one of them',
     import_stale: 'Your data changed after this preview. Choose the files again',

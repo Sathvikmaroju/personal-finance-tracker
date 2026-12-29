@@ -458,6 +458,33 @@ export function keepOtherMatches(i: {
 }
 
 /**
+ * BD-75 for a CSV import (PL7-11i): `keepOtherMatches` for all the added bills at once, in one plan. An added row on
+ * any account can also lower what a card owes, by paying a bill of that card (`unpaidCardPaid`), so every card move
+ * match is kept when the import adds rows. `occurrences` come from every bill resolved BEFORE the import.
+ */
+export function keepImportMatches(i: {
+  addedBills: readonly Commitment[];
+  addsRows: boolean;
+  commitments: readonly Commitment[];
+  occurrences: readonly OccurrenceView[];
+  stored: readonly StoredOccurrence[];
+  candidates: readonly MatchCandidate[];
+  accountsById: ReadonlyMap<AccountId, Account>;
+  newId: () => OccurrenceId;
+}): FreezePlan {
+  const added = i.addedBills.filter((c) => c.isActive);
+  if (added.length === 0 && !i.addsRows) return { insert: [], update: [], remove: [] };
+  const bills = new Map(i.commitments.map((c) => [c.id, c]));
+  const payments = new Map(i.candidates.map((t) => [t.id, t]));
+  return storeMatches(
+    i,
+    (o, transactionId) =>
+      byCardTest(i.accountsById, bills.get(o.commitmentId)!) ||
+      added.some((c) => hasBillKey(c, payments.get(transactionId)!)),
+  );
+}
+
+/**
  * BD-79: a category merge re-keys bills and payments together, so category bills of the two categories could trade
  * payments. Their derived matches are stored first. An open date of theirs can then take a free payment of the other
  * category, which lowers what a card owes if the card pays it, so every card move match is stored too (as BD-75).
