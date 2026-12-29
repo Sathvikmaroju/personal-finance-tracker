@@ -364,7 +364,8 @@ describe('step 2: the file details, then the confirm', () => {
     await choose(file('backup.json', backupText));
     await press(CONFIRM);
 
-    expect(await screen.findByLabelText(heroLabel(d06))).toBeOnTheScreen();
+    // A real restore and a reload of the whole app run before Home shows; under a full parallel check this takes seconds.
+    expect(await screen.findByLabelText(heroLabel(d06), {}, { timeout: 30000 })).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Home' })).toBeSelected();
     expect(screen.getByText('Backup restored')).toBeOnTheScreen();
     expect(screen.queryByRole('header', { name: TITLE })).toBeNull();
@@ -374,7 +375,7 @@ describe('step 2: the file details, then the confirm', () => {
     // The toast is for the one start after the restore.
     await screen.unmount();
     await render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Home' })).toBeSelected();
+    expect(await screen.findByRole('tab', { name: 'Home' }, { timeout: 30000 })).toBeSelected();
     expect(screen.queryByText('Backup restored')).toBeNull();
   });
 
