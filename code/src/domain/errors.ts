@@ -99,6 +99,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   file_read_failed: 'This file could not be read. Choose it again, or choose another file',
   file_too_large: 'This file is too large for the app to read. Choose a different file',
   confirm_mismatch: 'Type the words shown to confirm',
+  // NC7-143, owner approved 2026-12-29 (Phase 7 T18a). The erase committed; only an older copy could not be removed.
+  erase_copy_remains: 'Your records were erased, but an older copy is still on this phone. Erase again to remove it.',
   recovery_copy_failed: 'The backup could not be put in place. The app keeps this screen so you can try again',
   reset_failed: 'Starting again did not finish. Close the app and open it once more',
   csv_unreadable: 'This file is not set up as a CSV file. A quote may be missing. Check it and try again',
