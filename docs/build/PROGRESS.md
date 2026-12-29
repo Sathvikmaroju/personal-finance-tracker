@@ -5,7 +5,7 @@
 ## Current position
 
 - **Phase:** 7 (Data portability), next. Phase 6 waits for owner answers (see below).
-- **Task:** Group F: T17 CSV service building. Committed 20 of 37: T01-T07, T08a, T08b, T09, T09b, T10-T13, T15, T16, T18a, T18b, T26a (latest 7c7e666, check 4649 + perf 41, exit 0). Next: T19 wiring (after T17), then the UI groups G-I. T14 waits for gate P7 (expo-file-system install, at a quiet moment). Owner approved NC7-142 and NC7-143 on 2026-12-29. Open owner items: three recovery copy drafts (D-C12), two Task 16 copy questions, OQ7-10 (saved-copy slot).
+- **Task:** Groups G-I. Committed 25 of 37: T01-T07, T08a, T08b, T09, T09b, T10-T19, T26a, T26b, T29 (latest 617cb91, check 4850 + perf 41, exit 0; portability timings are now npm run perf:portability, run quietly at the close). expo-file-system installed (owner approved, b90b385). Building: T27. Built, reviewed and HELD for owner copy approval: T21 (restore), T22 (export). Waiting on the owner copy decision: T20a, T20b, T23, T24, T25, then T28 and T30-T31. Open owner items: the Phase 7 copy batch (phase-7-ui-brief.md, self-approved at G7 under OQ7-7; needs explicit owner approval per the copy rule), three recovery drafts, six reused-message wording fixes (T16 x2, T17 x4), OQ7-10, deleting F:/Applications/Git/green.log and %TEMP%/types.py.
 - **Status:** [x] Phase 5 signed off 2026-12-28 at 9dd929b (check exit 0: 3883 tests + perf 41). Close log: docs/build/tasks/P5-close.md
 - **Updated:** 2026-12-28
 
@@ -62,13 +62,13 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [x] T11 Node file port and its contract tests
 - [x] T12 The Writer's bulk path and the read-only database check
 - [x] T13 Migration framework, safety copy and the bootstrap hook
-- [ ] T14 Device file port over expo-file-system
+- [x] T14 Device file port over expo-file-system
 - [x] T15 Web file port (test tool)
 - [x] T16 Backup, inspect and restore
-- [ ] T17 CSV export, validate and import
+- [x] T17 CSV export, validate and import
 - [x] T18a Erase
 - [x] T18b Recovery services and the startup outcome
-- [ ] T19 Wiring, write scopes and the reload after restore
+- [x] T19 Wiring, write scopes and the reload after restore
 - [ ] T20 Your data screen, Settings and About rows, and the backup flow
 - [ ] T21 Restore flow
 - [ ] T22 Export sheet
@@ -76,10 +76,10 @@ Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phas
 - [ ] T24 Erase flow
 - [ ] T25 Recovery and newer-version screens
 - [x] T26a D-16 defect files
-- [ ] T26b D-15 backup corpus and the dataset registry
+- [x] T26b D-15 backup corpus and the dataset registry
 - [ ] T27 Portability acceptance
 - [ ] T28 Recovery acceptance
-- [ ] T29 Portability timings
+- [x] T29 Portability timings
 - [ ] T30 App startup states, navigation and the screen-state sweep
 - [ ] T31 Polish and accessibility review
 - [ ] T32 Spec amendments and logs
