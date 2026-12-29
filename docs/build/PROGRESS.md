@@ -5,11 +5,13 @@
 ## Current position
 
 - **Phase:** 8 (Accessibility, security, performance), next. Phase 6 waits for owner answers (G-30, G-38, G-40).
-- **Task:** Phase 8 planning (docs/build/plans/phase-8.md, to write). Carry in the Phase 7 senior-review Deferred items M1-M3, L4-L6 (plan phase-7.md "## Deferred").
+- **Task:** Phase 8 Group A (Tasks 1-4). Plan docs/build/plans/phase-8.md (approved 2026-12-30). Groups A-J need no owner answer; K-P wait for the EXPLICIT owner questions.
 - **Status:** [x] Phase 7 signed off 2026-12-30 at ce80aa4 (check exit 0: 5333 tests + perf 41; expo-doctor 20/20; browser 29/30 with F1 fixed). Close log: docs/build/tasks/P7-close.md
 - **Updated:** 2026-12-30
 
 ## Next action
+
+- **Awaiting owner, Phase 8 (EXPLICIT answers needed; never taken by default; plan phase-8.md "Owner questions"):** OQ8-1 build app lock with expo-local-authentication ~58.0.3 (recommend yes). OQ8-2 expo-screen-capture ~58.0.6, blank app switcher; also blocks screenshots while lock is on (recommend yes, only while lock is on). OQ8-3 approve the G8 copy batch in docs/build/design/phase-8-ui-brief.md once Task 5 writes it. OQ8-4 rollup cache (recommend no-go for P0). OQ8-5 minimal S-45 Diagnostics screen (recommend yes). OQ8-6 keypad haptics, needs VIBRATE (recommend no). OQ8-7 eslint (recommend not in Phase 8). OQ8-12 (if OQ8-1 yes) a restore keeps this phone's lock settings; lock on with no phone screen lock opens, turns the lock off and says so once (recommend yes to both).
 
 - **Phase 7 close (REVIEW WHEN AWAKE, 2026-12-30):** (a) OQ7-5 erase payees: default keep, counters reset (ND7-13). (b) Main-thread decisions ND7-11 (restore button arms after 600 ms), ND7-12 (VACUUM after erase), ND7-13. (c) Erase keeps the buffer, so Left to spend can be negative right after an erase: keep or reset? (d) Senior-review M1 needs owner wording for a "backup too large" refusal (Phase 8). (e) OQ7-10 saved-copy slot. (f) Six reused-message wording fixes (T16 x2, T17 x4). (g) Phone checks: docs/build/tasks/P7-close.md. (h) Delete F:/Applications/Git/green.log and %TEMP%/types.py.
 
@@ -44,47 +46,64 @@ Phase 4 Task 1 inline (high risk: both reviews), then Groups B-K per docs/build/
 | 5 | Planning | signed off 2026-12-28 (docs/build/tasks/P5-close.md; phone checks pending) |
 | 6 | Advanced analytics | waiting for owner answers (G-30, G-38, G-40) |
 | 7 | Data portability | signed off 2026-12-30 (docs/build/tasks/P7-close.md; phone checks pending) |
-| 8 | Accessibility, security, performance | not started |
+| 8 | Accessibility, security, performance | in progress |
 
 Phases 9 and 10 follow Phase 8 (owner instruction 2026-12-28: build through Phase 10; no merge to `main`). Plan: `docs/build/plans/phase-0.md`.
 
-## Phase 7 tasks (plan: docs/build/plans/phase-7.md, approved 2026-12-28 by the main thread after two adversarial reviews and a verification pass; owner defaults OQ7-1..OQ7-9 taken, REVIEW WHEN AWAKE)
+## Phase 8 tasks (plan: docs/build/plans/phase-8.md, Revision 1, approved 2026-12-30 by the main thread after two adversarial reviews and their re-checks; gated tasks wait for the owner questions below)
 
-- [x] T01 Phase 7 contracts, app version, routes and scan rules
-- [x] T02 An upper bound on every entered amount
-- [x] T03 Fixed IDs for default categories and the empty-database option
-- [x] T04 CSV codec
-- [x] T05 CSV rows for transactions and the reference sheets
-- [x] T06 Backup file format and checksum
-- [x] T07 Phase 7 UI brief addendum, error messages and gate G7
-- [x] T08a Import planning for the reference sheets
-- [x] T08b Import planning for transactions
-- [x] T09 Database file operations on the SQL port
-- [x] T10 Snapshot read, staging load and the portable dump
-- [x] T11 Node file port and its contract tests
-- [x] T12 The Writer's bulk path and the read-only database check
-- [x] T13 Migration framework, safety copy and the bootstrap hook
-- [x] T14 Device file port over expo-file-system
-- [x] T15 Web file port (test tool)
-- [x] T16 Backup, inspect and restore
-- [x] T17 CSV export, validate and import
-- [x] T18a Erase
-- [x] T18b Recovery services and the startup outcome
-- [x] T19 Wiring, write scopes and the reload after restore
-- [x] T20 Your data screen, Settings and About rows, and the backup flow
-- [x] T21 Restore flow
-- [x] T22 Export sheet
-- [x] T23 Import preview, result and the failures file
-- [x] T24 Erase flow
-- [x] T25 Recovery and newer-version screens
-- [x] T26a D-16 defect files
-- [x] T26b D-15 backup corpus and the dataset registry
-- [x] T27 Portability acceptance
-- [x] T28 Recovery acceptance
-- [x] T29 Portability timings
-- [x] T30 App startup states, navigation and the screen-state sweep
-- [x] T31 Polish and accessibility review
-- [x] T32 Spec amendments and logs
+- [ ] T1 Phase 8 scan rules
+- [ ] T2 Benchmark suite and the before table
+- [ ] T3 Diagnostics guard and retention
+- [ ] T4 Cache-equivalence harness (T-128)
+- [ ] T5 Phase 8 UI brief and gate G8
+- [ ] T6a Ledger checks take a structural row type
+- [ ] T6b Startup ledger check reads lean rows
+- [ ] T7 Portability inserts in batches and WAL truncate (M3, L5)
+- [ ] T8 Toasts announce themselves
+- [ ] T9 Comparison history reads three qualifying months (Phase 4 M3)
+- [ ] T10a Restore compares in chunks (Phase 7 M2, data half)
+- [ ] T10b Backup and CSV memory (Phase 7 M2, service half)
+- [ ] T11 BottomSheet: keyboard and one Close
+- [ ] T12 Wrapped button labels keep their padding
+- [ ] T13 Batched reads by ID in merge and the Writer
+- [ ] T14 Recovery facts order and chunked read (L4, L6)
+- [ ] T15 Hardware-keyboard amount entry
+- [ ] T16a-16f Focus returns to the opener
+- [ ] T17 Reduce motion
+- [ ] T18a-18b Errors carry a glyph and are tied to their field
+- [ ] T19 Sanitisation sweep (T-129)
+- [ ] T20 Archive-move preset masks the amount
+- [ ] T21 A no-change edit is a no-op
+- [ ] T22 Touch-target audit and the date grid
+- [ ] T23 APK permission audit script
+- [ ] T24 Text-scale audit (T-130)
+- [ ] T25 Group K labelled checks (T-132, T-133, T-135)
+- [ ] T26 F-03 by screen reader (T-134)
+- [ ] T27 Parameterised-SQL scan rule
+- [ ] T28 Block the network and storage permissions
+- [ ] T29 Benchmark after-table and Group L
+- [ ] T30 Bill-state re-anchor
+- [ ] TR1-R4 The rollup cache
+- [ ] T31a Lock preferences and ports
+- [ ] T31c Lock settings stay on the phone across a restore
+- [ ] T32 Release timing ring
+- [ ] T33 DiagnosticsService
+- [ ] T34 Backup and export size refusal (M1)
+- [ ] T31b App-lock policy and service
+- [ ] T35 Lock and screen-guard adapters
+- [ ] T37 Copy-only fixes
+- [ ] T38a-38d Interactive boundary token and the extended contrast audit
+- [ ] T41a Service members, route types and the lock context
+- [ ] T36 Lock gate, lock screen and sheets hidden while locked
+- [ ] T39 App lock settings, turn-on flow and the Settings rows
+- [ ] T40 Diagnostics screen and export
+- [ ] T41 Wiring
+- [ ] T42 Screen-state sweep and startup with the lock
+- [ ] T43 Polish and accessibility review
+- [ ] T44 Spec amendments and logs
+
+Phase 7 tasks T01-T32 (37 with the splits): all committed; close log docs/build/tasks/P7-close.md.
 
 Phase 5 tasks T01-T33, T14b and T28b: all committed; close log docs/build/tasks/P5-close.md.
 
