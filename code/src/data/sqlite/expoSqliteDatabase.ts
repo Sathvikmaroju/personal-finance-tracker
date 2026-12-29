@@ -4,6 +4,7 @@ import { createSerialisedLock } from './serialisedLock';
 import {
   createDatabaseFiles,
   withBothLocked,
+  type DatabaseFileMover,
   type DatabaseFiles,
   type NativeHandle,
   type SqlDatabase,
@@ -103,8 +104,8 @@ async function databaseExists(name: string): Promise<boolean> {
   return !empty;
 }
 
-/** `DatabaseFiles` over the app's SQLite folder. */
-export function createExpoDatabaseFiles(liveName: string): DatabaseFiles {
+/** `DatabaseFiles` over the app's SQLite folder. Without a `mover`, `moveAside` and its companions are absent. */
+export function createExpoDatabaseFiles(liveName: string, mover?: DatabaseFileMover): DatabaseFiles {
   return createDatabaseFiles(
     {
       open: openExpoSqliteDatabase,
@@ -113,6 +114,7 @@ export function createExpoDatabaseFiles(liveName: string): DatabaseFiles {
           backupDatabaseAsync({ sourceDatabase, destDatabase }),
         ),
       exists: databaseExists,
+      mover,
       async delete(name) {
         try {
           await deleteDatabaseAsync(name);

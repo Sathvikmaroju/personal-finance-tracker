@@ -3,7 +3,7 @@
 /**
  * `DatabaseFiles.moveAside` (Phase 7 Task 9b, D-C6): the bytes of a database that cannot be read are
  * moved, never deleted. One contract runs on both movers: `node:fs`, and the device module over a
- * hand mock of `expo-file-system` 58's `File` (the package is not a dependency before gate P7).
+ * hand mock of `expo-file-system` 58's `File` (`expoFilePort.test.ts` runs it over the package's own class).
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -433,7 +433,7 @@ describe('the device module', () => {
     expect(decodeURIComponent(new URL(uris[0]!).pathname)).toBe(`${folder}/a.db`);
   });
 
-  it('is absent from the device adapter until gate P7', () => {
+  it('is absent from the device adapter without a mover', () => {
     const device = createExpoDatabaseFiles(LIVE);
     expect([device.moveAside, device.asideState, device.undoMoveAside, device.removeSidecars]).toEqual([
       undefined,

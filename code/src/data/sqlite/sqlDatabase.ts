@@ -51,7 +51,7 @@ export interface DatabaseFiles {
    * back (D-C8), because opening `toName` or `name` beside a lone `-wal` deletes it. If that fails
    * too, the rule is `move_partial` and `cause` lists what is still under `toName`
    * (`move_partial:main,-wal`).
-   * Absent where the platform has no file primitives (the device until gate P7).
+   * Absent when the adapter has no file primitives (no `mover`).
    */
   moveAside?(name: string, toName: string): Promise<Result<{ moved: readonly string[] }>>;
   /** Which files are there under each name, by size only. It opens nothing. Absent like `moveAside`. */

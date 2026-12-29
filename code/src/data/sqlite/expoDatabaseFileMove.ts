@@ -1,10 +1,7 @@
 /**
  * The device file primitives behind `DatabaseFiles.moveAside` and `removeSidecars` (Phase 7 Tasks 9b and 18b, D-C6):
- * `expo-sqlite` has no byte-level file operation. This is the only file under `data/` that may use
- * `expo-file-system` (B-FILES).
- *
- * NOT WIRED (gate P7): the package is not a dependency yet, so `File` is passed in and
- * `createExpoDatabaseFiles` supplies no mover.
+ * `expo-sqlite` has no byte-level file operation. `File` is passed in: only the device file port imports
+ * `expo-file-system` (B-FILES), and its `createDeviceFileMover` supplies the class.
  */
 import type { DatabaseFileMover } from './sqlDatabase';
 
@@ -16,7 +13,7 @@ export interface DeviceFile {
   /** 0 for a missing file, so read `exists` first. */
   readonly size: number;
   /** Renames within one folder. Rejects a taken destination unless `overwrite`. */
-  move(destination: DeviceFile, options?: { overwrite?: boolean }): Promise<void>;
+  move(destination: { readonly uri: string }, options?: { overwrite?: boolean }): Promise<void>;
   /** Throws when it cannot delete, so read `exists` first. */
   delete(): void;
 }
