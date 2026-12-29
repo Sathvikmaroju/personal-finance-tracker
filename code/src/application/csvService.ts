@@ -69,9 +69,14 @@ export interface ImportCounts {
 }
 
 export interface CsvService {
+  /** The file picker for `validate`: CSV files, more than one. Empty when the person cancels. */
+  pickFiles(): Promise<Result<readonly FileRef[]>>;
   /** Five files. `rows` counts the transactions. A failed write can leave the files written before it. */
   exportCsv(scope: ExportScope, folder: FolderRef): Promise<Result<{ files: readonly FileRef[]; rows: number }>>;
-  /** Reads the files once and holds them under `preview.token`; a new call replaces the one held. Writes nothing. */
+  /**
+   * Reads the files once and holds them under `preview.token`; a new call replaces the one held. Writes nothing.
+   * A `csv_newer` refusal has the field `version:N/M`: the newest file format, and the highest this build reads.
+   */
   validate(files: readonly FileRef[]): Promise<Result<ImportPreview>>;
   /** All or nothing, from the held files. The token is used up, whatever the result. No Undo (doc 16). */
   importCsv(token: string): Promise<Result<ImportCounts>>;
@@ -247,7 +252,15 @@ export function createCsvService(deps: CsvServiceDeps): CsvService {
 
   const headerOf = (at: string) => ({ schema_version: String(SCHEMA_VERSION), app_version: APP_VERSION, exported_at: at });
 
+  /** The domain refusal does not say which format a newer file has; the screen's hint needs it (brief NC7-57). */
+  const newerVersion = (held: readonly CsvFile[]): DomainError => {
+    const versions = held.map((f) => Number(f.header?.schema_version)).filter((v) => v > SCHEMA_VERSION);
+    return validationError(`version:${Math.max(...versions)}/${SCHEMA_VERSION}`, 'csv_newer');
+  };
+
   return {
+    pickFiles: () => filePort.pickFiles('csv', true),
+
     async exportCsv(scope, folder) {
       if (scope.kind === 'period') {
         const refused = periodRefusal(scope.from, scope.to, clock.today());
@@ -290,7 +303,7 @@ export function createCsvService(deps: CsvServiceDeps): CsvService {
       }
       try {
         const planned = await db.transaction(async (tx) => planImport(held, await importContext(tx), newId));
-        if (!planned.ok) return planned;
+        if (!planned.ok) return planned.error.rule === 'csv_newer' ? err(newerVersion(held)) : planned;
         const { preview } = planned.value;
         const token = newId();
         if (mine === latest) pending = { token, files: held, preview };

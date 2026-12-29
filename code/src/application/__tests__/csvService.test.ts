@@ -583,6 +583,43 @@ describe('refused files', () => {
     expect(rule(await rig.csv.validate([{ uri: join(root, 'none.csv'), name: 'none.csv' }]))).toBe('file_read_failed');
   });
 
+  it('gives a newer file its format number and the highest this build reads (brief NC7-57)', async () => {
+    const rig = await home();
+    const columns = TRANSACTION_COLUMNS.join(',');
+    const newer = (name: string, version: string) =>
+      userFile(name, `# personal-finance-tracker,schema_version=${version}\r\n${columns}\r\n`);
+
+    const refused = await rig.csv.validate([newer('n.csv', '3'), userFile('p.csv', 'a,b\r\n1,2\r\n'), newer('o.csv', '2')]);
+
+    expect(refused).toMatchObject({ ok: false, error: { rule: 'csv_newer', field: 'version:3/1' } });
+  });
+
+  it('asks the file picker for CSV files, more than one, and hands back its answer', async () => {
+    const rig = await home();
+    const picks: unknown[][] = [];
+    const port = createNodeFilePort({ root });
+    const csv = createCsvService({
+      db: rig.db,
+      writer: createWriter(rig.db, { clock: rig.clock }),
+      undo: rig.services.undo,
+      filePort: {
+        ...port,
+        pickFiles: (kind, multiple) => {
+          picks.push([kind, multiple]);
+          return port.pickFiles(kind, multiple);
+        },
+      },
+      clock: rig.clock,
+      newId: seededIdGenerator('pick'),
+    });
+    port.queuePick(['one.csv', 'two.csv']);
+
+    const picked = unwrap(await csv.pickFiles());
+
+    expect(picks).toEqual([['csv', true]]);
+    expect(picked.map((f) => f.name)).toEqual(['one.csv', 'two.csv']);
+  });
+
   it('drops the held files when a later choice is refused', async () => {
     const rig = await home();
     const shown = await preview(rig.csv, txFile(out(rig.bank, rig.food)));

@@ -115,6 +115,8 @@ export type Line = {
   id: string;
   label: string;
   value: string;
+  /** Spoken in place of `label`, when the label holds a mark a screen reader would read badly. */
+  labelSpoken?: string;
   /** A second line under the label. */
   sub?: string;
   /** Spoken in place of `value` (a masked amount). */
@@ -125,7 +127,7 @@ export type Line = {
 };
 
 /** One key and value: a button with a chevron when it drills, plain text otherwise. */
-export function PanelLine({ label, value, sub, valueLabel, valueColor, strong = false, onPress }: Omit<Line, 'id'>) {
+export function PanelLine({ label, labelSpoken, value, sub, valueLabel, valueColor, strong = false, onPress }: Omit<Line, 'id'>) {
   const { colors, type, space } = useTheme();
   const text = {
     color: strong ? colors.n900 : colors.n800,
@@ -133,7 +135,7 @@ export function PanelLine({ label, value, sub, valueLabel, valueColor, strong = 
     lineHeight: type.body.lineHeight,
     fontWeight: strong ? ('600' as const) : ('400' as const),
   };
-  const spoken = [label, sub, valueLabel ?? value].filter((part) => part !== undefined).join(', ');
+  const spoken = [labelSpoken ?? label, sub, valueLabel ?? value].filter((part) => part !== undefined).join(', ');
   const layout = [styles.line, { gap: space[12], paddingVertical: space[12] }];
   const body = (
     <>

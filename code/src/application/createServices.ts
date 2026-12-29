@@ -183,6 +183,8 @@ function oneAtATime(
         stage: queued(backup.stage),
       },
       csv: {
+        // A picker waits for the person, so it is not queued.
+        pickFiles: csv.pickFiles,
         exportCsv: queued(csv.exportCsv),
         validate: queued(csv.validate),
         importCsv: queued(csv.importCsv),
