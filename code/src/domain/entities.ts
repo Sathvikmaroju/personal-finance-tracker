@@ -98,6 +98,8 @@ export interface Preferences {
   readonly onboardingDone: boolean;
   /** Kept back from Left to spend (doc 06 M-13, PL5-13). */
   readonly bufferPaise: Money;
+  /** When the last verified backup was written on this device, or null (PL7-23). A device fact: a restore keeps it. */
+  readonly lastBackupAt: IsoTimestamp | null;
 }
 
 /** Fixed IDs of the system rows seeded in schema v1 (doc 03 §14). */

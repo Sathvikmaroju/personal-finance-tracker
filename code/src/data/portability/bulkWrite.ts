@@ -17,10 +17,11 @@
 import type { DomainError } from '../../domain/errors';
 import type { IsoTimestamp } from '../../domain/time';
 import { SYSTEM_ROW_IDS } from '../dump';
-import { metaRepository } from '../repositories/metaRepository';
+import { metaRepository, storedDeviceFacts } from '../repositories/metaRepository';
+import { preferencesRepository } from '../repositories/preferencesRepository';
 import { SCHEMA_VERSION } from '../schema/v1';
 import type { SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
-import { checkDatabase, isBlocking, tableFor } from '../startupChecks';
+import { checkDatabase, findingTable, isBlocking } from '../startupChecks';
 import { storedOccurrenceFailure, totalChanges } from '../writeChecks';
 import { insertSnapshot, portableDump, readSnapshot, SnapshotRefused, tableSpecs } from './snapshot';
 
@@ -34,13 +35,6 @@ export interface BulkSeams {
   failAt?: BulkStep | null;
   /** Awaited at each step, so a test or a child process can stop there. */
   pause?: (step: BulkStep) => Promise<void>;
-}
-
-/** The device facts a restore keeps (PL7-4). */
-export interface KeptDeviceFacts {
-  installId: string;
-  lastMigrationAt: IsoTimestamp | null;
-  lastBackupAt: IsoTimestamp | null;
 }
 
 export class InjectedFault extends Error {
@@ -128,8 +122,7 @@ async function assertChecks(tx: SqlExecutor): Promise<void> {
   const blocking = (await checkDatabase(tx, { integrity: false })).filter((f) => isBlocking(f.check));
   if (blocking.length > 0) {
     const first = blocking[0];
-    const recordId = first.recordIds[0] ?? null;
-    throw new BulkCheckFailed(first.check, (recordId === null ? undefined : first.tableById?.get(recordId)) ?? tableFor(first.check), recordId);
+    throw new BulkCheckFailed(first.check, findingTable(first), first.recordIds[0] ?? null);
   }
   const failed = await storedOccurrenceFailure(tx);
   if (failed !== null) throw new BulkCheckFailed(failed.invariant, 'commitment_occurrences', failed.recordIds[0] ?? null);
@@ -142,9 +135,19 @@ async function assertCount(tx: SqlExecutor, before: number, declared: number): P
 /**
  * Replaces every user row of the live database with the rows of `staging`, a database at this build's schema that
  * has passed `checkDatabase(staging, { integrity: true })` (PL7-5). Call inside the Writer's transaction.
+ *
+ * The device facts it keeps (PL7-4: `install_id`, `last_migration_at`, `last_backup_at`) are read here, inside the
+ * transaction, so a backup time written just before the replace is not lost.
  */
-export async function replaceAllIn(tx: SqlExecutor, staging: SqlExecutor, keep: KeptDeviceFacts, seams?: BulkSeams): Promise<void> {
+export async function replaceAllIn(tx: SqlExecutor, staging: SqlExecutor, seams?: BulkSeams): Promise<void> {
   await tx.exec('PRAGMA defer_foreign_keys = ON');
+  const meta = await storedDeviceFacts(tx);
+  if (meta === undefined) throw new BulkCheckFailed('app_meta_missing', 'app_meta', null);
+  const keep = {
+    installId: meta.installId,
+    lastMigrationAt: meta.lastMigrationAt,
+    lastBackupAt: (await preferencesRepository(tx).get()).lastBackupAt,
+  };
   // A missing row is a refusal; any other read error (a missing table, I/O) surfaces as itself.
   const stagingMeta = await staging.get<{ v: number }>('SELECT schema_version AS v FROM app_meta WHERE id = 1');
   if (stagingMeta?.v !== SCHEMA_VERSION) throw new BulkCheckFailed('staging_schema_version', 'app_meta', null);

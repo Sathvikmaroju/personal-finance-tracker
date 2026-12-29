@@ -87,7 +87,7 @@ export function observingWriter(
     run: (prepare) => observed(writer.run(prepare)),
     write: (plan, fn) => observed(writer.write(plan, fn)),
     // Not observed: restore and erase reload the whole service tree (Task 19), and a backup time changes no row.
-    replaceAll: (staging, keep) => writer.replaceAll(staging, keep),
+    replaceAll: (staging) => writer.replaceAll(staging),
     eraseUserData: (opts) => writer.eraseUserData(opts),
     recordBackupTime: (at) => writer.recordBackupTime(at),
   };

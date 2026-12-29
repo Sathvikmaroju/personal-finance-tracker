@@ -44,12 +44,11 @@ import type { CsvSheet } from '../domain/portability/types';
 import { err, ok, type Result } from '../domain/result';
 import type { Clock, IdGenerator, IsoTimestamp } from '../domain/time';
 import { APP_VERSION } from './appVersion';
+import { MAX_BACKUP_BYTES } from './backupService';
 import type { FilePort, FileRef, FolderRef } from './files/filePort';
 
 export const RESET_CONFIRM_WORD = 'start again'; // Phase 7 brief NC7-84; compared after trim and lower-case
 
-/** PL7-12. */
-const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 
 export type StartupOutcome = { kind: 'ok' } | { kind: 'recovery'; checks: readonly string[] } | { kind: 'newer' };
 

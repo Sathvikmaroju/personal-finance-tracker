@@ -17,7 +17,8 @@ export type BackupRefusal =
   | 'backup_counts'
   | 'backup_has_loans';
 
-const FORMAT: BackupHeader['format'] = 'personal-finance-tracker-backup';
+/** The `format` value of every backup header (PL7-3). */
+export const BACKUP_FORMAT: BackupHeader['format'] = 'personal-finance-tracker-backup';
 const APP_VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 /** PL7-4: a backup without all four system rows is refused. Their fixed fields are checked when the rows are loaded. */
@@ -74,7 +75,7 @@ export async function encodeBackup(
 export function decodeHeader(text: string): Result<BackupHeader> {
   const end = text.indexOf('\n');
   const line = parseJson(end < 0 ? text : text.slice(0, end));
-  if (!isRecord(line) || line.format !== FORMAT) return refuse('backup_not_ours');
+  if (!isRecord(line) || line.format !== BACKUP_FORMAT) return refuse('backup_not_ours');
   const { format_version, schema_version, app_version, created_at, counts, checksum } = line;
   if (isCount(format_version) && format_version > 1) return refuse('backup_newer');
   if (
@@ -92,7 +93,7 @@ export function decodeHeader(text: string): Result<BackupHeader> {
     return refuse('backup_corrupt');
   }
   return ok({
-    format: FORMAT,
+    format: BACKUP_FORMAT,
     formatVersion: 1,
     schemaVersion: schema_version,
     appVersion: app_version,

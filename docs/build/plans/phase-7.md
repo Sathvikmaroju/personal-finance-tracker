@@ -661,7 +661,7 @@ export async function runStartupChecks(db: SqlDatabase, deps: { clock: Clock }):
 // writer.ts
 export interface Writer {
   // existing run(...)
-  replaceAll(staging: SqlExecutor, keep: { installId: string; lastMigrationAt: IsoTimestamp | null; lastBackupAt: IsoTimestamp | null }): Promise<Result<void>>; // PL7-4, PL7-5
+  replaceAll(staging: SqlExecutor): Promise<Result<void>>; // PL7-4, PL7-5. As built (Task 16 review): the kept facts (install_id, last_migration_at, last_backup_at) are read inside the transaction, so no keep parameter
   eraseUserData(opts: { removePayees: boolean }): Promise<Result<{ removed: Readonly<Record<string, number>> }>>;              // PL7-14
   recordBackupTime(at: IsoTimestamp): Promise<Result<void>>;                                                                   // PL7-23: no canonical_version bump
 }

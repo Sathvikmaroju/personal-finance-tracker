@@ -84,20 +84,20 @@ const BUDGET_P95_MS: Partial<Record<ReadName, number>> = { home: 150, plan: 120,
  */
 const PINNED: Record<Size, Record<ReadName, Cost>> = {
   1000: {
-    home: { reads: 13, rows: 1158, cells: 4248 },
-    plan: { reads: 17, rows: 1236, cells: 5193 },
-    bills: { reads: 11, rows: 483, cells: 2146 },
-    limits: { reads: 17, rows: 1070, cells: 8111 },
-    billFor: { reads: 9, rows: 129, cells: 1088 },
-    category: { reads: 13, rows: 213, cells: 2721 },
+    home: { reads: 13, rows: 1158, cells: 4249 },
+    plan: { reads: 17, rows: 1236, cells: 5194 },
+    bills: { reads: 11, rows: 483, cells: 2147 },
+    limits: { reads: 17, rows: 1070, cells: 8112 },
+    billFor: { reads: 9, rows: 129, cells: 1089 },
+    category: { reads: 13, rows: 213, cells: 2722 },
   },
   10000: {
-    home: { reads: 13, rows: 10464, cells: 33208 },
-    plan: { reads: 17, rows: 10884, cells: 38599 },
-    bills: { reads: 11, rows: 4329, cells: 14604 },
-    limits: { reads: 27, rows: 9588, cells: 69973 },
-    billFor: { reads: 9, rows: 313, cells: 2560 },
-    category: { reads: 16, rows: 1732, cells: 23368 },
+    home: { reads: 13, rows: 10464, cells: 33209 },
+    plan: { reads: 17, rows: 10884, cells: 38600 },
+    bills: { reads: 11, rows: 4329, cells: 14605 },
+    limits: { reads: 27, rows: 9588, cells: 69974 },
+    billFor: { reads: 9, rows: 313, cells: 2561 },
+    category: { reads: 16, rows: 1732, cells: 23369 },
   },
 };
 
@@ -107,8 +107,8 @@ const PINNED: Record<Size, Record<ReadName, Cost>> = {
  * `out` row, so nothing of a card is read.
  */
 const PINNED_EDIT: Record<Size, Cost> = {
-  1000: { reads: 26, rows: 654, cells: 2884 },
-  10000: { reads: 26, rows: 3344, cells: 11874 },
+  1000: { reads: 26, rows: 654, cells: 2886 },
+  10000: { reads: 26, rows: 3344, cells: 11876 },
 };
 
 function unwrap<T>(r: Result<T>): T {

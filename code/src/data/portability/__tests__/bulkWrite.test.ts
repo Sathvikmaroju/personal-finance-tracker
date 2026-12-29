@@ -29,6 +29,7 @@ jest.setTimeout(180000);
 const LATER = '2026-12-28T09:30:00+05:30';
 const LIVE_BACKUP_AT = '2026-12-01T08:00:00+05:30';
 const STAGING_BACKUP_AT = '2026-08-15T10:00:00+05:30';
+const LIVE_MIGRATED_AT = '2026-11-20T07:00:00+05:30';
 const SYSTEM_IDS = ['starting_balance', 'outside', 'interest', 'not_recorded'];
 const USER_TABLES = [
   'accounts',
@@ -66,6 +67,8 @@ async function live(build: () => DatasetSpec, track = true): Promise<LoadedDatas
   const loaded = await loadDataset(build());
   if (track) opened.push(loaded.db);
   await loaded.db.run('UPDATE preferences SET last_backup_at = ? WHERE id = 1', [LIVE_BACKUP_AT]);
+  // A non-null last migration, so keeping it is seen (PL7-4, PL7-15).
+  await loaded.db.run('UPDATE app_meta SET last_migration_at = ? WHERE id = 1', [LIVE_MIGRATED_AT]);
   return loaded;
 }
 
@@ -130,7 +133,6 @@ async function facts(db: SqlExecutor): Promise<DeviceFacts> {
   return { ...meta, last_backup_at: prefs.last_backup_at };
 }
 
-const keepOf = (f: DeviceFacts) => ({ installId: f.install_id, lastMigrationAt: f.last_migration_at, lastBackupAt: f.last_backup_at });
 
 async function count(db: SqlExecutor, sql: string): Promise<number> {
   return (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`))!.n;
@@ -151,7 +153,7 @@ describe('replaceAll (PL7-5)', () => {
     const before = await facts(db);
     const { db: stage, source } = await staging(buildD06);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(before))).toEqual({ ok: true, value: undefined });
+    expect(await writerOn(db).replaceAll(stage)).toEqual({ ok: true, value: undefined });
 
     expect(await portableDump(db)).toBe(await portableDump(source));
     expect(await rowidOrder(db)).toEqual(await rowidOrder(source));
@@ -174,7 +176,7 @@ describe('replaceAll (PL7-5)', () => {
     const before = await canonicalDump(db);
     const { db: stage } = await staging(buildD06);
 
-    const result = await writerOn(db, { failAt: step }).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db, { failAt: step }).replaceAll(stage);
 
     expect(result).toMatchObject({ ok: false, error: { type: 'StorageError', rule: 'write_failed', cause: 'InjectedFault' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -184,7 +186,7 @@ describe('replaceAll (PL7-5)', () => {
     const { db } = await live(buildD01);
     const { db: stage } = await staging(buildD01);
     const seen: BulkStep[] = [];
-    const result = await writerOn(db, { pause: async (step) => void seen.push(step) }).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db, { pause: async (step) => void seen.push(step) }).replaceAll(stage);
     expect(result.ok).toBe(true);
     expect(seen).toEqual(['after_deletes', 'after_inserts', 'check', 'dump_compare']);
   });
@@ -199,7 +201,7 @@ describe('replaceAll (PL7-5)', () => {
     expect(await count(db, 'payees WHERE usual_category_id IS NOT NULL')).toBeGreaterThan(0);
     const { db: stage, source } = await staging(buildD02Bills);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toEqual({ ok: true, value: undefined });
+    expect(await writerOn(db).replaceAll(stage)).toEqual({ ok: true, value: undefined });
     expect(await portableDump(db)).toBe(await portableDump(source));
   });
 
@@ -208,7 +210,7 @@ describe('replaceAll (PL7-5)', () => {
     expect(await count(db, `transactions WHERE kind = 'back'`)).toBeGreaterThan(0);
     const { db: stage, source } = await staging(buildD01);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toEqual({ ok: true, value: undefined });
+    expect(await writerOn(db).replaceAll(stage)).toEqual({ ok: true, value: undefined });
     expect(await portableDump(db)).toBe(await portableDump(source));
   });
 
@@ -228,7 +230,7 @@ describe('replaceAll (PL7-5)', () => {
     });
     const logsBefore = await count(db, 'diagnostics_log');
 
-    const result = await writerOn(db).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db).replaceAll(stage);
 
     expect(result).toMatchObject({ ok: false, error: { type: 'StorageError', rule: 'restore_check_failed', cause: 'INV-01' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -244,7 +246,7 @@ describe('replaceAll (PL7-5)', () => {
     const { db: stage } = await staging(buildD01);
     await stage.run(`UPDATE categories SET name = 'Fees' WHERE id = 'interest'`);
 
-    const result = await writerOn(db).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db).replaceAll(stage);
 
     expect(result).toMatchObject({ ok: false, error: { rule: 'restore_check_failed', cause: 'portable_dump_mismatch' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -259,7 +261,7 @@ describe('replaceAll (PL7-5)', () => {
     );
     const { db: stage, source } = await staging(buildD01);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toEqual({ ok: true, value: undefined });
+    expect(await writerOn(db).replaceAll(stage)).toEqual({ ok: true, value: undefined });
     expect(await count(db, `categories WHERE name = 'Rogue'`)).toBe(0);
     expect(await portableDump(db)).toBe(await portableDump(source));
   });
@@ -270,7 +272,7 @@ describe('replaceAll (PL7-5)', () => {
     const { db: stage } = await staging(buildD01);
     await stage.run('UPDATE app_meta SET schema_version = 2');
 
-    const result = await writerOn(db).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db).replaceAll(stage);
 
     expect(result).toMatchObject({ ok: false, error: { rule: 'restore_check_failed', cause: 'staging_schema_version' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -278,7 +280,7 @@ describe('replaceAll (PL7-5)', () => {
 
   test('the live database cannot be its own staging copy (it would wait for its own lock)', async () => {
     const { db } = await live(buildD01, false);
-    expect(await writerOn(db).replaceAll(db, keepOf(await facts(db)))).toMatchObject({
+    expect(await writerOn(db).replaceAll(db)).toMatchObject({
       ok: false,
       error: { rule: 'write_failed', cause: 'staging_is_live' },
     });
@@ -305,7 +307,7 @@ describe('replaceAll (PL7-5)', () => {
         if (step === 'after_deletes') await gate;
       },
     });
-    const replacing = writer.replaceAll(stage, keepOf(await facts(db)));
+    const replacing = writer.replaceAll(stage);
     await new Promise((resolve) => setTimeout(resolve, 20));
     const noting = writer.recordBackupTime('2026-12-28T10:00:00+05:30');
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -328,7 +330,7 @@ describe('replaceAll (PL7-5)', () => {
       },
     };
 
-    const result = await writerOn(db).replaceAll(failing, keepOf(await facts(db)));
+    const result = await writerOn(db).replaceAll(failing);
 
     expect(result).toMatchObject({ ok: false, error: { rule: 'write_failed', cause: 'TypeError' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -338,7 +340,7 @@ describe('replaceAll (PL7-5)', () => {
     const { db } = await live(buildD01);
     const { db: stage } = await staging(buildD01);
     await stage.run('DELETE FROM app_meta');
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toMatchObject({
+    expect(await writerOn(db).replaceAll(stage)).toMatchObject({
       ok: false,
       error: { rule: 'restore_check_failed', cause: 'staging_schema_version' },
     });
@@ -352,7 +354,7 @@ describe('replaceAll (PL7-5)', () => {
       await source.db.run(`UPDATE commitment_occurrences SET matched_transaction_id = NULL WHERE status = 'matched'`);
     });
 
-    const result = await writerOn(db).replaceAll(stage, keepOf(await facts(db)));
+    const result = await writerOn(db).replaceAll(stage);
 
     expect(result).toMatchObject({ ok: false, error: { rule: 'restore_check_failed', cause: 'INV-08' } });
     expect(await canonicalDump(db)).toBe(before);
@@ -366,7 +368,7 @@ describe('replaceAll (PL7-5)', () => {
     });
     expect(await count(stage, `balance_checks WHERE outcome = 'corrected' AND resulting_transaction_id IS NULL`)).toBe(1);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toEqual({ ok: true, value: undefined });
+    expect(await writerOn(db).replaceAll(stage)).toEqual({ ok: true, value: undefined });
     expect(await portableDump(db)).toBe(await portableDump(source));
   });
 
@@ -387,7 +389,7 @@ describe('replaceAll (PL7-5)', () => {
     const { db: stage } = await staging(buildD01);
     await spoil(stage);
 
-    expect(await writerOn(db).replaceAll(stage, keepOf(await facts(db)))).toMatchObject({ ok: false, error });
+    expect(await writerOn(db).replaceAll(stage)).toMatchObject({ ok: false, error });
     expect(await canonicalDump(db)).toBe(before);
   });
 });
@@ -518,7 +520,7 @@ describe('the delete order (PL7-19)', () => {
     const { db } = await live(buildD01);
     const { db: stage } = await staging(buildD01);
     const watched = deletesOn(db);
-    expect((await writerOn(watched.db).replaceAll(stage, keepOf(await facts(db)))).ok).toBe(true);
+    expect((await writerOn(watched.db).replaceAll(stage)).ok).toBe(true);
     expect(watched.deletes).toEqual([
       ...FIRST,
       'DELETE FROM payees WHERE 1 = 1',

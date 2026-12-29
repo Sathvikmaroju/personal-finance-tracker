@@ -5,6 +5,7 @@
  */
 import { isValidTimestamp, type IsoTimestamp } from '../../domain/time';
 import { canonicalDump } from '../dump';
+import { storedDeviceFacts } from '../repositories/metaRepository';
 import type { SqlDatabase, SqlExecutor, SqlValue } from '../sqlite/sqlDatabase';
 
 export async function holdsAppTables(ex: SqlExecutor): Promise<boolean> {
@@ -42,15 +43,15 @@ const storedTime = (v: unknown): IsoTimestamp | null | undefined =>
   v === null || (typeof v === 'string' && isValidTimestamp(v)) ? v : undefined;
 
 export async function readDeviceFacts(ex: SqlExecutor): Promise<DeviceFacts> {
-  const read = (sql: string) => ex.get<Record<string, unknown>>(sql).catch(() => undefined);
-  const meta = await read('SELECT install_id, canonical_version, last_migration_at FROM app_meta WHERE id = 1');
-  const prefs = await read('SELECT last_backup_at FROM preferences WHERE id = 1');
-  const id = meta?.install_id;
-  const version = meta?.canonical_version;
+  // Each read on its own: a damaged file may answer one and not the other. Every value is checked, as stored.
+  const meta = await storedDeviceFacts(ex).catch(() => undefined);
+  const prefs = await ex.get<Record<string, unknown>>('SELECT last_backup_at FROM preferences WHERE id = 1').catch(() => undefined);
+  const id: unknown = meta?.installId;
+  const version: unknown = meta?.canonicalVersion;
   return {
     installId: typeof id === 'string' && id.length === 36 ? id : undefined,
     canonicalVersion: Number.isSafeInteger(version) && (version as number) >= 0 ? (version as number) : undefined,
-    lastMigrationAt: storedTime(meta?.last_migration_at),
+    lastMigrationAt: storedTime(meta?.lastMigrationAt),
     lastBackupAt: storedTime(prefs?.last_backup_at),
   };
 }

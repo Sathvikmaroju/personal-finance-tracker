@@ -1,3 +1,4 @@
+import type { IsoTimestamp } from '../../domain/time';
 import type { SqlExecutor } from '../sqlite/sqlDatabase';
 
 export interface MetaRepository {
@@ -16,6 +17,21 @@ async function readOne(ex: SqlExecutor, column: 'schema_version' | 'canonical_ve
 /** The stored schema version, or `undefined` with no `app_meta` row: what startup and migration ask. */
 export async function storedSchemaVersion(ex: SqlExecutor): Promise<number | undefined> {
   return (await ex.get<{ v: number }>('SELECT schema_version AS v FROM app_meta WHERE id = 1'))?.v;
+}
+
+/**
+ * The `app_meta` facts a restore keeps or carries forward (PL7-4, D-C12), as stored, or `undefined` with no row. The
+ * one reader: the bulk path and recovery (which checks each value, since its file may be damaged) both use it.
+ */
+export async function storedDeviceFacts(
+  ex: SqlExecutor,
+): Promise<{ installId: string; canonicalVersion: number; lastMigrationAt: IsoTimestamp | null } | undefined> {
+  const row = await ex.get<{ install_id: string; canonical_version: number; last_migration_at: string | null }>(
+    'SELECT install_id, canonical_version, last_migration_at FROM app_meta WHERE id = 1',
+  );
+  return row === undefined
+    ? undefined
+    : { installId: row.install_id, canonicalVersion: row.canonical_version, lastMigrationAt: row.last_migration_at };
 }
 
 export function metaRepository(ex: SqlExecutor): MetaRepository {

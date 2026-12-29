@@ -43,6 +43,7 @@ test('get returns the defaults of a fresh install (BD-34)', async () => {
     decimals: 2,
     onboardingDone: false,
     bufferPaise: 0,
+    lastBackupAt: null,
   });
 });
 

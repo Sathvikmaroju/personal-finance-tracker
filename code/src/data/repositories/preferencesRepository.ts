@@ -19,9 +19,11 @@ interface PreferencesRow {
   decimals: number;
   onboarding_done: number;
   buffer_paise: number;
+  last_backup_at: string | null;
 }
 
-const COLUMNS = 'hide_all, theme, palette, month_start_day, year_start_month, show_notes, decimals, onboarding_done, buffer_paise';
+const COLUMNS =
+  'hide_all, theme, palette, month_start_day, year_start_month, show_notes, decimals, onboarding_done, buffer_paise, last_backup_at';
 
 const THEMES: readonly string[] = ['system', 'light', 'dark'];
 const PALETTES: readonly string[] = ['sage', 'warm', 'sophisticated', 'emerald', 'midnight', 'berry', 'ink', 'slate'];
@@ -42,6 +44,8 @@ export function mapPreferencesRow(r: PreferencesRow): Preferences {
     decimals: r.decimals,
     onboardingDone: boolFromInt(r.onboarding_done, 'preferences.onboarding_done'),
     bufferPaise: paise(r.buffer_paise),
+    // Written only by `Writer.recordBackupTime`, which refuses a non-timestamp (PL7-23).
+    lastBackupAt: r.last_backup_at,
   };
 }
 

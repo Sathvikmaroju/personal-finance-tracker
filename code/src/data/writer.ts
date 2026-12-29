@@ -43,7 +43,6 @@ import {
   recordBackupTimeIn,
   replaceAllIn,
   type BulkSeams,
-  type KeptDeviceFacts,
 } from './portability/bulkWrite';
 import { SnapshotRefused } from './portability/snapshot';
 import { commitmentRepository } from './repositories/commitmentRepository';
@@ -90,10 +89,11 @@ export interface Writer {
   write<T>(plan: WritePlan, fn: (tx: SqlExecutor) => Promise<T>): Promise<Result<WriteOutcome<T>>>;
   /**
    * Restore (PL7-4, PL7-5): every user row from `staging`, which has passed `checkDatabase(staging, { integrity: true })`;
-   * `keep` is written over the device facts. A failed check: `restore_check_failed` with the check code as its cause.
+   * the live device facts (install ID, last migration, last backup time) are read and kept inside the same
+   * transaction. A failed check: `restore_check_failed` with the check code as its cause.
    * `staging` must not be this database.
    */
-  replaceAll(staging: SqlExecutor, keep: KeptDeviceFacts): Promise<Result<void>>;
+  replaceAll(staging: SqlExecutor): Promise<Result<void>>;
   /** Erase everything (PL7-14). The categories, the preferences and, unless `removePayees`, the payees stay. */
   eraseUserData(opts: { removePayees: boolean }): Promise<Result<{ removed: Readonly<Record<string, number>> }>>;
   /** The last backup time, with no `canonical_version` bump (PL7-23). */
@@ -407,10 +407,10 @@ export function createWriter(db: SqlDatabase, deps: { clock: Clock; bulkSeams?: 
   return {
     run,
     write: (plan, fn) => run(async () => ok({ plan, run: fn })),
-    async replaceAll(staging, keep) {
+    async replaceAll(staging) {
       // Reading the staging rows through the live handle would wait for the lock this write holds.
       if ((staging as unknown) === db) return err(storageError('write_failed', 'staging_is_live'));
-      return bulk('restore_check_failed', (tx) => replaceAllIn(tx, staging, keep, deps.bulkSeams));
+      return bulk('restore_check_failed', (tx) => replaceAllIn(tx, staging, deps.bulkSeams));
     },
     async eraseUserData(opts) {
       const removed = await bulk('write_failed', (tx) => eraseUserDataIn(tx, opts, deps.bulkSeams));

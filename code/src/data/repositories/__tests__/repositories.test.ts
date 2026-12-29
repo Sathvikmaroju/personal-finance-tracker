@@ -723,12 +723,18 @@ describe('preferencesRepository (BD-34)', () => {
       decimals: 2,
       onboardingDone: false,
       bufferPaise: 0,
+      lastBackupAt: null,
     });
   });
 
   test('reads the stored buffer as Money', async () => {
     await db.run('UPDATE preferences SET buffer_paise = 200000 WHERE id = 1');
     expect((await preferencesRepository(db).get()).bufferPaise).toBe(200000);
+  });
+
+  test('reads the stored last backup time (PL7-23)', async () => {
+    await db.run(`UPDATE preferences SET last_backup_at = '2026-12-28T09:30:00+05:30' WHERE id = 1`);
+    expect((await preferencesRepository(db).get()).lastBackupAt).toBe('2026-12-28T09:30:00+05:30');
   });
 
   test('setBufferPaise writes the buffer and reads back', async () => {

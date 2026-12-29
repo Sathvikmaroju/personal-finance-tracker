@@ -60,14 +60,14 @@ const BUDGET_P95_MS: Record<ReadName | 'refresh', number> = { home: 150, overvie
  */
 const PINNED: Record<Size, Record<ReadName, Cost>> = {
   1000: {
-    home: { reads: 6, rows: 499, cells: 3025 },
-    overview: { reads: 7, rows: 515, cells: 6608 },
-    whereItGoes: { reads: 7, rows: 77, cells: 914 },
+    home: { reads: 6, rows: 499, cells: 3026 },
+    overview: { reads: 7, rows: 515, cells: 6609 },
+    whereItGoes: { reads: 7, rows: 77, cells: 915 },
   },
   10000: {
-    home: { reads: 8, rows: 4837, cells: 29053 },
-    overview: { reads: 16, rows: 4853, cells: 63002 },
-    whereItGoes: { reads: 7, rows: 419, cells: 5360 },
+    home: { reads: 8, rows: 4837, cells: 29054 },
+    overview: { reads: 16, rows: 4853, cells: 63003 },
+    whereItGoes: { reads: 7, rows: 419, cells: 5361 },
   },
 };
 
@@ -91,8 +91,8 @@ const categoryScreen = (s: AppServices, d: LoadedD14) => s.reports.category({ mo
 /** Doc 21 has no S-32 line: the report budget of section 2 is assumed. */
 const CATEGORY_BUDGET_P95_MS = 120;
 const PINNED_CATEGORY: Record<Size, Cost> = {
-  1000: { reads: 11, rows: 160, cells: 2164 },
-  10000: { reads: 14, rows: 1615, cells: 22780 },
+  1000: { reads: 11, rows: 160, cells: 2165 },
+  10000: { reads: 14, rows: 1615, cells: 22781 },
 };
 
 const table: string[] = [];

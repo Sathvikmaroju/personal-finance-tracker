@@ -27,6 +27,7 @@ import { nodeHasher } from '../../testfixtures/hash';
 import { seededIdGenerator } from '../../testfixtures/ids';
 import { loadDataset } from '../../testfixtures/load';
 import { createNodeFilePort, type NodeFilePort } from '../../testfixtures/nodeFilePort';
+import { createBackupReader } from '../backupService';
 import type { FileRef } from '../files/filePort';
 import {
   createRecoveryService,
@@ -533,6 +534,32 @@ describe('restoreFromBackup', () => {
     expect(await db.get('SELECT last_backup_at AS at FROM preferences')).toEqual({ at: LIVE_BACKUP_AT });
     expect((await runStartupChecks(db, { clock })).ok).toBe(true);
     expect(await resolveSplitMove(createNodeDatabaseFiles(dir, LIVE), LIVE)).toBe('clean');
+  });
+
+  it('restores through the real BackupService reader, whose inspect and stage never open the live database', async () => {
+    seededLive();
+    damage(LIVE, `UPDATE transactions SET amount_paise = 100000000000 WHERE kind = 'back'`);
+    const reader = createBackupReader({ files, filePort: port, hasher: nodeHasher, clock });
+    const open = jest.spyOn(files, 'open');
+    const file = writeBackup();
+
+    const inspected = await reader.inspect(file);
+    if (!inspected.ok) throw new Error(inspected.error.rule);
+    expect(inspected.value).toEqual({ createdAt: ANCHOR_TIMESTAMP, transactions: backupRows, schemaVersion: SCHEMA_VERSION, checksum: inspected.value.checksum });
+    const staged = await reader.stage(backupText);
+    if (!staged.ok) throw new Error(staged.error.rule);
+    expect(await portableDump(staged.value)).toBe(backupDump);
+    await files.remove(STAGING_NAME);
+    expect(open.mock.calls.map(([name]) => name)).not.toContain(LIVE);
+    open.mockClear();
+
+    expect(await service({ backup: reader }).restoreFromBackup(file, { checksum: inspected.value.checksum })).toEqual(ok(undefined));
+
+    const db = await files.open(LIVE);
+    expect(await portableDump(db)).toBe(backupDump);
+    expect(await db.get('SELECT install_id FROM app_meta')).toEqual({ install_id: '11111111-2222-4333-8444-555555555555' });
+    expect((await runStartupChecks(db, { clock })).ok).toBe(true);
+    expect(existsSync(path(STAGING_NAME))).toBe(false);
   });
 
   it('refuses with move_target_exists and moves nothing when a saved copy is already there', async () => {

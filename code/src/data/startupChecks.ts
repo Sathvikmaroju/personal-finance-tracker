@@ -112,6 +112,12 @@ export function tableFor(check: StartupCheckId): string | null {
   return check === 'INV-01' ? 'accounts' : 'transactions';
 }
 
+/** The table a finding is logged against: the record's own table when the check knows it (foreign keys), else `tableFor`. */
+export function findingTable(f: StartupFinding): string | null {
+  const recordId = f.recordIds[0];
+  return (recordId === undefined ? undefined : f.tableById?.get(recordId)) ?? tableFor(f.check);
+}
+
 async function logFailures(
   db: SqlDatabase,
   clock: Clock,

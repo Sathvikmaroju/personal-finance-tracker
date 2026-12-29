@@ -231,14 +231,18 @@ function integer(text: string, reason: ImportReason): number {
   return Number.isSafeInteger(n) ? n : refuse(reason);
 }
 
+/** An ID as it may be reported or logged (PL7-10, PL7-24): a system ID, or a UUID in lower case; else null. */
+export function readableIdOf(raw: string): string | null {
+  if (SYSTEM_ID_SET.has(raw)) return raw;
+  return UUID_RE.test(raw) ? raw.toLowerCase() : null;
+}
+
 /**
  * The ID a refused row is reported with (PL7-10): a UUID or a system ID, else null. No other file text. Also reads the
  * `group_id` of a row that does not parse, so that its group is known to be short.
  */
 export function readableId(rec: CsvRecord, columns: readonly string[], column: 'id' | 'group_id' = 'id'): string | null {
-  const raw = rec[columns.indexOf(column)] ?? '';
-  if (SYSTEM_ID_SET.has(raw)) return raw;
-  return UUID_RE.test(raw) ? raw.toLowerCase() : null;
+  return readableIdOf(rec[columns.indexOf(column)] ?? '');
 }
 
 /** Typed readers over one record. Each refuses the row with its reason. */
